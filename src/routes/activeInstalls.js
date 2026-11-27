@@ -17,7 +17,11 @@ const sendLimiter = rateLimit({
   message: { success: false, error: 'Too many requests. Try again later.' }
 });
 
-router.post('/', sendLimiter, recordSend);
+// The body only carries the two languages. One it cannot read counts the send under `unknown`.
+const parseJson = express.json({ limit: '1kb' });
+const languageBody = (req, res, next) => parseJson(req, res, () => next());
+
+router.post('/', sendLimiter, languageBody, recordSend);
 router.get('/', protect, admin, getTotals);
 
 module.exports = router;

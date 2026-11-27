@@ -73,6 +73,7 @@ const STEPS = [
   require('./steps/corefQuoteSpeakerData'),
   require('./steps/supporterSchedule'),
   require('./steps/markPicks'),
+  require('./steps/installLanguages'),
   require('./indexes')
 ];
 

@@ -2,8 +2,8 @@ const crypto = require('crypto');
 const db = require('../config/db');
 
 /**
- * The Daily Send's live rows (a month's key, and per day a keyed hash with the platform and version) and
- * the totals a Month Close leaves.
+ * The Daily Send's live rows (a month's key, and per day a keyed hash with the platform, version and two
+ * languages) and the totals a Month Close leaves.
  *
  * No row holds an account, an address or a raw Install id. A month's key never leaves this module.
  */
@@ -28,7 +28,7 @@ const groupRows = (rows, column) => {
 
 /** Each live row with its month and its place among that hash's rows that month, oldest first. */
 const rankedInMonth = (where) => `
-  SELECT substr(day, 1, 7) AS month, platform, version,
+  SELECT substr(day, 1, 7) AS month, platform, version, device_language, ai_language,
     ROW_NUMBER() OVER (PARTITION BY substr(day, 1, 7), hash ORDER BY day) AS nth
   FROM active_install_days ${where}
 `;
@@ -38,20 +38,42 @@ const closedSince = (kind, since) => groupRows(db.prepare(`
   SELECT period, platform, version, count FROM active_install_totals WHERE kind = ? AND period >= ?
 `).all(kind, since), 'period');
 
+/** Each language column, under the name the admin route gives it. */
+const LANGUAGE_COLUMNS = [['device', 'device_language'], ['ai', 'ai_language']];
+
+/** A condition that `column` names no period of this kind with closed totals. */
+const notClosed = (kind, column) => `${column} NOT IN (SELECT period FROM active_install_totals WHERE kind = '${kind}')`;
+
+/** Rows of `{ period, language, count }` per dimension, grouped by period. Unsorted. */
+const groupLanguages = (rowsOf) => {
+  const groups = new Map();
+  for (const [dimension, column] of LANGUAGE_COLUMNS) {
+    for (const { period, language, count } of rowsOf(column)) {
+      if (!groups.has(period)) groups.set(period, { device: [], ai: [] });
+      groups.get(period)[dimension].push({ language, count });
+    }
+  }
+
+  return groups;
+};
+
 const ActiveInstall = {
   /**
-   * Count one Install on one day. A repeat that day changes nothing, so the first version stays.
+   * Count one Install on one day. A repeat that day changes nothing, so the first version and languages stay.
    *
    * @param {string} day - 'YYYY-MM-DD', UTC
    * @param {string} installId - A checked Install id
    * @param {string} platform - The build's platform
    * @param {string} version - The build's version, never version zero
+   * @param {{ deviceLanguage: string, aiLanguage: string }} languages - Checked values, or `unknown`
    */
-  record: db.transaction((day, installId, platform, version) => {
+  record: db.transaction((day, installId, platform, version, { deviceLanguage, aiLanguage }) => {
     const hash = crypto.createHmac('sha256', monthKey(day.slice(0, 7))).update(installId).digest('hex');
 
-    db.prepare('INSERT OR IGNORE INTO active_install_days (day, hash, platform, version) VALUES (?, ?, ?, ?)')
-      .run(day, hash, platform, version);
+    db.prepare(`
+      INSERT OR IGNORE INTO active_install_days (day, hash, platform, version, device_language, ai_language)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `).run(day, hash, platform, version, deviceLanguage, aiLanguage);
   }),
 
   /**
@@ -93,6 +115,31 @@ const ActiveInstall = {
     `).all(), 'month'),
     ...closedSince('month', '')
   ]),
+
+  /**
+   * Each live day's distinct installs since a day, inclusive, by Device Language and by AI Language.
+   * A closed day has none here.
+   *
+   * @param {string} since - 'YYYY-MM-DD', UTC
+   * @returns {Map<string, { device: Array<{ language: string, count: number }>, ai: Array<{ language: string, count: number }> }>}
+   */
+  languageDaysSince: (since) => groupLanguages((column) => db.prepare(`
+    SELECT day AS period, ${column} AS language, COUNT(*) AS count FROM active_install_days
+    WHERE day >= ? AND ${notClosed('day', 'day')}
+    GROUP BY day, ${column}
+  `).all(since)),
+
+  /**
+   * Each live month's distinct installs, each under the languages of its first row that month.
+   * A closed month has none here.
+   *
+   * @returns {Map<string, { device: Array<{ language: string, count: number }>, ai: Array<{ language: string, count: number }> }>}
+   */
+  languageMonths: () => groupLanguages((column) => db.prepare(`
+    SELECT month AS period, ${column} AS language, COUNT(*) AS count FROM (${rankedInMonth('')})
+    WHERE nth = 1 AND ${notClosed('month', 'month')}
+    GROUP BY month, ${column}
+  `).all()),
 
   /**
    * Month Close: write totals for every month before `current`, then delete its rows and every older key.
