@@ -59,6 +59,29 @@ cd /srv/formamorph/app && git pull && npm ci --omit=dev && sudo systemctl restar
 `npm ci` takes about 4 minutes because `better-sqlite3` compiles from source. Rollback is `git checkout <old sha>`
 and the same `npm ci` + restart.
 
+### Install Languages deploy (once)
+
+The deploy that carries Install Languages tickets 01 and 02 (`36cef6d`, `36797a5`) needs a policy publish
+right after it. The privacy policy then names the device language and the AI Language in the Daily Send.
+
+1. **Deploy** as above. Boot applies `installLanguages` and `activeInstallLanguageTotals`, both additive.
+2. **Publish the policy with re-accept, right after.** On the server, read the dry run first:
+
+   ```bash
+   cd /srv/formamorph/app && npm run publish-policy
+   ```
+
+   The diff must show only the date line and the Counting active installs edits. Then write it:
+
+   ```bash
+   cd /srv/formamorph/app && npm run publish-policy -- --write --reaccept
+   ```
+
+   `--reaccept` is `requireReaccept: true`. Expect `published acceptance_version=6`.
+3. **Only after that,** turn on `active_installs`, or keep it on (see Changing configuration).
+
+An older client sends no languages and counts under `unknown`, so the client release can come later.
+
 ⚠️ Migrations were additive until the `preview_data` drop (2026-09-04), so old code ran on a newer schema.
 That no longer holds. Code from before that deploy names the dropped column and fails on every publish.
 **Rolling back past it means restoring the database too** — see [One-time reclaim](#one-time-reclaim-2026-09-04).
@@ -104,7 +127,7 @@ snapshot from the morning it ran, and the 14-day prune deleted it on 2026-09-18.
 | Backup schedule or steps | `crontab -e` as `formamorph`, script at `/usr/local/bin/formamorph-backup` | nothing, cron reads it live |
 | R2 credentials for rclone | `~/.config/rclone/rclone.conf` (remote `r2:`) | test with `rclone lsd r2:` |
 | Minimum client version per route | `PUT /api/settings/client_minimums` as staff | nothing, the next request reads it |
-| Active installs on or off | `PUT /api/settings/active_installs` as staff, `{"value":true}`. Off by default; turn it on only after the privacy policy that names the Daily Send is live | nothing, the next send reads it |
+| Active installs on or off | `PUT /api/settings/active_installs` as staff, `{"value":true}`. Off by default; turn it on only after the privacy policy that names the Daily Send and its languages (version 6) is live | nothing, the next send reads it |
 | Bundled world and Avatar list | `src/config/bundledFingerprints.json`, copied from the client repo by its release step | commit and deploy; the server reads it once at start |
 
 ### Requiring a newer client on one route

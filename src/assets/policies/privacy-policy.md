@@ -1,4 +1,4 @@
-**Last updated: 9 November 2026**
+**Last updated: 27 November 2026**
 
 This policy says what Formamorph stores about you, why, for how long, and who else handles it. It covers the community server: accounts, published worlds, comments, likes, follows, and feedback. It also covers a daily send that counts active installs, and Formamorph AI, if you choose to use it. The game runs on your device. Unless you use Formamorph AI, nothing about a playthrough reaches us.
 
@@ -80,13 +80,13 @@ When the app shows you the Formamorph AI offer, it adds one to a **daily total**
 
 Once a day, after you pass the age gate, the app tells our server that it was opened. We use it to count how many copies of the app people use, each day and each month.
 
-**The send holds three things:** a hash of your Install, your platform, and your app version. It holds no play, no world, and no account. Our server sets the day by its own clock.
+**The send holds five things:** a hash of your Install, your platform, your app version, your device's language, and your **AI Language** choice. The device's language can include a region, such as `pt-BR`. The app sends your AI Language choice as a language from the setting's list, or as "other". **Nothing you type in the AI Language setting leaves your device.** The send holds no play, no world, and no account. Our server sets the day by its own clock.
 
 **The hash uses a key that changes every month.** The key is deleted when the month closes. Once the nightly copies that hold it are gone too, nobody can match a hash to your Install.
 
 **While the month is open, the hash can be matched to your account** if you have signed in on that copy of the app. We store the Install beside the account when you sign in, and the hash comes from that Install.
 
-**We delete the daily records when the month closes.** Nightly copies of the database can hold them for up to 30 days more. The **totals** stay with no end date. A total is a number per day or per month, split by platform and app version. Nothing in a total says who you are.
+**We delete the daily records when the month closes.** Nightly copies of the database can hold them for up to 30 days more. The **totals** stay with no end date. A total is a number per day or per month, split by platform and app version. A second set of totals splits the same count by device language and by AI Language. Nothing in a total says who you are.
 
 **You can turn the send off.** Open Settings, then Data, then Privacy, and turn off **Daily Check-In**. The app sends nothing after that.
 
