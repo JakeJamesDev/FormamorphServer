@@ -59,6 +59,10 @@ const ACTIONS = [
   // Somebody read the accounts a Signal links to another account. Logged because linkage data is the
   // one thing in here that says where a person was, so looking at it is itself an act with a name on it.
   'signals_viewed',
+  // Staff paused signup and feedback filing from an account's recent address hashes, or ended the pause.
+  // The entry names the account and the count, never a hash.
+  'addresses_blocked',
+  'address_block_lifted',
   // A mod's decision on a new listing waiting for review. A rejection also starts its quarantine.
   'listing_approved',
   'listing_rejected',

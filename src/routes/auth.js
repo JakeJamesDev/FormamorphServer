@@ -3,6 +3,7 @@ const rateLimit = require('express-rate-limit');
 const { check } = require('express-validator');
 const { register, login, getMe, renameUsername, changePassword, requestAccountDeletion, verifyEmail, setEmail, resendVerification, requestPasswordReset, resetPassword } = require('../controllers/authController');
 const { protect, protectBeforePolicy, protectDeletionRequest, protectRename } = require('../middleware/auth');
+const { refuseBlockedAddress } = require('../middleware/addressBlock');
 const { clientIpKeyGenerator, resetAccountKeyGenerator } = require('../utils/rateLimitKey');
 const { MAIL_LIMIT, MAIL_WINDOW_MS, RESET_LIMIT, RESET_WINDOW_MS } = require('../config/mail');
 const { PASSWORD_MIN_LENGTH, PASSWORD_RULE } = require('../config/password');
@@ -52,6 +53,7 @@ const resetRequestLimiter = rateLimit({
 router.post(
   '/register',
   authLimiter,
+  refuseBlockedAddress,
   [
     // Trimmed here so a blank box reads as missing; the pattern and uniqueness checks run in the controller.
     check('username', 'Username is required').trim().not().isEmpty(),

@@ -21,6 +21,7 @@ const {
 } = require('../controllers/feedbackController');
 const { protect, protectWhenSent, staff } = require('../middleware/auth');
 const { clientIpKeyGenerator } = require('../utils/rateLimitKey');
+const { refuseBlockedAddress } = require('../middleware/addressBlock');
 
 const router = express.Router();
 
@@ -69,14 +70,14 @@ router.get('/unread-count', protect, getUnreadCount);
 router.get('/', protectWhenSent, getThreads);
 
 // File a bug report, a suggestion or a question
-router.post('/', protect, fileLimiter, createThread);
+router.post('/', protect, refuseBlockedAddress, fileLimiter, createThread);
 
 // Read one thread and its comments; reading marks it seen for anyone it badges.
 // A guest may read a suggestion or a question; a bug answers 404.
 router.get('/:id', protectWhenSent, getThread);
 
 // Add a comment (a bug's reporter or an admin; anyone on an unlocked suggestion or question)
-router.post('/:id/comments', protect, addComment);
+router.post('/:id/comments', protect, refuseBlockedAddress, addComment);
 
 // Edit a comment — its author only, admins included: moderation stops short of rewriting what
 // somebody said. Deleting is the author's or an admin's, which is the lever for a thread gone bad.

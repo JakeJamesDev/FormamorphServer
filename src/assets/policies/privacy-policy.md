@@ -1,4 +1,4 @@
-**Last updated: 27 November 2026**
+**Last updated: 28 November 2026**
 
 This policy says what Formamorph stores about you, why, for how long, and who else handles it. It covers the community server: accounts, published worlds, comments, likes, follows, and feedback. It also covers a daily send that counts active installs, and Formamorph AI, if you choose to use it. The game runs on your device. Unless you use Formamorph AI, nothing about a playthrough reaches us.
 
@@ -30,13 +30,15 @@ You must be **at least 18 years old**, and of legal age to view adult content wh
 
 ## The Signal
 
-The server records a **Signal** when an account signs up, logs in, likes, publishes, comments, or follows. A Signal is a salted hash of your network address, plus a coarse browser family such as `Chrome/Windows`.
+The server records a **Signal** when an account signs up, logs in, likes, publishes, comments, or follows. A Signal is a salted hash of your network address, a salted hash of the network it belongs to, and a coarse browser family such as `Chrome/Windows`. For an IPv6 address, the network is the first 56 bits; for an IPv4 address, it is the address itself.
 
 **We do not store the address.** We combine it with a secret salt and hash it. A Signal can therefore show that two accounts acted from the same place. Nobody can read the address back out of it.
 
 Signals have one purpose: **to detect abuse**. One person may run several accounts to vote for their own contest entry, or to evade a suspension. Signals make that visible. Nothing else uses them.
 
-**A Signal never causes anything to happen by itself.** There is no automatic block, hold, or score. A shared connection produces a shared Signal and no consequence. A household, a dorm, and a campus all look like this. A person decides what to do, using the same moderation tools as before.
+**A Signal never causes anything to happen by itself.** There is no automatic block, hold, or score. A shared connection produces a shared Signal and no consequence. A household, a dorm, and a campus all look like this. A person decides what to do.
+
+**Staff can pause new accounts, feedback, and reports from a network.** A person decides to do this, for example when someone keeps making new accounts to get around a suspension. The pause covers the network hashes from one account's Signals of the last 7 days. While the pause lasts, nobody on those networks can create an account, file or comment on feedback, or send a report. Everything else works as usual. A pause lasts at most 30 days. We delete it when it ends, even if the account was deleted first.
 
 **We delete Signals after 90 days.**
 

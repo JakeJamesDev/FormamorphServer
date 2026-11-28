@@ -25,6 +25,7 @@ const policyRoutes = require('./routes/policies');
 const feedbackRoutes = require('./routes/feedback');
 const auditRoutes = require('./routes/audit');
 const reportRoutes = require('./routes/reports');
+const addressPauseRoutes = require('./routes/addressPauses');
 const reviewRoutes = require('./routes/reviews');
 const corefContributionRoutes = require('./routes/corefContributions');
 const eventRoutes = require('./routes/events');
@@ -101,6 +102,7 @@ app.use('/api/policies', smallJson, policyRoutes);
 app.use('/api/feedback', smallJson, feedbackRoutes);
 app.use('/api/audit', smallJson, auditRoutes);
 app.use('/api/reports', smallJson, reportRoutes);
+app.use('/api/address-pauses', addressPauseRoutes);
 app.use('/api/reviews', smallJson, reviewRoutes);
 app.use('/api/coref-contributions', smallJson, corefContributionRoutes);
 // Events mount their own parsers per route: an event's poster arrives as a base64 image, which is

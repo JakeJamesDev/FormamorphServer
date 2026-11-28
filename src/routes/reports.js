@@ -8,6 +8,7 @@ const {
   resolveTargetReports
 } = require('../controllers/reportController');
 const { protect, staff } = require('../middleware/auth');
+const { refuseBlockedAddress } = require('../middleware/addressBlock');
 const { clientIpKeyGenerator } = require('../utils/rateLimitKey');
 
 const router = express.Router();
@@ -38,7 +39,7 @@ router.get('/open-count', protect, staff, getOpenCount);
 router.get('/', protect, staff, getQueue);
 
 // File a report
-router.post('/', protect, fileLimiter, submitReport);
+router.post('/', protect, refuseBlockedAddress, fileLimiter, submitReport);
 
 // Close every open report on one target, with an outcome and an optional note. Per target, never per
 // report: staff judge the content once, and everyone who reported it gets that answer.

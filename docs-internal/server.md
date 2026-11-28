@@ -80,6 +80,30 @@ right after it. The privacy policy then names the device language and the AI Lan
    `--reaccept` is `requireReaccept: true`. Expect `published acceptance_version=6`.
 3. **Only after that,** turn on `active_installs`, or keep it on (see Changing configuration).
 
+### Address pauses deploy (once)
+
+The deploy that carries address pauses needs a policy publish, because the policy now names them.
+
+1. **Deploy** as above. Boot applies `signalNetworkHash` and `addressBlocks`, both additive.
+2. **Publish the policy with re-accept.** Read the dry run first. The diff must show only the date line and
+   the Signal sentence and the new "Staff can pause new accounts, feedback, and reports" paragraph. Then run
+   `npm run publish-policy -- --write --reaccept`.
+
+**Using a pause.** Staff only, from Manage Users: **Pause Addresses** on a row, and **Paused Networks** for
+every active pause. Each pause and lift is in the audit log; no entry holds a hash.
+
+| Route | Does |
+|---|---|
+| `PUT /api/users/:id/address-block` `{"days":7}` | Pauses every network in the account's Signals of the last 7 days. `days` is 1–30, default 7. `409 NO_RECENT_SIGNALS` when there are none. |
+| `DELETE /api/users/:id/address-block` | Ends that account's pauses now. |
+| `GET /api/address-pauses` | Every active pause, with a null source when its account was erased. |
+| `DELETE /api/address-pauses/:id` | Ends one pause. |
+
+The admin user list carries `addressPause: { count, expiresAt }` per row. A paused request to register, file
+or comment on feedback, or report gets `403 { code: "ADDRESS_BLOCKED", until }`. Staff pass. The network is
+the IPv6 /56 or the IPv4 address. Signals from before this deploy have no network hash, so a pause built from
+them covers the exact address only. The retention sweeper deletes a pause once it ends.
+
 An older client sends no languages and counts under `unknown`, so the client release can come later.
 
 ⚠️ Migrations were additive until the `preview_data` drop (2026-09-04), so old code ran on a newer schema.

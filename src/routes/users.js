@@ -10,6 +10,7 @@ const {
   startPatreonLink, confirmPatreonLink, getPatreonStatus, setPatreonFlair, unlinkPatreon
 } = require('../controllers/patreonController');
 const { getMailHistory, clearEmailMarker } = require('../controllers/mailHistoryController');
+const { blockAddresses, liftAddressBlock } = require('../controllers/addressBlockController');
 const { protect, admin, staff, optionalAuth } = require('../middleware/auth');
 
 const router = express.Router();
@@ -80,6 +81,10 @@ router.delete('/:id/likes', protect, staff, clearUserLikes);
 // Which other accounts share an address with this one (staff only). Every call is written to the audit
 // log: linkage data is the one record that says where a person was, so reading it is accountable too.
 router.get('/:id/linked', protect, staff, getLinkedAccounts);
+
+// Pause signup, feedback and reports from this account's recent networks, or end its pauses (staff only).
+router.put('/:id/address-block', smallJson, protect, staff, blockAddresses);
+router.delete('/:id/address-block', protect, staff, liftAddressBlock);
 
 // One account's mail and address marker, and clearing the marker (staff only).
 router.get('/:id/mail-history', protect, staff, getMailHistory);

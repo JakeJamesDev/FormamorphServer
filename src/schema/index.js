@@ -75,6 +75,8 @@ const STEPS = [
   require('./steps/markPicks'),
   require('./steps/installLanguages'),
   require('./steps/activeInstallLanguageTotals'),
+  require('./steps/signalNetworkHash'),
+  require('./steps/addressBlocks'),
   require('./indexes')
 ];
 

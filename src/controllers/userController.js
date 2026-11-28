@@ -15,6 +15,7 @@ const { liftExpiredSuspension } = require('../utils/liftSuspension');
 const { shownPublicly, pickByName } = require('../utils/accountByName');
 const { sweepSuspensions } = require('../utils/sweepSuspensions');
 const Signal = require('../models/Signal');
+const AddressBlock = require('../models/AddressBlock');
 const { ASSIGNABLE_ROLES, STAFF_PROTECTED, canModerate, isAdmin, roleOf } = require('../config/roles');
 const { PLACEHOLDER_ID } = require('../config/accountDeletion');
 const { MIN_SUSPENSION_DAYS, MAX_SUSPENSION_DAYS, validSuspensionDays, suspensionEnd } = require('../config/suspension');
@@ -47,6 +48,7 @@ exports.getUsers = async (req, res, next) => {
     const responses = Policy.responsesBy(Policy.UPLOAD_GATE, ids);
     const privacyResponses = Policy.responsesBy(Policy.PRIVACY_POLICY, ids);
     const messageCounts = Message.countsByRecipient(ids);
+    const pauses = AddressBlock.forAccounts(ids);
 
     res.status(200).json({
       success: true,
@@ -73,7 +75,9 @@ exports.getUsers = async (req, res, next) => {
         // The Privacy Policy answer, bucketed the same way.
         privacyResponse: privacyResponses.get(user.id) || 'unanswered',
         // Direct messages sent to them, so the history button can say how much is behind it.
-        messageCount: messageCounts.get(user.id) || 0
+        messageCount: messageCounts.get(user.id) || 0,
+        // The active address pause placed from them; a zero count when there is none.
+        addressPause: pauses.get(user.id) || { count: 0, expiresAt: null }
       }))
     });
   } catch (error) {

@@ -23,7 +23,8 @@ const MATCH_EVENT_LIMIT = 20;
  * Append-only record of where an account acted from, in a form nobody can read an address back out of.
  *
  * Rows arrive and expire and are never edited. Nothing here decides anything: a shared Signal is evidence
- * for a person to weigh, never a hold, a block or a score. That is a design decision, not an omission.
+ * for a person to weigh, never an automatic hold, block or score. A block exists only when staff place one
+ * (`models/AddressBlock`).
  *
  * @see utils/recordSignal for how a row is written, and utils/sweepRetention for how it expires
  */
@@ -47,14 +48,14 @@ const Signal = {
   /**
    * Write one row.
    *
-   * @param {Object} signal - `{ userId, event, addressHash, browserFamily }`
+   * @param {Object} signal - `{ userId, event, addressHash, networkHash, browserFamily }`
    * @returns {Object} The stored row
    */
-  create: ({ userId, event, addressHash, browserFamily }) => {
+  create: ({ userId, event, addressHash, networkHash = null, browserFamily }) => {
     const info = db.prepare(`
-      INSERT INTO signals (user_id, event, address_hash, browser_family, created_at)
-      VALUES (@userId, @event, @addressHash, @browserFamily, @createdAt)
-    `).run({ userId, event, addressHash, browserFamily, createdAt: new Date().toISOString() });
+      INSERT INTO signals (user_id, event, address_hash, network_hash, browser_family, created_at)
+      VALUES (@userId, @event, @addressHash, @networkHash, @browserFamily, @createdAt)
+    `).run({ userId, event, addressHash, networkHash, browserFamily, createdAt: new Date().toISOString() });
 
     return Signal.findById(info.lastInsertRowid);
   },

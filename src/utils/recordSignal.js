@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const { ipKeyGenerator } = require('express-rate-limit');
 const Signal = require('../models/Signal');
 const { clientAddress } = require('./clientAddress');
 const { browserFamily } = require('./browserFamily');
@@ -15,6 +16,16 @@ const { browserFamily } = require('./browserFamily');
  */
 const addressHash = (address) =>
   crypto.createHash('sha256').update(`${process.env.SIGNAL_SALT}${address}`).digest('hex');
+
+/**
+ * The salted hash of a client address's network: its IPv6 /56, or the IPv4 address itself.
+ *
+ * The same bucketing the rate limiters use, so one client cannot step out of a pause within its prefix.
+ *
+ * @param {string} address - The client address
+ * @returns {string} The hex digest
+ */
+const networkHash = (address) => addressHash(ipKeyGenerator(address));
 
 /**
  * Record a Signal for something an account just did.
@@ -35,6 +46,7 @@ const recordSignal = (req, userId, event) => {
       userId,
       event,
       addressHash: addressHash(clientAddress(req)),
+      networkHash: networkHash(clientAddress(req)),
       browserFamily: browserFamily(req.headers['user-agent'])
     });
   } catch (error) {
@@ -43,4 +55,4 @@ const recordSignal = (req, userId, event) => {
   }
 };
 
-module.exports = { recordSignal, addressHash };
+module.exports = { recordSignal, addressHash, networkHash };
