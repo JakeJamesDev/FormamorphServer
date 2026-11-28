@@ -7,6 +7,7 @@ const { DEFAULT_KIND, rulesFor } = require('../config/kinds');
 const { kindFromQuery } = require('../utils/kindQuery');
 const { placeholderFor } = require('../config/placeholderThumbnails');
 const { contentSizeError } = require('../utils/contentSize');
+const { CONTENT_SIZE_HEADER } = require('../config/contentSizeHeader');
 const { readVrmLicenseMeta, licenseGate, normalizeVrmLicense } = require('../utils/vrmLicenseGate');
 const {
   isBundledWorld,
@@ -531,10 +532,10 @@ exports.getWorldContent = async (req, res, next) => {
     }
 
     perReader(res);
-    res.status(200).json({
-      success: true,
-      data: world
-    });
+    // Serialized here, once, so the stated size is the size of the string sent.
+    const body = JSON.stringify({ success: true, data: world });
+    res.set(CONTENT_SIZE_HEADER, String(Buffer.byteLength(body)));
+    res.status(200).type('json').send(body);
   } catch (error) {
     next(error);
   }

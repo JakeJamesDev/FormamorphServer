@@ -275,7 +275,7 @@ are NOT NULL: keeping somebody's work needs an owner to hand it to.
 ### World Management
 - `GET /api/worlds` - List worlds with filtering and sorting options
 - `GET /api/worlds/:id` - Get world details
-- `GET /api/worlds/:id/content` - Download world content
+- `GET /api/worlds/:id/content` - Download world content. `X-Content-Size` (CORS-exposed) gives the uncompressed body size in bytes
 - `POST /api/worlds` - Create/upload a new world
 - `PUT /api/worlds/:id` - Update world metadata or content
 - `PUT /api/worlds/:id/spoiler` - Set world spoiler status (world owner or admin only)
