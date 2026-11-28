@@ -695,6 +695,14 @@ Invoke-WebRequest -UseBasicParsing https://api.formamorph.ai/api/coref-contribut
 
 ## Deploy log
 
+- **2026-11-28** — deployed `5bd91fb`: Daily Send counts by device and AI Language, language totals kept at
+  Month Close, the privacy policy update, and the content size header on listing content. All 3,963 tests
+  passed in 45.0 s (46 s wall). Backup `backups/pre-deploy-f9ed4ce-2026-11-28T22-15-52.242Z.db`, integrity
+  `ok`. Boot applied `installLanguages` (two defaulted columns) and `activeInstallLanguageTotals` (new
+  table). Both are additive. Privacy policy published as `acceptance_version=7` with `--reaccept`; the dry
+  run showed only the git diff. Service active with zero restarts, boot logged `Server running on port` with
+  no stack trace, public route 200.
+
 - **2026-11-26** — deployed `f9ed4ce`: the v3.9.0 bundled fingerprint list. It also shipped the six commits
   after `9f377cb`: quote speaker data, coref labels, Supporter mark order and picks, the marked-image decode
   fallback, and the Weather prompt type. All 3,946 tests passed in 58.2 s (62 s wall). Boot applied
