@@ -48,7 +48,7 @@ const notClosed = (kind, column) => `${column} NOT IN (SELECT period FROM active
 const groupLanguages = (rowsOf) => {
   const groups = new Map();
   for (const [dimension, column] of LANGUAGE_COLUMNS) {
-    for (const { period, language, count } of rowsOf(column)) {
+    for (const { period, language, count } of rowsOf(column, dimension)) {
       if (!groups.has(period)) groups.set(period, { device: [], ai: [] });
       groups.get(period)[dimension].push({ language, count });
     }
@@ -56,6 +56,11 @@ const groupLanguages = (rowsOf) => {
 
   return groups;
 };
+
+/** Closed periods of one kind from `since` on, inclusive, by language. A period closed without them has none. */
+const closedLanguagesSince = (kind, since) => groupLanguages((column, dimension) => db.prepare(`
+  SELECT period, language, count FROM active_install_language_totals WHERE kind = ? AND dimension = ? AND period >= ?
+`).all(kind, dimension, since));
 
 const ActiveInstall = {
   /**
@@ -117,32 +122,38 @@ const ActiveInstall = {
   ]),
 
   /**
-   * Each live day's distinct installs since a day, inclusive, by Device Language and by AI Language.
-   * A closed day has none here.
+   * Each day's distinct installs since a day, inclusive, by Device Language and by AI Language.
+   * A closed day reads its totals.
    *
    * @param {string} since - 'YYYY-MM-DD', UTC
    * @returns {Map<string, { device: Array<{ language: string, count: number }>, ai: Array<{ language: string, count: number }> }>}
    */
-  languageDaysSince: (since) => groupLanguages((column) => db.prepare(`
-    SELECT day AS period, ${column} AS language, COUNT(*) AS count FROM active_install_days
-    WHERE day >= ? AND ${notClosed('day', 'day')}
-    GROUP BY day, ${column}
-  `).all(since)),
+  languageDaysSince: (since) => new Map([
+    ...groupLanguages((column) => db.prepare(`
+      SELECT day AS period, ${column} AS language, COUNT(*) AS count FROM active_install_days
+      WHERE day >= ? AND ${notClosed('day', 'day')}
+      GROUP BY day, ${column}
+    `).all(since)),
+    ...closedLanguagesSince('day', since)
+  ]),
 
   /**
-   * Each live month's distinct installs, each under the languages of its first row that month.
-   * A closed month has none here.
+   * Each month's distinct installs, each under the languages of its first row that month.
+   * A closed month reads its totals.
    *
    * @returns {Map<string, { device: Array<{ language: string, count: number }>, ai: Array<{ language: string, count: number }> }>}
    */
-  languageMonths: () => groupLanguages((column) => db.prepare(`
-    SELECT month AS period, ${column} AS language, COUNT(*) AS count FROM (${rankedInMonth('')})
-    WHERE nth = 1 AND ${notClosed('month', 'month')}
-    GROUP BY month, ${column}
-  `).all()),
+  languageMonths: () => new Map([
+    ...groupLanguages((column) => db.prepare(`
+      SELECT month AS period, ${column} AS language, COUNT(*) AS count FROM (${rankedInMonth('')})
+      WHERE nth = 1 AND ${notClosed('month', 'month')}
+      GROUP BY month, ${column}
+    `).all()),
+    ...closedLanguagesSince('month', '')
+  ]),
 
   /**
-   * Month Close: write totals for every month before `current`, then delete its rows and every older key.
+   * Month Close: write totals, by platform and version and by language, for every month before `current`, then delete its rows and every older key.
    * A month that already has totals keeps them, and only its rows go.
    *
    * @param {string} current - 'YYYY-MM', UTC; this month stays live
@@ -166,6 +177,18 @@ const ActiveInstall = {
           SELECT 'month', month, platform, version, COUNT(*) FROM (${rankedInMonth('WHERE substr(day, 1, 7) = ?')})
           WHERE nth = 1 GROUP BY platform, version
         `).run(month);
+        for (const [dimension, column] of LANGUAGE_COLUMNS) {
+          db.prepare(`
+            INSERT INTO active_install_language_totals (kind, period, dimension, language, count)
+            SELECT 'day', day, ?, ${column}, COUNT(*) FROM active_install_days
+            WHERE substr(day, 1, 7) = ? GROUP BY day, ${column}
+          `).run(dimension, month);
+          db.prepare(`
+            INSERT INTO active_install_language_totals (kind, period, dimension, language, count)
+            SELECT 'month', month, ?, ${column}, COUNT(*) FROM (${rankedInMonth('WHERE substr(day, 1, 7) = ?')})
+            WHERE nth = 1 GROUP BY ${column}
+          `).run(dimension, month);
+        }
       }
       db.prepare('DELETE FROM active_install_days WHERE substr(day, 1, 7) = ?').run(month);
     }

@@ -38,6 +38,7 @@ const totals = (query = '') => request(app).get(`/api/active-installs${query}`).
 
 beforeEach(() => {
   db.prepare('DELETE FROM active_install_totals').run();
+  db.prepare('DELETE FROM active_install_language_totals').run();
   db.prepare('DELETE FROM active_install_days').run();
   db.prepare('DELETE FROM active_install_keys').run();
   Setting.set(ACTIVE_INSTALLS, true);
@@ -276,16 +277,19 @@ describe('Month Close', () => {
   const closedTotals = () => db.prepare('SELECT kind, period, platform, version, count FROM active_install_totals ORDER BY kind, period, platform, version').all();
   const keyMonths = () => db.prepare('SELECT month FROM active_install_keys ORDER BY month').all().map((row) => row.month);
 
-  /** March: A updates between two days, B sends once. April: A sends on its first day. */
+  const closedLanguageTotals = () => db.prepare('SELECT kind, period, dimension, language, count FROM active_install_language_totals ORDER BY kind, period, dimension, language').all();
+  const languages = (deviceLanguage, aiLanguage) => ({ deviceLanguage, aiLanguage });
+
+  /** March: A updates its version and languages between two days, B sends once. April: A sends on its first day. */
   const sendMarchAndApril = async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     at('2026-03-30T10:00:00.000Z');
-    await send(INSTALL_A, '3.6.0 windows');
+    await send(INSTALL_A, '3.6.0 windows').send(languages('fr', 'fr'));
     at('2026-03-31T10:00:00.000Z');
-    await send(INSTALL_A, '3.7.0 android');
-    await send(INSTALL_B, '3.7.0 android');
+    await send(INSTALL_A, '3.7.0 android').send(languages('de', 'de'));
+    await send(INSTALL_B, '3.7.0 android').send(languages('pt-BR', 'pt'));
     at('2026-04-01T00:30:00.000Z');
-    await send(INSTALL_A, '3.7.0 android');
+    await send(INSTALL_A, '3.7.0 android').send(languages('de', 'de'));
   };
 
   const MARCH_TOTALS = [
@@ -293,6 +297,19 @@ describe('Month Close', () => {
     { kind: 'day', period: '2026-03-31', platform: 'android', version: '3.7.0', count: 2 },
     { kind: 'month', period: '2026-03', platform: 'android', version: '3.7.0', count: 1 },
     { kind: 'month', period: '2026-03', platform: 'windows', version: '3.6.0', count: 1 }
+  ];
+
+  const MARCH_LANGUAGE_TOTALS = [
+    { kind: 'day', period: '2026-03-30', dimension: 'ai', language: 'fr', count: 1 },
+    { kind: 'day', period: '2026-03-30', dimension: 'device', language: 'fr', count: 1 },
+    { kind: 'day', period: '2026-03-31', dimension: 'ai', language: 'de', count: 1 },
+    { kind: 'day', period: '2026-03-31', dimension: 'ai', language: 'pt', count: 1 },
+    { kind: 'day', period: '2026-03-31', dimension: 'device', language: 'de', count: 1 },
+    { kind: 'day', period: '2026-03-31', dimension: 'device', language: 'pt-BR', count: 1 },
+    { kind: 'month', period: '2026-03', dimension: 'ai', language: 'fr', count: 1 },
+    { kind: 'month', period: '2026-03', dimension: 'ai', language: 'pt', count: 1 },
+    { kind: 'month', period: '2026-03', dimension: 'device', language: 'fr', count: 1 },
+    { kind: 'month', period: '2026-03', dimension: 'device', language: 'pt-BR', count: 1 }
   ];
 
   afterEach(() => vi.restoreAllMocks());
@@ -303,6 +320,7 @@ describe('Month Close', () => {
     expect(sweepRetention('2026-04-01T01:00:00.000Z').months).toBe(1);
 
     expect(closedTotals()).toEqual(MARCH_TOTALS);
+    expect(closedLanguageTotals()).toEqual(MARCH_LANGUAGE_TOTALS);
     expect(rows()).toEqual([{ day: '2026-04-01', platform: 'android', version: '3.7.0' }]);
     expect(keyMonths()).toEqual(['2026-04']);
   });
@@ -312,18 +330,49 @@ describe('Month Close', () => {
     at('2026-04-01T01:00:00.000Z');
     const before = (await totals('?days=3')).body.data;
     expect(before.months.map((m) => [m.month, m.total])).toEqual([['2026-04', 1], ['2026-03', 2]]);
+    expect(before.months[1].languages).toEqual({
+      device: [{ language: 'fr', count: 1 }, { language: 'pt-BR', count: 1 }],
+      ai: [{ language: 'fr', count: 1 }, { language: 'pt', count: 1 }]
+    });
 
     sweepRetention('2026-04-01T01:00:00.000Z');
 
     expect(rows()).toHaveLength(1);
-    // A closed period's language split has no totals to read yet, so only the live day keeps one.
-    const platformsOnly = ({ days, months }) => ({
-      days: days.map(({ languages, ...day }) => day),
-      months: months.map(({ languages, ...month }) => month)
+    expect((await totals('?days=3')).body.data).toEqual(before);
+  });
+
+  it('writes the language totals in the same transaction as the other totals', async () => {
+    await sendMarchAndApril();
+    // A language total left in the way makes the close's last write fail.
+    db.prepare("INSERT INTO active_install_language_totals (kind, period, dimension, language, count) VALUES ('month', '2026-03', 'ai', 'pt', 9)").run();
+
+    expect(() => ActiveInstall.closeMonthsBefore('2026-04')).toThrow(/UNIQUE/);
+
+    expect(closedTotals()).toEqual([]);
+    expect(closedLanguageTotals()).toEqual([{ kind: 'month', period: '2026-03', dimension: 'ai', language: 'pt', count: 9 }]);
+    expect(rows()).toHaveLength(4);
+  });
+
+  it('shows empty language splits for a month closed without language totals', async () => {
+    // A closed month with platform totals and no language totals.
+    const insert = db.prepare('INSERT INTO active_install_totals (kind, period, platform, version, count) VALUES (?, ?, ?, ?, ?)');
+    insert.run('day', '2026-02-27', 'windows', '3.6.0', 2);
+    insert.run('month', '2026-02', 'windows', '3.6.0', 2);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    // A clock that ran back stores a live row in the closed month; the totals still win.
+    at('2026-02-27T10:00:00.000Z');
+    await send(INSTALL_A, '3.6.0 windows').send(languages('fr', 'fr'));
+    at('2026-02-28T10:00:00.000Z');
+
+    const res = await totals('?days=2');
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.days[1]).toEqual({
+      day: '2026-02-27', total: 2, breakdown: [{ platform: 'windows', version: '3.6.0', count: 2 }], languages: NO_LANGUAGES
     });
-    const after = (await totals('?days=3')).body.data;
-    expect(platformsOnly(after)).toEqual(platformsOnly(before));
-    expect(after.days[0]).toEqual(before.days[0]);
+    expect(res.body.data.months).toEqual([
+      { month: '2026-02', total: 2, breakdown: [{ platform: 'windows', version: '3.6.0', count: 2 }], languages: NO_LANGUAGES }
+    ]);
   });
 
   it('writes the totals once when it runs twice, and never closes a closed month again', async () => {
@@ -332,6 +381,7 @@ describe('Month Close', () => {
 
     expect(sweepRetention('2026-04-01T02:00:00.000Z').months).toBe(0);
     expect(closedTotals()).toEqual(MARCH_TOTALS);
+    expect(closedLanguageTotals()).toEqual(MARCH_LANGUAGE_TOTALS);
 
     // A clock that ran back stores a row and a key in the closed month.
     at('2026-03-15T10:00:00.000Z');
@@ -340,6 +390,7 @@ describe('Month Close', () => {
 
     expect(sweepRetention('2026-04-01T03:00:00.000Z').months).toBe(0);
     expect(closedTotals()).toEqual(MARCH_TOTALS);
+    expect(closedLanguageTotals()).toEqual(MARCH_LANGUAGE_TOTALS);
     expect(rows()).toEqual([{ day: '2026-04-01', platform: 'android', version: '3.7.0' }]);
     expect(keyMonths()).toEqual(['2026-04']);
   });
@@ -352,6 +403,7 @@ describe('Month Close', () => {
     expect(sweepRetention('2026-04-09T12:00:00.000Z').months).toBe(1);
 
     expect(closedTotals()).toEqual(MARCH_TOTALS);
+    expect(closedLanguageTotals()).toEqual(MARCH_LANGUAGE_TOTALS);
     expect(rows().map((row) => row.day)).toEqual(['2026-04-01', '2026-04-05']);
   });
 
@@ -374,6 +426,7 @@ describe('Month Close', () => {
     expect(sweepRetention('2026-03-31T23:59:59.000Z').months).toBe(0);
 
     expect(closedTotals()).toEqual([]);
+    expect(closedLanguageTotals()).toEqual([]);
     expect(rows()).toHaveLength(4);
     expect(keyMonths()).toEqual(['2026-03', '2026-04']);
   });
@@ -385,6 +438,7 @@ describe('Month Close', () => {
 
     expect(sweepRetention('2026-04-01T01:00:00.000Z')).toEqual({ signals: 0, marks: 0, kinds: 0, months: 1, mails: 0 });
     expect(closedTotals()).toEqual(MARCH_TOTALS);
+    expect(closedLanguageTotals()).toEqual(MARCH_LANGUAGE_TOTALS);
   });
 
   it('keeps the rest of the sweep running when the close throws', async () => {
@@ -399,6 +453,14 @@ describe('Month Close', () => {
   it('refuses a second total for one period, platform and version', () => {
     const insert = db.prepare("INSERT INTO active_install_totals (kind, period, platform, version, count) VALUES ('day', '2026-01-01', 'web', '3.7.0', 1)");
     insert.run();
+
+    expect(() => insert.run()).toThrow(/UNIQUE/);
+  });
+
+  it('refuses a second language total for one period, dimension and language', () => {
+    const insert = db.prepare("INSERT INTO active_install_language_totals (kind, period, dimension, language, count) VALUES ('day', '2026-01-01', 'ai', 'fr', 1)");
+    insert.run();
+    db.prepare("INSERT INTO active_install_language_totals (kind, period, dimension, language, count) VALUES ('day', '2026-01-01', 'device', 'fr', 1)").run();
 
     expect(() => insert.run()).toThrow(/UNIQUE/);
   });
@@ -496,7 +558,7 @@ describe('Install languages', () => {
     }
   });
 
-  it('shows no language split for a closed period, even with a live row stored there', async () => {
+  it('shows a closed period its closed language split, even with a live row stored there', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     at('2026-03-31T10:00:00.000Z');
     await sendWith({ deviceLanguage: 'fr', aiLanguage: 'fr' });
@@ -507,8 +569,9 @@ describe('Install languages', () => {
 
     at('2026-04-01T02:00:00.000Z');
     const { days, months } = (await totals('?days=2')).body.data;
-    expect(days.find((d) => d.day === '2026-03-31')).toEqual(expect.objectContaining({ total: 1, languages: NO_LANGUAGES }));
-    expect(months.find((m) => m.month === '2026-03')).toEqual(expect.objectContaining({ total: 1, languages: NO_LANGUAGES }));
+    const closed = { device: one('fr'), ai: one('fr') };
+    expect(days.find((d) => d.day === '2026-03-31')).toEqual(expect.objectContaining({ total: 1, languages: closed }));
+    expect(months.find((m) => m.month === '2026-03')).toEqual(expect.objectContaining({ total: 1, languages: closed }));
   });
 
   it('reads a body that is not an object as two unknowns', () => {

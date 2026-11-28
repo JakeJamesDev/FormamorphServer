@@ -74,6 +74,7 @@ const STEPS = [
   require('./steps/supporterSchedule'),
   require('./steps/markPicks'),
   require('./steps/installLanguages'),
+  require('./steps/activeInstallLanguageTotals'),
   require('./indexes')
 ];
 
