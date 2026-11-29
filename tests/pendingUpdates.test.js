@@ -114,6 +114,7 @@ describe('holding an edit to an approved listing', () => {
         },
         changelog: [],
         content_changed: true,
+        format: 1,
         thumbnail_url: `/api/reviews/${id}/thumbnail`
       });
     }
@@ -156,6 +157,7 @@ describe('holding an edit to an approved listing', () => {
         expect((await rowOf(id, reader)).pending_preview).toEqual({
           name: 'Sedge Landing Redux',
           queued_at: queuedAt(id),
+          format: 1,
           thumbnail_url: `/api/reviews/${id}/thumbnail`
         });
       }
@@ -173,7 +175,7 @@ describe('holding an edit to an approved listing', () => {
       await edit(id, author, { description: 'A loud marsh town' });
 
       const preview = (await rowOf(id, staff)).pending_preview;
-      expect(preview).toEqual({ name: 'Sedge Landing', queued_at: queuedAt(id) });
+      expect(preview).toEqual({ name: 'Sedge Landing', queued_at: queuedAt(id), format: 1 });
       expect(preview).not.toHaveProperty('thumbnail_url');
     });
 

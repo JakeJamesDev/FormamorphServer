@@ -110,6 +110,12 @@ export const fromAddress = (address, req) => req.set('X-Forwarded-For', address)
 let caller = 0;
 export const fromItsOwnAddress = (req) => fromAddress(`203.0.113.${(caller += 1) % 250}`, req);
 
+/** The formats a current client reads; a request without them is answered as the oldest shipped client. */
+export const CURRENT_FORMATS = 'world=14,entity=12,dictionary=3,prompt=2,mascot=2';
+
+/** A request as a current client sends it, with its formats header. */
+export const asCurrent = (req) => req.set('X-Formamorph-Formats', CURRENT_FORMATS);
+
 /** Smallest valid PNG data-URI: `saveThumbnail` requires a real base64 image of an allowed type. */
 export const TINY_PNG =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';

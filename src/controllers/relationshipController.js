@@ -10,6 +10,7 @@ const { perReader } = require('../utils/perReader');
 const { holdsEdit, pendingFields } = require('../utils/listingReview');
 const PendingUpdate = require('../models/PendingUpdate');
 const { SUPPORTER_ONLY_ERROR } = require('../utils/supporterAccess');
+const { refuseNewer } = require('../utils/formatGate');
 const {
   NOT_FOUND, idList, dependencyRefusal, compatibilityRefusal, reviewFields, seesDeclined, compatibleWorldsFor
 } = require('../utils/linkedContent');
@@ -54,6 +55,11 @@ exports.getDependencies = async (req, res, next) => {
     const world = readableWorld(req, res);
     if (!world) return;
 
+    const dependencies = Dependency.resolveFor(world.id, req.user);
+    // Refused whole, so a shipped client never installs the sources one by one before the world fails.
+    const sources = dependencies.filter((entry) => entry.status === 'ok').map((entry) => entry.listing);
+    if (refuseNewer(req, res, world, sources)) return;
+
     perReader(res);
 
     res.status(200).json({
@@ -61,7 +67,7 @@ exports.getDependencies = async (req, res, next) => {
       data: {
         id: world.id,
         revision: world.revision,
-        dependencies: Dependency.resolveFor(world.id, req.user)
+        dependencies
       }
     });
   } catch (error) {
@@ -92,6 +98,8 @@ exports.getDependencyContent = async (req, res, next) => {
     if (isSupporterOnlyNow(source)) {
       return res.status(403).json({ success: false, error: SUPPORTER_ONLY_ERROR });
     }
+
+    if (refuseNewer(req, res, source)) return;
 
     // Counted on the source, as a standalone download is: the tally says how often a listing reached a
     // machine, and reaching one inside a world download is reaching one.

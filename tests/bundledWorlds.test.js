@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { createRequire } from 'module';
 import fs from 'fs';
 import { app, request, db, paths } from './context.js';
-import { createUser, authHeader, worldPayload } from './helpers.js';
+import { createUser, authHeader, worldPayload, asCurrent } from './helpers.js';
 
 const require = createRequire(import.meta.url);
 // The test list (vitest.config) holds this world's fingerprint and nothing else.
@@ -79,7 +79,7 @@ describe('updating a listing to a bundled world', () => {
 
     expect(res.status).toBe(400);
     expect(res.body).toEqual({ success: false, error: REFUSAL });
-    const content = await request(app).get(`/api/worlds/${id}/content`);
+    const content = await asCurrent(request(app).get(`/api/worlds/${id}/content`));
     expect(content.body.data.contentData).toEqual(edited());
   });
 

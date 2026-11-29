@@ -77,6 +77,7 @@ const STEPS = [
   require('./steps/activeInstallLanguageTotals'),
   require('./steps/signalNetworkHash'),
   require('./steps/addressBlocks'),
+  require('./steps/listingFormat'),
   require('./indexes')
 ];
 

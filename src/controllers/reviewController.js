@@ -12,6 +12,7 @@ const { THUMBNAIL_CONTENT_TYPES, readPendingContent, readPendingBytes } = requir
 const { processForAccount } = require('../utils/supporterProcessing');
 const { isSupporterOnlyNow } = require('../utils/supporterWindow');
 const path = require('path');
+const { refuseNewer } = require('../utils/formatGate');
 
 const NOT_FOUND = { success: false, error: 'World not found' };
 const NOT_PENDING = { success: false, error: 'This is no longer waiting for review' };
@@ -159,6 +160,7 @@ exports.getContent = async (req, res, next) => {
     const update = PendingUpdate.findByWorldId(target.world.id);
     if (update) {
       if (!update.content_file) return res.status(404).json(NOT_FOUND);
+      if (refuseNewer(req, res, { kind: target.world.kind, format: update.fields.format })) return;
 
       let contentData;
       try {
@@ -173,6 +175,7 @@ exports.getContent = async (req, res, next) => {
       return res.status(200).json({ success: true, data: { ...listing, contentData: await forAccount(req, target.world, contentData, MarkPicks.get(target.world.id, { held: true })) } });
     }
     if (!World.isPendingListing(target.world)) return res.status(404).json(NOT_FOUND);
+    if (refuseNewer(req, res, target.world)) return;
 
     const world = await World.getContent(target.world.id, req.user);
     world.contentData = await forAccount(req, target.world, world.contentData, MarkPicks.get(target.world.id));

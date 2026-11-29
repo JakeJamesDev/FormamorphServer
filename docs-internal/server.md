@@ -106,6 +106,29 @@ them covers the exact address only. The retention sweeper deletes a pause once i
 
 An older client sends no languages and counts under `unknown`, so the client release can come later.
 
+### Newer-content gate deploy (once)
+
+The deploy that stores each listing's format and refuses content a client cannot read.
+
+1. **Deploy** as above. Boot applies `listingFormat`: it adds `worlds.format` and reads every listing's content
+   file, and every held update's, to fill it. Expect `Schema: applied listingFormat` and a slower first boot.
+2. **Check the fill.** Avatars stay NULL. Any other NULL row has a content file that would not read; the next
+   boot tries it again:
+
+   ```bash
+   sqlite3 /srv/formamorph/data/exotic-dangerous.db "SELECT kind, COUNT(*) FROM worlds WHERE format IS NULL GROUP BY kind"
+   ```
+
+3. **Check CORS.** A web client's preflight must allow `X-Formamorph-Formats`, or every web request from a gated
+   build fails:
+
+   ```bash
+   curl -si -X OPTIONS https://api.formamorph.ai/api/worlds -H 'Origin: https://formamorph.ai' -H 'Access-Control-Request-Headers: x-formamorph-formats' | grep -i allow-headers
+   ```
+
+From then on, a shipped client (3.9.0 or older) gets `426 CLIENT_UPDATE_REQUIRED` on any content door whose
+listing is in a format its release cannot read. Rollback is safe: the column is additive.
+
 ⚠️ Migrations were additive until the `preview_data` drop (2026-09-04), so old code ran on a newer schema.
 That no longer holds. Code from before that deploy names the dropped column and fails on every publish.
 **Rolling back past it means restoring the database too** — see [One-time reclaim](#one-time-reclaim-2026-09-04).

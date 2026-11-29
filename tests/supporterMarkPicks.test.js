@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { createRequire } from 'module';
 import { app, request } from './context.js';
-import { createUser, authHeader, worldPayload } from './helpers.js';
+import { createUser, authHeader, worldPayload, asCurrent } from './helpers.js';
 
 const require = createRequire(import.meta.url);
 const sharp = require('sharp');
@@ -112,7 +112,7 @@ const publish = (user, contentData, markPicks) => request(app).post('/api/worlds
 const flag = (id) => request(app).put(`/api/worlds/${id}/supporter-only`).set(authHeader(admin())).send({ supporterOnly: true });
 
 const gated = async (id, member = supporter()) => {
-  const res = await request(app).get(`/api/worlds/${id}/supporter-content`).set(authHeader(member));
+  const res = await asCurrent(request(app).get(`/api/worlds/${id}/supporter-content`)).set(authHeader(member));
   expect(res.status).toBe(200);
   return { member, out: res.body.data.contentData.worldOverview.mediaList, entities: res.body.data.contentData.entities };
 };
@@ -328,7 +328,7 @@ describe('a held update', () => {
     const { id, images } = await heldWithPick();
     const member = admin();
 
-    const res = await request(app).get(`/api/reviews/${id}/content`).set(authHeader(member));
+    const res = await asCurrent(request(app).get(`/api/reviews/${id}/content`)).set(authHeader(member));
 
     expect(res.status).toBe(200);
     const out = res.body.data.contentData.worldOverview.mediaList;
@@ -369,7 +369,7 @@ describe('what routes return', () => {
       [200, () => request(app).get('/api/worlds').set(authHeader(staff))],
       // Supporter-only content leaves only through the gated route.
       [403, () => request(app).get(`/api/worlds/${id}/content`).set(authHeader(staff))],
-      [200, () => request(app).get(`/api/worlds/${id}/supporter-content`).set(authHeader(staff))],
+      [200, () => asCurrent(request(app).get(`/api/worlds/${id}/supporter-content`)).set(authHeader(staff))],
       [200, () => request(app).get('/api/users/me/worlds').set(authHeader(owner))],
       [200, () => request(app).get(`/api/users/${owner.id}/worlds`).set(authHeader(staff))],
       [200, () => request(app).put(`/api/worlds/${id}`).set(authHeader(owner))

@@ -270,6 +270,7 @@ const World = {
         pu.world_id IS NOT NULL AS has_pending_update,
         COALESCE(json_extract(pu.fields, '$.name'), w.name) AS pending_name,
         pu.queued_at AS pending_queued_at,
+        CASE WHEN pu.content_file IS NULL THEN w.format ELSE json_extract(pu.fields, '$.format') END AS pending_format,
         pu.thumbnail_file IS NOT NULL AS pending_has_thumbnail,
         ${hiddenGemClause('w', 'ce')} AS hidden_gem
         FROM worlds w JOIN users u ON w.author_id = u.id
@@ -385,11 +386,13 @@ const World = {
           world.pending_preview = {
             name: world.pending_name,
             queued_at: world.pending_queued_at,
+            format: world.pending_format,
             ...(world.pending_has_thumbnail === 1 ? { thumbnail_url: `/api/reviews/${world.id}/thumbnail` } : {})
           };
         }
         delete world.pending_name;
         delete world.pending_queued_at;
+        delete world.pending_format;
         delete world.pending_has_thumbnail;
         stripModeration(world, viewer);
 
@@ -503,10 +506,10 @@ const World = {
         INSERT INTO worlds (
           id, name, description, author_id, thumbnail_file,
           content_file, tags, comment_count, spoiler, kind,
-          model_license, contest_event_id, visibility, models, app_version, placeholder,
+          model_license, contest_event_id, visibility, models, app_version, format, placeholder,
           moderation_state, moderation_queued_at, listed_at, created_at, updated_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         worldId,
         worldData.name,
@@ -526,6 +529,7 @@ const World = {
         worldData.visibility || DEFAULT_VISIBILITY,
         JSON.stringify(worldData.models || []),
         worldData.app_version || null,
+        worldData.format ?? null,
         worldData.placeholder ? 1 : 0,
         // Approved and live at once unless the caller says the listing waits for review.
         worldData.moderation_state || MODERATION_STATES.APPROVED,

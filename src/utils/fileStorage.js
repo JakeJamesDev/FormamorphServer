@@ -450,6 +450,15 @@ const readWorldContentSync = (fileName) => {
   }
 };
 
+/** A pending update's content parsed, or null when it is gone or unreadable. Synchronous, for migrations. */
+const readPendingContentSync = (fileName) => {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(pendingStorageDir, path.basename(fileName)), 'utf8'));
+  } catch {
+    return null;
+  }
+};
+
 /**
  * Whether a stored thumbnail holds exactly these bytes. A missing file holds nothing.
  *
@@ -509,6 +518,7 @@ module.exports = {
   readThumbnailBytes,
   readPendingBytes,
   readWorldContentSync,
+  readPendingContentSync,
   thumbnailEquals,
   openThumbnail,
   openAvatar,

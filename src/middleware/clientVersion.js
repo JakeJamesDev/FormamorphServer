@@ -1,6 +1,7 @@
 const { CLIENT_HEADER, parseClientHeader, compareVersions } = require('../config/clientVersion');
 const { CLIENT_MINIMUMS, SETTINGS_PATH } = require('../config/settings');
 const Setting = require('../models/Setting');
+const { FORMATS_HEADER, parseFormatsHeader } = require('../config/contentFormats');
 
 /**
  * Read the build every request carries, and refuse a route to one too old for it.
@@ -37,7 +38,7 @@ const covers = (prefix, path) => path === prefix || path.startsWith(`${prefix}/`
 const keyMethod = (method) => (method === 'HEAD' ? 'GET' : method);
 
 /**
- * Attach the calling build to the request.
+ * Attach the calling build, and the formats it reads when it says, to the request.
  *
  * @param {Object} req - Express request object
  * @param {Object} _res - Express response object
@@ -45,6 +46,7 @@ const keyMethod = (method) => (method === 'HEAD' ? 'GET' : method);
  */
 exports.readClient = (req, _res, next) => {
   req.client = parseClientHeader(req.headers[CLIENT_HEADER]);
+  req.formats = parseFormatsHeader(req.headers[FORMATS_HEADER]);
 
   next();
 };

@@ -6,6 +6,7 @@ const morgan = require('morgan');
 const { errorHandler } = require('./middleware/error');
 const { readClient, requireClientVersion } = require('./middleware/clientVersion');
 const { CLIENT_HEADER_NAME } = require('./config/clientVersion');
+const { FORMATS_HEADER_NAME } = require('./config/contentFormats');
 const { INSTALL_HEADER_NAME } = require('./config/anonymousLikes');
 const { SETTINGS_PATH } = require('./config/settings');
 const { CONTENT_SIZE_HEADER } = require('./config/contentSizeHeader');
@@ -57,7 +58,7 @@ app.use(cors({
   // header so a guest can press the heart; the turn header both ways, for Formamorph AI. A preflight
   // refuses a header it was not told to allow, and a cross-origin fetch cannot see a response header it
   // was not told to expose.
-  allowedHeaders: ['Content-Type', 'Authorization', 'If-None-Match', CLIENT_HEADER_NAME, INSTALL_HEADER_NAME, TURN_HEADER, PROMPT_TYPE_HEADER],
+  allowedHeaders: ['Content-Type', 'Authorization', 'If-None-Match', CLIENT_HEADER_NAME, FORMATS_HEADER_NAME, INSTALL_HEADER_NAME, TURN_HEADER, PROMPT_TYPE_HEADER],
   exposedHeaders: ['ETag', 'Retry-After', TURN_HEADER, USAGE_HEADER, CONTENT_SIZE_HEADER]
 }));
 // Loose global rate limit (auth routes add a tighter one). After CORS, so a browser can read the 429.

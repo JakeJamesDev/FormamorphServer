@@ -3,7 +3,7 @@ import { createRequire } from 'module';
 import fs from 'fs';
 import path from 'path';
 import { app, request, paths } from './context.js';
-import { createUser, authHeader, worldPayload } from './helpers.js';
+import { createUser, authHeader, worldPayload, asCurrent } from './helpers.js';
 
 const require = createRequire(import.meta.url);
 const sharp = require('sharp');
@@ -75,7 +75,7 @@ const flagged = async (contentData, kind = 'world') => {
   return { id, author };
 };
 
-const gated = (id, user) => request(app).get(`/api/worlds/${id}/supporter-content`).set(authHeader(user));
+const gated = (id, user) => asCurrent(request(app).get(`/api/worlds/${id}/supporter-content`)).set(authHeader(user));
 
 const cacheFiles = (id) => fs.readdirSync(paths.SUPPORTER_PRIVATE_DIR).filter((name) => name.startsWith(`processed-${id}-`));
 
@@ -544,7 +544,7 @@ describe('the staff review content route for a world', () => {
       const id = created.body.data.id;
       await request(app).put(`/api/worlds/${id}/supporter-only`).set(authHeader(admin)).send({ supporterOnly: true });
 
-      const res = await request(app).get(`/api/reviews/${id}/content`).set(authHeader(admin));
+      const res = await asCurrent(request(app).get(`/api/reviews/${id}/content`)).set(authHeader(admin));
 
       expect(res.status).toBe(200);
       const out = res.body.data.contentData;

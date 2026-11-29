@@ -56,6 +56,8 @@ const { processForAccount, clearListingCache } = require('../utils/supporterProc
 const { createSupporterListing } = require('../utils/supporterListing');
 const { isSupporterOnlyNow, readEndDate, TIMED_KINDS } = require('../utils/supporterWindow');
 const { linkedImageRefusal } = require('../utils/linkedImages');
+const { formatOf } = require('../utils/contentFormat');
+const { refuseNewer } = require('../utils/formatGate');
 const { savePendingContent, savePendingThumbnail, deletePendingFile, readPendingContent } = require('../utils/fileStorage');
 const {
   idList, dependencyRefusal, compatibilityRefusal, visibilityError, attachRelationships
@@ -518,6 +520,8 @@ exports.getWorldContent = async (req, res, next) => {
       return res.status(403).json({ success: false, error: SUPPORTER_ONLY_ERROR });
     }
 
+    if (refuseNewer(req, res, row)) return;
+
     // Increment download count
     World.incrementDownloads(req.params.id);
 
@@ -567,6 +571,8 @@ exports.getSupporterContent = async (req, res, next) => {
         opensAt: admission.opensAt
       });
     }
+
+    if (refuseNewer(req, res, row)) return;
 
     World.incrementDownloads(row.id);
     const world = await World.getContent(row.id, req.user);
@@ -827,6 +833,7 @@ exports.createWorld = async (req, res, next) => {
         visibility: linked.visibility,
         models,
         app_version: rules.stampsAppVersion ? appVersionOf(contentData) : null,
+        format: formatOf(kind, contentData),
         placeholder: !thumbnail && Boolean(rules.flagsPlaceholder),
         ...submission.columns
       };
@@ -1016,6 +1023,7 @@ exports.updateWorld = async (req, res, next) => {
     if (modelLicense) updateData.model_license = JSON.stringify(modelLicense);
     if (models) updateData.models = JSON.stringify(models);
     if (rulesFor(kind).stampsAppVersion && contentData) updateData.app_version = appVersionOf(contentData);
+    if (contentData) updateData.format = formatOf(kind, contentData);
 
     // On an approved listing, the author's edit waits for a mod unless they skip review. Once an update
     // waits, every edit of theirs joins it, so its approval never overwrites a newer live edit.

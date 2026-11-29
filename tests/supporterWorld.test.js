@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { createRequire } from 'module';
 import { app, request, db } from './context.js';
-import { createUser, authHeader, worldPayload, TINY_PNG } from './helpers.js';
+import { createUser, authHeader, worldPayload, TINY_PNG, asCurrent } from './helpers.js';
 
 const require = createRequire(import.meta.url);
 const PatreonLink = require('../src/models/PatreonLink');
@@ -51,7 +51,7 @@ const publish = (author, contentData, extra = {}) =>
 const flag = (id, supporterOnly = true) =>
   request(app).put(`/api/worlds/${id}/supporter-only`).set(authHeader(staff())).send({ supporterOnly });
 
-const gated = (id, user) => request(app).get(`/api/worlds/${id}/supporter-content`).set(authHeader(user));
+const gated = (id, user) => asCurrent(request(app).get(`/api/worlds/${id}/supporter-content`)).set(authHeader(user));
 
 const flagged = async (contentData = richContent()) => {
   const author = createUser();
@@ -184,7 +184,7 @@ describe('refusing a linked image on a Supporter-only world', () => {
 describe('the dependency routes (R30)', () => {
   const declare = (owner, id, sourceIds) =>
     request(app).put(`/api/worlds/${id}/dependencies`).set(authHeader(owner)).send({ sourceIds });
-  const dependencyContent = (worldId, sourceId) => request(app).get(`/api/worlds/${worldId}/dependencies/${sourceId}/content`);
+  const dependencyContent = (worldId, sourceId) => asCurrent(request(app).get(`/api/worlds/${worldId}/dependencies/${sourceId}/content`));
 
   it("serves a Supporter-only world's public required source and add-on", async () => {
     const { id, author } = await flagged();
@@ -192,7 +192,7 @@ describe('the dependency routes (R30)', () => {
       .send({ name: 'Public Source', kind: 'entity', thumbnail: TINY_PNG, contentData: { name: 'x' } })).body.data;
     expect((await declare(author, id, [source.id])).status).toBe(200);
 
-    const resolved = await request(app).get(`/api/worlds/${id}/dependencies`);
+    const resolved = await asCurrent(request(app).get(`/api/worlds/${id}/dependencies`));
     expect(resolved.body.data.dependencies).toMatchObject([{ id: source.id, status: 'ok' }]);
     expect((await dependencyContent(id, source.id)).status).toBe(200);
 

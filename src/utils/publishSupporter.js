@@ -9,6 +9,7 @@ const { appVersionOf } = require('./appVersion');
 const { contentSizeError } = require('./contentSize');
 const { saveWorldContent, saveThumbnail, deleteThumbnail } = require('./fileStorage');
 const { createSupporterListing } = require('./supporterListing');
+const { formatOf } = require('./contentFormat');
 
 const KIND = 'mascot';
 
@@ -98,6 +99,7 @@ async function publishSupporter({ card: cardBytes, thumbnail, author, name, desc
     tags: [],
     kind: KIND,
     app_version: rules.stampsAppVersion ? appVersionOf(card) : null,
+    format: formatOf(KIND, card),
     moderation_state: MODERATION_STATES.APPROVED
   }, contentFile, thumbnailFile, user);
   return World.findById(id);

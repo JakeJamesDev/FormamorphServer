@@ -32,7 +32,7 @@ const FIELD_READERS = Object.freeze({
 });
 
 /** Held columns applied at approval but never listed: each follows the content it was derived from. */
-const DERIVED_FIELDS = Object.freeze(['app_version']);
+const DERIVED_FIELDS = Object.freeze(['app_version', 'format']);
 
 const HELD_FIELDS = Object.freeze([...Object.keys(FIELD_READERS), ...DERIVED_FIELDS]);
 
@@ -320,6 +320,8 @@ const PendingUpdate = {
       fields,
       changelog: update.changelog,
       content_changed: Boolean(update.content_file),
+      // The held content's format, so its author sees an update older apps cannot read.
+      ...(update.content_file ? { format: update.fields.format ?? null } : {}),
       ...(update.thumbnail_file ? { thumbnail_url: `/api/reviews/${world.id}/thumbnail` } : {})
     };
   }
