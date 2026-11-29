@@ -16,6 +16,10 @@ const { hiddenGemClause } = require('./HiddenGem');
 const { utcDay } = require('../config/time');
 const { isSupporterOnlyNow, supporterUntilOf } = require('../utils/supporterWindow');
 const { schedulePayload } = require('../utils/supporterSchedule');
+const { formatRelease } = require('../utils/contentFormat');
+
+/** The first release that reads a listing's format, or null when none is known (an Avatar, or a format past this server's table). */
+const minVersionOf = (world) => (world.format == null ? null : formatRelease(world.kind, world.format) || null);
 
 // The flag and end date a reader sees: past the end date the listing is public, whatever the sweep has done.
 const shapeSupporterWindow = (world, schedules) => {
@@ -189,6 +193,7 @@ const World = {
     shapeSupporterWindow(world);
 
     world.models = parseModels(world.models);
+    world.min_version = minVersionOf(world);
     stripModeration(world, viewer);
 
     // An Avatar's own license terms, which only a listing opened on its own ever shows. Absent rather
@@ -380,6 +385,7 @@ const World = {
         shapeSupporterWindow(world, schedules);
 
         world.models = parseModels(world.models);
+        world.min_version = minVersionOf(world);
         world.has_pending_update = world.has_pending_update === 1;
         world.hidden_gem = world.hidden_gem === 1;
         if (world.has_pending_update) {

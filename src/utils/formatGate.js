@@ -37,7 +37,7 @@ const refusalBody = (feature, minVersion) => ({
   code: 'CLIENT_UPDATE_REQUIRED',
   minVersion,
   feature,
-  error: minVersion ? `${feature} needs Formamorph ${minVersion} or newer.` : `${feature} needs a newer Formamorph.`
+  error: minVersion ? `${feature} requires Formamorph ${minVersion}.` : `${feature} requires a Formamorph update.`
 });
 
 /**

@@ -160,7 +160,7 @@ describe.each(DOORS)('the $name door', ({ kind, seed }) => {
       code: 'CLIENT_UPDATE_REQUIRED',
       minVersion: '3.8.0',
       feature: FEATURE[kind],
-      error: `${FEATURE[kind]} needs Formamorph 3.8.0 or newer.`
+      error: `${FEATURE[kind]} requires Formamorph 3.8.0.`
     });
 
     expect((await call({ client: '3.9.0 web', formats: AT[kind] })).status).toBe(200);
@@ -204,7 +204,7 @@ describe('the dependencies list', () => {
 
     const refused = await list({ client: '3.9.0 web' });
     expect(refused.status).toBe(426);
-    expect(refused.body).toMatchObject({ feature: 'A required source', minVersion: '', error: 'A required source needs a newer Formamorph.' });
+    expect(refused.body).toMatchObject({ feature: 'A required source', minVersion: '', error: 'A required source requires a Formamorph update.' });
   });
 });
 
@@ -244,9 +244,10 @@ describe('the stored format', () => {
     const updated = await edit(world.id, author, { contentData: weatherWorld() });
     expect(updated.status).toBe(200);
     expect(rowFormat(world.id)).toBe(14);
-    expect((await request(app).get(`/api/worlds/${world.id}`)).body.data.format).toBe(14);
+    const details = (await request(app).get(`/api/worlds/${world.id}`)).body.data;
+    expect(details).toMatchObject({ format: 14, min_version: '3.9.0' });
     const card = (await request(app).get('/api/worlds')).body.data.find((row) => row.id === world.id);
-    expect(card.format).toBe(14);
+    expect(card).toMatchObject({ format: 14, min_version: '3.9.0' });
 
     // A name-only edit sends no content, so the format stays.
     expect((await edit(world.id, author, { name: 'Renamed' })).status).toBe(200);
@@ -256,6 +257,8 @@ describe('the stored format', () => {
   it('trusts a stamped format over the shape', async () => {
     const world = await created(await publish(person(), { contentData: { ...base(), formamorphKind: 'world', format: 20, appVersion: '3.11.0' } }));
     expect(rowFormat(world.id)).toBe(20);
+    // A format past this server's table names no release.
+    expect((await request(app).get(`/api/worlds/${world.id}`)).body.data.min_version).toBeNull();
   });
 
   it('is carried on dependency and add-on rows', async () => {
@@ -269,7 +272,7 @@ describe('the stored format', () => {
     expect(offer.status).toBe(200);
 
     const dependencies = await as(request(app).get(`/api/worlds/${world.id}/dependencies`), { client: '3.9.0 web' });
-    expect(dependencies.body.data.dependencies[0].listing.format).toBe(11);
+    expect(dependencies.body.data.dependencies[0].listing).toMatchObject({ format: 11, min_version: '3.8.0' });
 
     // The add-ons list never refuses: an unreadable add-on is refused alone, at its own content.
     const addons = await as(request(app).get(`/api/worlds/${world.id}/addons`), { client: '2.17.0 web' });
