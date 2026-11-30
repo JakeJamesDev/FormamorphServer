@@ -742,6 +742,14 @@ Invoke-WebRequest -UseBasicParsing https://api.formamorph.ai/api/coref-contribut
 
 ## Deploy log
 
+- **2026-11-30** — deployed `255b29d`: refusal of sign-up addresses sure to bounce (`EMAIL_INVALID`), staff
+  network pauses, the newer-content gate, and each listing's required version. All 4,086 tests passed in
+  56.8 s (58 s wall). Backup `backups/pre-deploy-5bd91fb-2026-11-30T08-28-35.053Z.db`, integrity `ok`. Boot
+  applied `signalNetworkHash`, `addressBlocks` and `listingFormat`. All are additive. `listingFormat` reads
+  every listing's content file and took 45 s, so the API answered 502 for about 48 s. Privacy policy
+  published as `acceptance_version=8` with `--reaccept`; the dry run showed only the git diff. Service
+  active with zero restarts, boot logged `Server running on port` with no stack trace, public route 200.
+
 - **2026-11-28** — deployed `5bd91fb`: Daily Send counts by device and AI Language, language totals kept at
   Month Close, the privacy policy update, and the content size header on listing content. All 3,963 tests
   passed in 45.0 s (46 s wall). Backup `backups/pre-deploy-f9ed4ce-2026-11-28T22-15-52.242Z.db`, integrity
