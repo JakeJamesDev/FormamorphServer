@@ -172,12 +172,12 @@ server/
 ## API Endpoints
 
 ### Authentication
-- `POST /api/auth/register` - Register a new user. `email` is optional; a taken one is refused with `EMAIL_TAKEN`. `username` is trimmed and its space runs collapsed, then must be 3–20 letters, numbers, spaces, `_` or `-` and unused under the folded key (see "Username rule"); refusals carry `USERNAME_INVALID` or `USERNAME_TAKEN` (see "Refusals a client acts on")
+- `POST /api/auth/register` - Register a new user. `email` is optional; a taken one is refused with `EMAIL_TAKEN`, one sure to bounce with `EMAIL_INVALID`. `username` is trimmed and its space runs collapsed, then must be 3–20 letters, numbers, spaces, `_` or `-` and unused under the folded key (see "Username rule"); refusals carry `USERNAME_INVALID` or `USERNAME_TAKEN` (see "Refusals a client acts on")
 - `POST /api/auth/login` - Login and get JWT token
 - `POST /api/auth/change-password` - Change password
 - `POST /api/auth/delete-account` - Ask for this account to be erased after a seven-day Grace Period. Body: `password` and `deleteContent` (no default). Answers `deletionScheduledFor`
 - `POST /api/auth/verify-email` - Prove an email address. Body: the `token` out of the mailed link
-- `POST /api/auth/email` - Set or replace the address on the signed-in account. Body: `email`. A taken one is refused with `EMAIL_TAKEN`
+- `POST /api/auth/email` - Set or replace the address on the signed-in account. Body: `email`. A taken one is refused with `EMAIL_TAKEN`, one sure to bounce with `EMAIL_INVALID`
 - `POST /api/auth/resend-verification` - Ask for the verification mail again. No body
 - `POST /api/auth/request-password-reset` - Ask for a reset link. Body: `account`, an email address or a username. Always answers the same
 - `POST /api/auth/reset-password` - Set a new password. Body: the `token` out of the mailed link and `newPassword`
@@ -590,6 +590,7 @@ client has a screen to open rather than a message to print. An older build that 
 | `TERMS_REQUIRED` | 403 | Publishing or updating a listing while the upload gate is enabled and unaccepted | Opens the contributor terms, then retries |
 | `PRIVACY_REQUIRED` | 403 | **Any** authenticated route while the Privacy Policy is enabled and unaccepted | Opens the policy prompt: Accept, Delete my account, or Sign out |
 | `EMAIL_TAKEN` | 409 | Registering with, or setting, an address another account already holds | Points at sign-in and password reset, rather than at the email box |
+| `EMAIL_INVALID` | 400 | Registering with, or setting, an address sure to bounce: a Gmail name outside 6–30 letters, digits and dots, or a domain one edit from a big provider. `suggestion` holds the corrected address when the domain was mistyped | Shows `error`, which names the suggestion when there is one |
 | `USERNAME_INVALID` | 400 | Registering or renaming with a name outside the username rule | Shows the rule text from `error`: "3–20 letters, numbers, spaces, _ or -" |
 | `USERNAME_RENAME_REQUIRED` | 403 | A write from an account flagged for rename, while the `username_rename_gate` setting is on | Opens the rename dialog, or sends the player to the rename page |
 | `USERNAME_TAKEN` | 400 | Registering or renaming with a name another account holds, ignoring case | Asks for another name |

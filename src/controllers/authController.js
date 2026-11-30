@@ -6,7 +6,7 @@ const generateToken = require('../utils/generateToken');
 const { recordSignal } = require('../utils/recordSignal');
 const { liftExpiredSuspension } = require('../utils/liftSuspension');
 const { sendVerificationEmail, sendPasswordResetEmail } = require('../utils/accountMail');
-const { addressGiven, foldedAddress } = require('../utils/emailAddress');
+const { addressGiven, foldedAddress, undeliverableReason } = require('../utils/emailAddress');
 const { erasureDue, SYSTEM_STATUS } = require('../config/accountDeletion');
 const { VERIFY, RESET } = require('../config/accountTokens');
 const { PASSWORD_MIN_LENGTH, PASSWORD_RULE } = require('../config/password');
@@ -41,6 +41,20 @@ const UNDELIVERABLE = {
   success: false,
   code: 'EMAIL_UNDELIVERABLE',
   error: 'Mail to this address bounced or was reported as spam'
+};
+
+/**
+ * The refusal for an address mail is sure to bounce from, or null.
+ *
+ * @param {string|null} address - The address given
+ * @returns {Object|null} The response body
+ */
+const invalidAddress = (address) => {
+  const reason = address && undeliverableReason(address);
+  if (!reason) return null;
+  return reason.suggestion
+    ? { success: false, code: 'EMAIL_INVALID', error: `Did you mean ${reason.suggestion}?`, suggestion: reason.suggestion }
+    : { success: false, code: 'EMAIL_INVALID', error: 'This email address cannot receive mail' };
 };
 
 /**
@@ -103,6 +117,8 @@ exports.register = async (req, res, next) => {
 
     const { password, email } = req.body;
     const address = addressGiven(email);
+    const invalid = invalidAddress(address);
+    if (invalid) return res.status(400).json(invalid);
 
     const verdict = checkUsername(req.body.username);
     if (!verdict.ok) return res.status(400).json(usernameRefusal(verdict));
@@ -373,6 +389,8 @@ exports.setEmail = async (req, res, next) => {
     }
 
     const address = addressGiven(req.body.email);
+    const invalid = invalidAddress(address);
+    if (invalid) return res.status(400).json(invalid);
     const current = User.findById(req.user.id);
 
     // Saving the address already on file is not a change of address, so a stamp on it stands. Without

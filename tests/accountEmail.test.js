@@ -8,7 +8,7 @@ const { setMailTransport, resetMailTransport, captureTransport } = require('../s
 const { SITE_URL, MAIL_FROM } = require('../src/config/mail');
 const { RESET } = require('../src/config/accountTokens');
 const AccountToken = require('../src/models/AccountToken');
-const { addressGiven, foldedAddress } = require('../src/utils/emailAddress');
+const { addressGiven, foldedAddress, undeliverableReason } = require('../src/utils/emailAddress');
 
 /**
  * Registering with an email, and proving the address is yours.
@@ -72,6 +72,64 @@ describe('reading an address off a field', () => {
   it('keeps the capitals for storing and drops them for comparing', () => {
     expect(addressGiven('  Ilse@Example.TEST  ')).toBe('Ilse@Example.TEST');
     expect(foldedAddress('  Ilse@Example.TEST  ')).toBe('ilse@example.test');
+  });
+});
+
+describe('addresses mail is sure to bounce from', () => {
+  it('refuses Gmail names that break Gmail\'s own rule', () => {
+    for (const address of ['abcde@gmail.com', 'a.b.c.d.e@gmail.com', 'ab-cdef@gmail.com', 'ab_cdef@googlemail.com', `${'a'.repeat(31)}@gmail.com`]) {
+      expect(undeliverableReason(address), address).toEqual({});
+    }
+  });
+
+  it('takes Gmail names Gmail allows, counting neither dots nor a tag', () => {
+    for (const address of ['abcdef@gmail.com', 'A.B.C.D.E.F@Gmail.com', 'abcdef+games@gmail.com', `${'a'.repeat(30)}@gmail.com`]) {
+      expect(undeliverableReason(address), address).toBeNull();
+    }
+  });
+
+  it('suggests the provider for a mistyped domain, keeping the name as typed', () => {
+    expect(undeliverableReason('Ilse@gamil.com')).toEqual({ suggestion: 'Ilse@gmail.com' });
+    expect(undeliverableReason('ilse@gmail.co')).toEqual({ suggestion: 'ilse@gmail.com' });
+    expect(undeliverableReason('ilse@gmail.coms')).toEqual({ suggestion: 'ilse@gmail.com' });
+    expect(undeliverableReason('ilse@yaho.com')).toEqual({ suggestion: 'ilse@yahoo.com' });
+    expect(undeliverableReason('ilse@hotmial.com')).toEqual({ suggestion: 'ilse@hotmail.com' });
+  });
+
+  it('leaves real domains alone, even one edit from a provider', () => {
+    for (const address of ['ilse@mail.com', 'ilse@email.com', 'ilse@ymail.com', 'ilse@outlook.com', 'il@example.test', 'ilse@gmx.com']) {
+      expect(undeliverableReason(address), address).toBeNull();
+    }
+  });
+
+  it('refuses one at registration, sends nothing, and makes no account', async () => {
+    const response = await register({ username: 'shortgmail', email: 'abc@gmail.com' });
+
+    expect(response.status).toBe(400);
+    expect(response.body.code).toBe('EMAIL_INVALID');
+    expect(response.body.suggestion).toBeUndefined();
+    expect(userRow('shortgmail')).toBeUndefined();
+    expect(mail.messages).toHaveLength(0);
+  });
+
+  it('answers a mistyped domain with the corrected address', async () => {
+    const response = await register({ username: 'gamil', email: 'gamil@gamil.com' });
+
+    expect(response.status).toBe(400);
+    expect(response.body.code).toBe('EMAIL_INVALID');
+    expect(response.body.suggestion).toBe('gamil@gmail.com');
+    expect(userRow('gamil')).toBeUndefined();
+  });
+
+  it('refuses one when set on a signed-in account, keeping the old address', async () => {
+    const user = createUser({ username: 'mover', email: 'mover@example.test' });
+
+    const response = await setEmail(user, 'mover@gmial.com');
+
+    expect(response.status).toBe(400);
+    expect(response.body.suggestion).toBe('mover@gmail.com');
+    expect(userRow('mover').email).toBe('mover@example.test');
+    expect(mail.messages).toHaveLength(0);
   });
 });
 
