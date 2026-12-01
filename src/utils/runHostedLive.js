@@ -13,6 +13,7 @@
  *   --tier TIER       The account's tier                            (default supporter)
  *   --settings FILE   The hosted_ai copy                            (default .scratch/hosted-ai-settings.json)
  *   --format FORMAT   text or json (one line, for probes)           (default text)
+ *   --serve PORT      Keep the app serving on PORT (0 picks one) and print its endpoint and a token; Ctrl+C stops
  *
  * Sends real calls on HOSTED_AI_TEST_API_KEY through the real app, with a scratch in-memory database.
  * Exits 1 when a call fails or a row or parallel slot leaks.
@@ -50,7 +51,8 @@ const parse = (argv) => {
     mode: 'both',
     tier: undefined,
     settings: path.join(ROOT, '.scratch', 'hosted-ai-settings.json'),
-    format: 'text'
+    format: 'text',
+    serve: null
   };
   for (let i = 0; i < argv.length; i += 2) {
     const flag = argv[i];
@@ -60,6 +62,10 @@ const parse = (argv) => {
     else if (flag === '--body') options.body = value;
     else if (flag === '--tier') options.tier = value;
     else if (flag === '--settings') options.settings = value;
+    else if (flag === '--serve') {
+      options.serve = Number(value);
+      if (!Number.isInteger(options.serve) || options.serve < 0 || options.serve > 65535) throw new Error('--serve needs a port number');
+    }
     else if (flag === '--format') {
       if (value !== 'text' && value !== 'json') throw new Error('--format is text or json');
       options.format = value;
@@ -91,10 +97,17 @@ const rowLine = (row) => [
 
 (async () => {
   try {
-    const { readLiveEnv, readLiveSettings, runLive } = require('./hostedLive');
+    const { readLiveEnv, readLiveSettings, runLive, serveLive } = require('./hostedLive');
     const options = parse(process.argv.slice(2));
     const { upstreamUrl, apiKey } = readLiveEnv({ ...localEnv, ...process.env });
     const settings = readLiveSettings(options.settings);
+
+    if (options.serve !== null) {
+      const { endpoint, token } = await serveLive({ settings, upstreamUrl, apiKey, port: options.serve, tier: options.tier });
+      console.log(`Endpoint: ${endpoint}`);
+      console.log(`Token: ${token}`);
+      return;
+    }
     const requestBody = options.body
       ? JSON.parse(fs.readFileSync(options.body, 'utf8'))
       : { messages: [{ role: 'user', content: options.prompt }], max_tokens: options.maxTokens };

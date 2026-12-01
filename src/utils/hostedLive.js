@@ -129,10 +129,11 @@ const callOnce = async (origin, account, requestBody, stream) => {
  * @param {number} [options.drainMs] - How long to wait for rows and slots to free
  * @returns {Promise<Object>} The report, with `ok` false when a call failed or a row or slot leaked
  */
-const runLive = async ({ settings, upstreamUrl, apiKey, requestBody, modes = ['stream', 'whole'], tier = SUPPORTER, drainMs }) => {
+/** The real app on loopback, with the testing key as its upstream key and the copied setting. */
+const startLive = async ({ settings, upstreamUrl, apiKey, port = 0 }) => {
   migrate(db);
   const server = http.createServer(app);
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  await new Promise((resolve, reject) => server.once('error', reject).listen(port, '127.0.0.1', resolve));
   const origin = `http://127.0.0.1:${server.address().port}`;
 
   process.env.HOSTED_AI_UPSTREAM_URL = upstreamUrl;
@@ -141,6 +142,25 @@ const runLive = async ({ settings, upstreamUrl, apiKey, requestBody, modes = ['s
   delete process.env.HOSTED_AI_BALANCE_URL;
   delete process.env.HOSTED_AI_USAGE_URL;
   Setting.set(HOSTED_AI, settings);
+
+  return { server, origin };
+};
+
+/**
+ * Keep the app serving on the testing key, for a client that drives many turns (such as the coref seed play).
+ *
+ * @param {Object} options - As `runLive`, plus `port` (0 picks a free one)
+ * @returns {Promise<{ server: http.Server, endpoint: string, token: string }>} The chat-completions URL and a
+ *   bearer token for one seeded account of the tier
+ */
+const serveLive = async ({ settings, upstreamUrl, apiKey, port = 0, tier = SUPPORTER }) => {
+  const { server, origin } = await startLive({ settings, upstreamUrl, apiKey, port });
+  const [account] = seedAccounts(1, tier);
+  return { server, endpoint: `${origin}${HOSTED_AI_PATH}/chat/completions`, token: account.authorization.replace(/^Bearer /, '') };
+};
+
+const runLive = async ({ settings, upstreamUrl, apiKey, requestBody, modes = ['stream', 'whole'], tier = SUPPORTER, drainMs }) => {
+  const { server, origin } = await startLive({ settings, upstreamUrl, apiKey });
 
   try {
     const [account] = seedAccounts(1, tier);
@@ -160,4 +180,4 @@ const runLive = async ({ settings, upstreamUrl, apiKey, requestBody, modes = ['s
   }
 };
 
-module.exports = { readLiveEnv, readLiveSettings, runLive };
+module.exports = { readLiveEnv, readLiveSettings, runLive, serveLive };

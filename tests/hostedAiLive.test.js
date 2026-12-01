@@ -6,7 +6,7 @@ import path from 'path';
 import { db, scratchDir } from './context.js';
 
 const require = createRequire(import.meta.url);
-const { readLiveEnv, readLiveSettings, runLive } = require('../src/utils/hostedLive');
+const { readLiveEnv, readLiveSettings, runLive, serveLive } = require('../src/utils/hostedLive');
 const { acquireSlot } = require('../src/utils/hostedLimits');
 
 /**
@@ -214,6 +214,48 @@ describe('the live run', () => {
 
     expect(process.env.HOSTED_AI_BALANCE_URL).toBeUndefined();
     expect(process.env.HOSTED_AI_USAGE_URL).toBeUndefined();
+  });
+});
+
+describe('the served live app', () => {
+  let served;
+  afterEach(async () => {
+    await new Promise((resolve) => { served?.server.closeAllConnections(); served?.server.close(resolve); });
+    served = null;
+  });
+
+  const serve = async () => {
+    provider = await startProvider(answers);
+    served = await serveLive({ settings: SETTINGS, upstreamUrl: provider.url, apiKey: TEST_KEY });
+  };
+  // A custom-endpoint client: its own model name and the bearer token, as the dev build sends them.
+  const chat = (token, stream) => fetch(served.endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ model: 'default', messages: REQUEST.messages, max_tokens: 50, stream })
+  });
+
+  it('answers repeated calls with its token, upstream on the testing key and the setting\'s model', async () => {
+    await serve();
+
+    const whole = await chat(served.token, false);
+    const stream = await chat(served.token, true);
+
+    expect(whole.status).toBe(200);
+    expect((await whole.json()).choices[0].message.content).toBe('Whole reply');
+    expect(stream.status).toBe(200);
+    expect(await stream.text()).toContain('Stream ');
+    expect(provider.seen.map((call) => call.authorization)).toEqual([`Bearer ${TEST_KEY}`, `Bearer ${TEST_KEY}`]);
+    expect(provider.seen.every((call) => call.body.model === 'vendor/live-model')).toBe(true);
+  });
+
+  it('refuses a call without its token, with no call upstream', async () => {
+    await serve();
+
+    const res = await chat('not-the-token', false);
+
+    expect(res.status).toBe(401);
+    expect(provider.seen).toHaveLength(0);
   });
 });
 

@@ -259,6 +259,8 @@ npm run live:hosted-ai -- --prompt "Describe a tavern." --max-tokens 400
 - `--mode` picks `stream`, `whole` or `both`. `--tier` picks the account's tier.
 - `--body` sends a full chat completion from a JSON file, such as a captured client request.
 - It prints each reply and usage row. `PASS` needs every call to settle `ok`, with no open row or held slot.
+- `--serve PORT` keeps the app running on `127.0.0.1:PORT` (`0` picks one) and prints an endpoint and a token.
+  A client that plays many turns, such as the coref seed play, uses them as a custom endpoint. Ctrl+C stops it.
 
 ## Formamorph AI launch checklist
 
