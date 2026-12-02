@@ -262,6 +262,46 @@ npm run live:hosted-ai -- --prompt "Describe a tavern." --max-tokens 400
 - `--serve PORT` keeps the app running on `127.0.0.1:PORT` (`0` picks one) and prints an endpoint and a token.
   A client that plays many turns, such as the coref seed play, uses them as a custom endpoint. Ctrl+C stops it.
 
+### Run a list under a hard cap
+
+`--requests` sends a list of requests and stops before the first one that could pass $2. The total is saved, so
+every run counts against the same $2. **Keep Every Memory's paid calls go only through this mode.** A plain
+`live:hosted-ai` call is not counted.
+
+```powershell
+npm run live:hosted-ai -- --requests .scratch/requests.json --out .scratch/rows.jsonl --cap 0.30
+```
+
+| Flag | Meaning |
+|---|---|
+| `--requests` | JSON list of `{ id, arm, promptType, waitMs, body }`. `body.stream` is the list's choice, default `true` |
+| `--out` | JSON lines, one per attempt. It holds costs and replies, so keep it in `.scratch/` |
+| `--cap` | Ceiling on the **saved total**. $2 is the most |
+| `--run-cap` | Ceiling on what **this run** counts. A new run starts again at zero |
+| `--new-ledger` | Starts the saved total. Needed once, refused after that |
+
+- The lowest remaining amount stops the run.
+- **The total** is `.scratch/hosted-spend-ledger.db` in the main checkout, also when run from a worktree. One run
+  holds it at a time.
+- Only a cost the provider billed counts as measured. A billed cost of zero is not. Every other row counts twice
+  its value, and each class is reported apart:
+
+  | Class | Row | Value |
+  |---|---|---|
+  | `computed` | Full token counts, no cost | Tokens at the copied prices |
+  | `http_error` | The provider answered an error status | The server's estimate |
+  | `worst_case` | No full token counts, finished or cut off | Its worst case |
+
+- The exit code is 0 only when every request has a finished reply.
+- A streamed reply with no text is sent twice and can bill twice. `"stream": false` in a body avoids that.
+- Each call reserves four times its worst case first: a retry can bill again, and each row can count twice. A
+  call that a crash cuts off stays counted at that reserve.
+- Run the same list and output again to continue. A request that finished is skipped.
+- It also stops on a refusal, a row above its worst case, a row left open, or three failed calls in a row. The
+  report names the request.
+- The scratch copy raises the budgets, the daily ceiling and the per-minute limit. The window, output cap, model,
+  routing and reasoning stay as copied.
+
 ## Formamorph AI launch checklist
 
 Work top to bottom. Each step needs the one before it.

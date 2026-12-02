@@ -234,6 +234,7 @@ const settle = (meter, { usage, outputChars, status, stopped, diagnostics }) => 
 };
 
 exports.activeConfig = activeConfig;
+exports.promptChars = promptChars;
 
 /**
  * Forward one chat completion and stream the reply back unchanged.

@@ -4,7 +4,7 @@ const app = require('../app');
 const db = require('../config/db');
 const { migrate } = require('../schema');
 const Setting = require('../models/Setting');
-const { HOSTED_AI, HOSTED_AI_PATH, TURN_HEADER, USAGE_HEADER, validateHostedAi } = require('../config/hostedAi');
+const { HOSTED_AI, HOSTED_AI_PATH, PROMPT_TYPE_HEADER, TURN_HEADER, USAGE_HEADER, validateHostedAi } = require('../config/hostedAi');
 const { SUPPORTER } = require('../config/patreon');
 const { heldSlots } = require('./hostedLimits');
 const { seedAccounts, drain } = require('./hostedLoad');
@@ -79,12 +79,16 @@ const readStream = (text) => {
 };
 
 /** One call through the local app. Resolves with how it ended; never rejects. */
-const callOnce = async (origin, account, requestBody, stream) => {
+const callOnce = async (origin, account, requestBody, stream, promptType = null) => {
   const started = performance.now();
   try {
     const res = await fetch(`${origin}${HOSTED_AI_PATH}/chat/completions`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: account.authorization },
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: account.authorization,
+        ...(promptType && { [PROMPT_TYPE_HEADER]: promptType })
+      },
       body: JSON.stringify({ ...requestBody, stream })
     });
     const text = await res.text();
@@ -116,19 +120,6 @@ const callOnce = async (origin, account, requestBody, stream) => {
   }
 };
 
-/**
- * Send calls through the real route and report each with its usage rows.
- *
- * @param {Object} options
- * @param {Object} options.settings - The `hosted_ai` setting to run under
- * @param {string} options.upstreamUrl - The upstream chat-completions URL
- * @param {string} options.apiKey - The testing key
- * @param {Object} options.requestBody - The chat completion, without `stream`
- * @param {('stream'|'whole')[]} [options.modes] - One call per mode, in order
- * @param {string} [options.tier] - The account's tier
- * @param {number} [options.drainMs] - How long to wait for rows and slots to free
- * @returns {Promise<Object>} The report, with `ok` false when a call failed or a row or slot leaked
- */
 /** The real app on loopback, with the testing key as its upstream key and the copied setting. */
 const startLive = async ({ settings, upstreamUrl, apiKey, port = 0 }) => {
   migrate(db);
@@ -159,6 +150,22 @@ const serveLive = async ({ settings, upstreamUrl, apiKey, port = 0, tier = SUPPO
   return { server, endpoint: `${origin}${HOSTED_AI_PATH}/chat/completions`, token: account.authorization.replace(/^Bearer /, '') };
 };
 
+/** Close a live server and its connections. */
+const stopLive = (server) => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); });
+
+/**
+ * Send calls through the real route and report each with its usage rows.
+ *
+ * @param {Object} options
+ * @param {Object} options.settings - The `hosted_ai` setting to run under
+ * @param {string} options.upstreamUrl - The upstream chat-completions URL
+ * @param {string} options.apiKey - The testing key
+ * @param {Object} options.requestBody - The chat completion, without `stream`
+ * @param {('stream'|'whole')[]} [options.modes] - One call per mode, in order
+ * @param {string} [options.tier] - The account's tier
+ * @param {number} [options.drainMs] - How long to wait for rows and slots to free
+ * @returns {Promise<Object>} The report, with `ok` false when a call failed or a row or slot leaked
+ */
 const runLive = async ({ settings, upstreamUrl, apiKey, requestBody, modes = ['stream', 'whole'], tier = SUPPORTER, drainMs }) => {
   const { server, origin } = await startLive({ settings, upstreamUrl, apiKey });
 
@@ -176,8 +183,8 @@ const runLive = async ({ settings, upstreamUrl, apiKey, requestBody, modes = ['s
 
     return { calls, openRows, slots, ok: openRows === 0 && slots === 0 && calls.every(passed) };
   } finally {
-    await new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); });
+    await stopLive(server);
   }
 };
 
-module.exports = { readLiveEnv, readLiveSettings, runLive, serveLive };
+module.exports = { callOnce, readLiveEnv, readLiveSettings, runLive, serveLive, startLive, stopLive };
