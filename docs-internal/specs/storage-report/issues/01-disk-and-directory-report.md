@@ -22,7 +22,7 @@ An admin calls `GET /api/storage/report` and sees how full each disk is, how muc
 - [x] `vacuumFits` is true only when free space is at least the database size. Tests cover both sides of the limit. (The spec session changed the limit to twice the database file, WAL excluded. Tests at 2000, 2001, 1999 and 1500 bytes free. Mutating the factor to 1 failed two cases.)
 - [x] Route tests point the storage root at a scratch directory with real files and check the bytes and counts against those files. Only the disk totals are injected. (The upload directories are the real ones under the scratch `STORAGE_ROOT`. The backups directory, the database file and the disk reading go through `setProbe`, because the real database is in memory.)
 - [x] The ticket states the server's Node version in its `## Landed` section. `fs.statfs` needs 18.15 or later; if the server is older, stop and ask. (See Landed.)
-- [x] `docs-internal/server.md` describes the report route and the hourly job. `CONTEXT.md` gains a **Storage report** entry. (`## Storage report` in `docs-internal/server.md`; the `CONTEXT.md` entry.)
+- [x] `docs-internal/server.md` describes the report route and the hourly job. `GLOSSARY.md` gains a **Storage report** entry. (`## Storage report` in `docs-internal/server.md`; the `GLOSSARY.md` entry.)
 
 ## Landed
 

@@ -17,5 +17,5 @@ The server lifts every expired suspension by itself at boot and every hour, even
 - [ ] The sweep runs at boot and on the shared hourly timer.
 - [ ] Ticket 01 added `suspension_expired` to the action list, and the audit filter reads that list. Add a test that proves the filter returns sweep lifts; change the filter only if that test fails.
 - [ ] Future-end and no-end suspensions are left alone.
-- [ ] `CONTEXT.md` gains a **Suspension** entry, and the **Audit log** entry names `suspension_expired`.
+- [ ] `GLOSSARY.md` gains a **Suspension** entry, and the **Audit log** entry names `suspension_expired`.
 - [ ] Tests call the sweep with an injected clock, like the quarantine sweep tests.

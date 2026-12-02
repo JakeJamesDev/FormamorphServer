@@ -254,7 +254,7 @@ All review routes use the `canModerate` gate, including the staff ladder against
 
 ### Glossary
 
-Add to `CONTEXT.md`: **Moderation state**, **Pending listing**, **Pending update**, **Resubmission**, **Trusted author**, **Auto-approval**. Keep **Review state** for add-on offers, and point the new terms at it so the two are not confused.
+Add to `GLOSSARY.md`: **Moderation state**, **Pending listing**, **Pending update**, **Resubmission**, **Trusted author**, **Auto-approval**. Keep **Review state** for add-on offers, and point the new terms at it so the two are not confused.
 
 ## Testing Decisions
 

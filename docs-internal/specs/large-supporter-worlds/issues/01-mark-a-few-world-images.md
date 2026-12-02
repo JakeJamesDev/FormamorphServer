@@ -22,7 +22,7 @@ A Supporter downloads a large Supporter-only world, such as Sunmeadow Town (284 
 - [x] The staff review content route follows the world rule for a world listing. One test covers it. ("the staff review content route for a world")
 - [x] A one-time step on deploy deletes existing per-account cache files for world listings and keeps Mascot files. A test covers both sides. (`npm run clear-world-cache -- --write`; "the one-time cleanup of world cache files")
 - [ ] The processing version changes with the world path. (a salt constant is hashed into `PROCESSING_VERSION`; no test pins the change)
-- [x] `docs-internal/server.md` "Per-account processing" and "Scrambled layers" describe the world rule. `CONTEXT.md` is updated if its Supporter Copy or processing entries say every image is marked. (both edited; the Watermark entry in `CONTEXT.md` updated)
+- [x] `docs-internal/server.md` "Per-account processing" and "Scrambled layers" describe the world rule. `GLOSSARY.md` is updated if its Supporter Copy or processing entries say every image is marked. (both edited; the Watermark entry in `GLOSSARY.md` updated)
 
 For you: after deploy, download Sunmeadow Town as a Supporter on 3.8.0 desktop and check that it installs and its art looks right. Reply on #231.
 
