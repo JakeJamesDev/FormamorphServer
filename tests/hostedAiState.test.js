@@ -11,7 +11,6 @@ const PatreonLink = require('../src/models/PatreonLink');
 const Database = require('better-sqlite3');
 const warningAckWeek = require('../src/schema/steps/warningAckWeek');
 const HostedGrant = require('../src/models/HostedGrant');
-const HostedProviderSpend = require('../src/models/HostedProviderSpend');
 const { checkPause } = require('../src/utils/hostedPause');
 const { eraseUser } = require('../src/utils/eraseUser');
 const { HOSTED_AI, REFUSALS } = require('../src/config/hostedAi');
@@ -576,23 +575,6 @@ describe('the admin routes', () => {
     expect(res.body.data).toMatchObject({ subject: 'p-spent', calls: 3, turns: 2, costMicros: 1000 });
     expect((await request(app).get(path).set(authHeader(account('mod')))).status).toBe(403);
     expect((await request(app).get(path).set(authHeader(account()))).status).toBe(403);
-  });
-
-  it('reports recorded spend per day, with the provider figure once it is stored', async () => {
-    settledTurns('p-day', [[1000]]);
-    const today = new Date().toISOString().slice(0, 10);
-    const readAt = new Date().toISOString();
-
-    const bare = await request(app).get(`${BASE}/admin/spend-report`).set(authHeader(asAdmin()));
-    expect(bare.body.data.days).toEqual([{ day: today, calls: 1, costMicros: 1000, providerMicros: null }]);
-
-    HostedProviderSpend.record({ day: today, providerMicros: 1200, recordedMicros: 1000, readAt });
-    HostedProviderSpend.record({ day: '2000-01-01', providerMicros: 5, recordedMicros: 5, readAt });
-    const full = await request(app).get(`${BASE}/admin/spend-report?days=7`).set(authHeader(asAdmin()));
-
-    expect(full.body.data.days).toEqual([{ day: today, calls: 1, costMicros: 1000, providerMicros: 1200 }]);
-    expect((await request(app).get(`${BASE}/admin/spend-report`).set(authHeader(account('mod')))).status).toBe(403);
-    expect((await request(app).get(`${BASE}/admin/spend-report?days=0`).set(authHeader(asAdmin()))).status).toBe(400);
   });
 });
 

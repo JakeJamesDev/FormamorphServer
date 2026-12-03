@@ -97,17 +97,6 @@ const HostedUsage = {
   `).get(subject, since),
 
   /**
-   * Every subject's cost per UTC day since an instant, oldest first.
-   *
-   * @param {string} since - ISO instant
-   * @returns {{ day: string, calls: number, costMicros: number }[]}
-   */
-  daySums: (since) => db.prepare(`
-    SELECT substr(started_at, 1, 10) AS day, COUNT(*) AS calls, SUM(cost_micros) AS costMicros
-    FROM hosted_usage WHERE started_at >= ? GROUP BY day ORDER BY day
-  `).all(since),
-
-  /**
    * The provider's own spend per UTC day, as the daily provider read stores it.
    *
    * @param {string} fromDay - 'YYYY-MM-DD', inclusive

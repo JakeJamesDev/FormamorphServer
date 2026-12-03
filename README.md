@@ -434,7 +434,6 @@ was removed from the approved list they use the active one.
 | `GET /grants` | staff | Every grant, newest first, with `subject` (`grant:<id>`) and `revokedAt`. No spend. |
 | `DELETE /grants/:id` | staff | Revoke now. |
 | `GET /spend/:subject` | admin | `{ subject, since, resetAt, calls, turns, costMicros, breakdown }` for the UTC week. `breakdown` lists every prompt type, `other` last, with its share in percent (zero included) and no threshold. A Patreon user id or `grant:<id>`. |
-| `GET /spend-report?days=N` | admin | Per UTC day: `calls`, `costMicros` recorded, and `providerMicros` (`null` before the provider figure is stored). Default 31 days, at most 366. |
 
 **The daily pause.** When the UTC day's spend, open calls at their reservation included, reaches the
 `dailyCeiling`, every call gets `503 service_paused` until 00:00 UTC. Admins get one in-app message and one

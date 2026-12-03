@@ -12,6 +12,7 @@ const PatreonLink = require('../src/models/PatreonLink');
 const HostedUsage = require('../src/models/HostedUsage');
 const { usageOf } = require('../src/utils/hostedState');
 const { weekStart } = require('../src/utils/hostedMeter');
+const { buildUsageReport } = require('../src/utils/hostedUsageReport');
 const hostedUsageRetry = require('../src/schema/steps/hostedUsageRetry');
 const hostedUsageDiagnostics = require('../src/schema/steps/hostedUsageDiagnostics');
 const { HOSTED_AI, REFUSALS } = require('../src/config/hostedAi');
@@ -660,7 +661,7 @@ describe('spend', () => {
     const who = subject(user);
     const dayStart = `${now.toISOString().slice(0, 10)}T00:00:00.000Z`;
     expect(HostedUsage.totalBetween(dayStart, '9999')).toBe(20_009);
-    expect(HostedUsage.daySums(dayStart)).toEqual([expect.objectContaining({ costMicros: 20_009 })]);
+    expect(buildUsageReport(1, now).days).toEqual([expect.objectContaining({ costMicros: 20_009 })]);
     expect(HostedUsage.spendSince(who, since)).toBe(9);
     expect(HostedUsage.turnSpendSince(who, first.headers[TURN], since)).toBe(9);
     expect(HostedUsage.summarySince(who, since)).toEqual({ calls: 1, turns: 1, costMicros: 9 });

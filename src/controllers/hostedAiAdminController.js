@@ -5,9 +5,8 @@ const { TIER_KEYS } = require('../config/hostedAi');
 const { weekStart, resetAt } = require('../utils/hostedMeter');
 const { breakdownOf } = require('../utils/hostedState');
 const { buildUsageReport } = require('../utils/hostedUsageReport');
-const { DAY_MS } = require('../config/time');
 
-/** The staff and admin routes of Formamorph AI: grants, a subject's week and the spend report. */
+/** The staff and admin routes of Formamorph AI: grants, a subject's week and the usage report. */
 
 const grantBody = (grant) => ({
   id: grant.id,
@@ -110,35 +109,5 @@ exports.getUsageReport = (req, res, next) => {
     return res.status(200).json({ success: true, data: buildUsageReport(days) });
   } catch (error) {
     return next(error);
-  }
-};
-
-/**
- * @desc    Recorded spend per UTC day, to compare with the provider's own figure
- * @route   GET /api/hosted-ai/admin/spend-report?days=N
- * @access  Private/Admin
- */
-exports.getSpendReport = (req, res, next) => {
-  try {
-    const days = req.query.days === undefined ? 31 : Number(req.query.days);
-    if (!Number.isInteger(days) || days < 1 || days > 366) return bad(res, 'days must be a whole number from 1 to 366');
-
-    const now = new Date();
-    const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
-    const since = new Date(today - (days - 1) * DAY_MS).toISOString();
-
-    // Every day with either figure, so a day the provider billed and nothing recorded still shows.
-    const byDay = new Map();
-    for (const row of HostedUsage.daySums(since)) byDay.set(row.day, { ...row, providerMicros: null });
-    for (const row of HostedUsage.providerDaysSince(since.slice(0, 10))) {
-      byDay.set(row.day, { day: row.day, calls: 0, costMicros: 0, ...byDay.get(row.day), providerMicros: row.providerMicros });
-    }
-
-    res.status(200).json({
-      success: true,
-      data: { since, days: [...byDay.values()].sort((a, b) => a.day.localeCompare(b.day)) }
-    });
-  } catch (error) {
-    next(error);
   }
 };
