@@ -148,7 +148,9 @@ const WORLD_FORMATS = [
         return entries.some((e) => isRecord(e) && (e.kind === 'layered' || e.kind === 'mask')) || someObject(s, (o, key) => key === 'images' && 'layered' in o);
       }
     }
-  }
+  },
+  // Always stamped, so it needs no signals: gated clients publish it.
+  { format: 15, release: '3.10.0', signals: {} }
 ];
 
 /** The world signal `name` of world format `format`; throws when there is none, so a typo cannot drop it. */
@@ -171,7 +173,8 @@ const ENTITY_FORMATS = [
   { format: 9, release: '3.6.0', signals: [[11, 'item Condition']] },
   { format: 10, release: '3.7.0', signals: [[12, 'stat binding objects'], [12, 'entity kinds']] },
   { format: 11, release: '3.8.0', signals: [[13, 'Media List links'], [13, 'Routines'], [13, 'option Condition'], [13, 'script API renames']] },
-  { format: 12, release: '3.9.0', signals: [[14, 'weather and opening Conditions'], [14, 'Not on a time Condition'], [14, 'Layered Images and masks']] }
+  { format: 12, release: '3.9.0', signals: [[14, 'weather and opening Conditions'], [14, 'Not on a time Condition'], [14, 'Layered Images and masks']] },
+  { format: 13, release: '3.10.0', signals: [] }
 ];
 
 /** Dictionary formats, as the client's `DICTIONARY_FORMATS`. */
