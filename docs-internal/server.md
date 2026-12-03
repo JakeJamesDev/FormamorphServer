@@ -784,6 +784,12 @@ Invoke-WebRequest -UseBasicParsing https://api.formamorph.ai/api/coref-contribut
 
 ## Deploy log
 
+- **2026-12-03** — deployed `2cc9491`: the 3.10.0 content formats (world 15, entity 13), the paid test calls
+  under a saved cap, and the removal of the old spend-report route and the doubled `/api/api/funnel` address.
+  All 4,157 tests passed in 69.7 s (73 s wall). No new env key, schema step or policy change, so no backup
+  was taken. Service active with zero restarts, boot logged `Server running on port` with no stack trace,
+  public route 200.
+
 - **2026-11-30** — deployed `255b29d`: refusal of sign-up addresses sure to bounce (`EMAIL_INVALID`), staff
   network pauses, the newer-content gate, and each listing's required version. All 4,086 tests passed in
   56.8 s (58 s wall). Backup `backups/pre-deploy-5bd91fb-2026-11-30T08-28-35.053Z.db`, integrity `ok`. Boot
