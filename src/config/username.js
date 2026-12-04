@@ -56,6 +56,15 @@ const isValidUsername = (collapsed) => collapsed.length >= USERNAME_MIN
 const foldedUsernameSql = (expression) => `replace(lower(${expression}), ' ', '_')`;
 
 /**
+ * The fold in JavaScript, for a key that SQL never compares. `toLowerCase` folds past ASCII, so it merges at
+ * least every spelling the SQL fold does.
+ *
+ * @param {string} name - The typed name
+ * @returns {string} The collapsed, folded name
+ */
+const foldedUsername = (name) => collapseUsername(name).toLowerCase().replace(/ /g, '_');
+
+/**
  * The setting that turns the rename gate on. Ships off: the operator enables it after the client release
  * that answers the refusal. Admin-only, so one mod cannot switch it.
  */
@@ -85,6 +94,7 @@ module.exports = {
   USERNAME_MAX,
   USERNAME_RULE,
   foldedUsernameSql,
+  foldedUsername,
   USERNAME_RENAME_GATE,
   RENAME_REFUSAL,
   validateUsernameRenameGate

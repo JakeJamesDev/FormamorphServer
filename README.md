@@ -219,10 +219,15 @@ let anyone drain a stranger's budget by repeatedly trying to claim their address
 #### Password reset
 
 A player who cannot sign in asks at `POST /api/auth/request-password-reset` with whichever they remember,
-their address or their username. **Every request answers `200 {"success": true}`** — a verified account,
-an account that never proved its address, and a name nobody has all get the same body, and the answer goes
-out before any mail is attempted so the wait cannot tell them apart either. There is no way to ask this
-server whether somebody has an account here.
+their address or their username.
+
+Sign-in and this route accept a username in any capitals, with extra spaces or with `_` for a space. The
+exact stored name wins.
+
+**Every request answers `200 {"success": true}`** — a verified account, an account that never proved its
+address, and a name nobody has all get the same body, and the answer goes out before any mail is attempted
+so the wait cannot tell them apart either. There is no way to ask this server whether somebody has an
+account here.
 
 Mail goes only to a **verified** address. An unproven one belongs to whoever really owns it until they
 prove it, and a reset link is the account. An account that cannot be mailed has no token minted for it,
@@ -236,9 +241,12 @@ token is spent, so a rejected password leaves the link usable. No session comes 
 the player to sign in, and the response carries `username` so the form can fill itself in.
 
 Two budgets apply: the per-address credential limiter every auth route carries, and under it **three
-reset requests per hour per name typed**, counted in memory and nowhere else. The second follows the name
-rather than the account it resolves to, so a made-up name fills a bucket exactly as a real one does — a
-budget that only real names could spend would answer the fourth try differently and rebuild the oracle.
+reset requests per hour per name typed**, counted in memory and nowhere else. Every accepted spelling of a
+username shares one budget.
+
+The second follows the name rather than the account it resolves to, so a made-up name fills a bucket
+exactly as a real one does — a budget that only real names could spend would answer the fourth try
+differently and rebuild the oracle.
 
 #### Deleting an account
 

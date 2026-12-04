@@ -29,14 +29,14 @@ let named = 0;
 const freshName = (prefix) => `${prefix}-${(named += 1)}`;
 
 /** An account whose address is proven, which is the only kind that gets reset mail. */
-const verifiedUser = () => {
-  const username = freshName('player');
-  const email = `${username}@example.test`;
+const verifiedUser = ({ username = freshName('player'), email = `${username}@example.test` } = {}) => {
   const user = createUser({ username, email });
   db.prepare('UPDATE users SET email_verified_at = ? WHERE id = ?').run(new Date().toISOString(), user.id);
 
   return { ...user, email };
 };
+
+const setFlagged = (user) => db.prepare('UPDATE users SET username_rename_required = 1 WHERE id = ?').run(user.id);
 
 /** An account that gave an address and never proved it. */
 const unprovenUser = () => {
@@ -103,6 +103,34 @@ describe('asking for a reset', () => {
     expect(response.status).toBe(200);
     expect(mail.messages).toHaveLength(1);
     expect(mail.messages[0].to).toBe(user.email);
+  });
+
+  it('finds the account by its username in any spelling sign-in accepts', async () => {
+    const { email } = verifiedUser({ username: 'Reset Spelling', email: 'reset-spelling@example.test' });
+
+    for (const typed of ['RESET SPELLING', 'reset_spelling', ' Reset  Spelling ']) {
+      expect((await requestReset(typed)).body, typed).toEqual({ success: true });
+    }
+
+    expect(mail.messages.map((message) => message.to)).toEqual([email, email, email]);
+  });
+
+  it('mails each twin by its exact name and the unflagged holder by any other', async () => {
+    setFlagged(verifiedUser({ username: 'twin reset', email: 'twin-flagged@example.test' }));
+    verifiedUser({ username: 'Twin Reset', email: 'twin-holder@example.test' });
+
+    for (const typed of ['twin reset', 'Twin Reset', 'TWIN_RESET']) await requestReset(typed);
+
+    expect(mail.messages.map((message) => message.to))
+      .toEqual(['twin-flagged@example.test', 'twin-holder@example.test', 'twin-holder@example.test']);
+  });
+
+  it('mails nobody for a spelling that could mean two flagged accounts', async () => {
+    setFlagged(verifiedUser({ username: 'both flagged', email: 'both-lower@example.test' }));
+    setFlagged(verifiedUser({ username: 'Both Flagged', email: 'both-upper@example.test' }));
+
+    expect((await requestReset('BOTH FLAGGED')).body).toEqual({ success: true });
+    expect(mail.messages).toEqual([]);
   });
 
   it('finds the address however either side spelled the capitals', async () => {
@@ -312,6 +340,28 @@ describe('the limit on how much reset mail one name can cause', () => {
     }
 
     expect((await requestReset(user.email)).status).toBe(429);
+  });
+
+  it('counts one username however the request spells it', async () => {
+    for (const spelling of ['Budget Name', 'budget_name', '  BUDGET   NAME ']) {
+      expect((await requestReset(spelling)).status, spelling).toBe(200);
+    }
+
+    expect((await requestReset('budget    name')).status).toBe(429);
+  });
+
+  it('keeps the budget of an address apart from the usernames inside it', async () => {
+    const codes = async (account) => {
+      const seen = [];
+      for (let attempt = 0; attempt < BUDGET + 1; attempt += 1) seen.push((await requestReset(account)).status);
+      return seen;
+    };
+    const full = [...Array(BUDGET).fill(200), 429];
+
+    expect(await codes('kit_fox')).toEqual(full);
+    expect(await codes('Kit_Fox@example.test')).toEqual(full);
+    expect(await codes('kit-fox@example.test')).toEqual(full);
+    expect((await requestReset(' KIT_FOX@example.test ')).status).toBe(429);
   });
 
   it('leaves the next name a full budget', async () => {

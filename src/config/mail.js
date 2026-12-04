@@ -39,8 +39,8 @@ const MAIL_WINDOW_MS = HOUR_MS;
  * the limiter has to key on is the email or username the request typed. That is deliberate rather than a
  * shortcut — resolving the name to an account first would put a request naming a member and a request
  * naming a stranger in different buckets, and the fourth try would then answer differently depending on
- * whether the name is real. The identical answers exist to deny exactly that, so the bucket is the name
- * as typed, and an account reachable by two names is worth two buckets.
+ * whether the name is real. The identical answers exist to deny exactly that, so the bucket is the typed
+ * name, folded, and an account reachable by two names is worth two buckets.
  *
  * Three is well past what somebody who lost the mail needs, and the window is the life of the link, so a
  * budget can never bury an inbox in links that all still work.

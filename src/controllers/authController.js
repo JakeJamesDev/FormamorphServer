@@ -11,6 +11,7 @@ const { erasureDue, SYSTEM_STATUS } = require('../config/accountDeletion');
 const { VERIFY, RESET } = require('../config/accountTokens');
 const { PASSWORD_MIN_LENGTH, PASSWORD_RULE } = require('../config/password');
 const { checkUsername, usernameRename, usernameRefusal, USERNAME_TAKEN } = require('../utils/usernameRule');
+const { signInAccount } = require('../utils/signInAccount');
 const { validationResult } = require('express-validator');
 
 /**
@@ -186,7 +187,7 @@ exports.login = async (req, res, next) => {
     const { username, password } = req.body;
 
     // Check if user exists
-    const user = User.findByUsername(username);
+    const user = signInAccount(username);
     if (!user) {
       return res.status(401).json({
         success: false,
@@ -542,7 +543,7 @@ exports.requestPasswordReset = async (req, res, next) => {
     // Both lookups run whichever one hits, so the two branches cost the same. Skipping the second on a
     // match would make an address that resolves measurably cheaper than a name nobody holds.
     const byAddress = User.findByEmail(typed);
-    const byName = User.findByUsername(typed);
+    const byName = signInAccount(typed);
     const user = byAddress || byName;
 
     // Answered before anything is mailed, and with the same body whatever was found. This is what keeps

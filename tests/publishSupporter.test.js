@@ -91,6 +91,10 @@ describe('publishing a Supporter Mascot from the server', () => {
 
   it.each([
     ['an unknown author', async () => ({ author: 'nobody-here' }), /No account/],
+    ['an inexact author', async () => {
+      createUser({ username: 'Jake James', accountType: 'admin' });
+      return { author: 'jake_james' };
+    }, /No account/],
     ['a player author', async () => ({ author: createUser().username }), /not an admin account/],
     ['a moderator author', async () => ({ author: createUser({ accountType: 'mod' }).username }), /not an admin account/],
     ['a file with no card', async () => ({ card: await sharp({ create: { width: 8, height: 8, channels: 3, background: '#000' } }).webp().toBuffer() }), /not a Mascot card/],

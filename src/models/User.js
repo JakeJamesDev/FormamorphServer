@@ -3,7 +3,7 @@ const bcrypt = require('bcryptjs');
 const { v4: uuidv4 } = require('uuid');
 const { PLACEHOLDER_ID } = require('../config/accountDeletion');
 const { foldedAddress } = require('../utils/emailAddress');
-const { foldedUsernameSql } = require('../config/username');
+const { collapseUsername, foldedUsernameSql } = require('../config/username');
 
 /**
  * User model
@@ -133,6 +133,23 @@ const User = {
     return db
       .prepare(`SELECT * FROM users WHERE username_key = ${foldedUsernameSql('?')} ORDER BY created_at, id`)
       .all(username);
+  },
+
+  /**
+   * Every account a typed name could sign in to: the stored name exactly, or the folded key of the tidied
+   * name. `signInAccount` picks one.
+   *
+   * One query, for the reason `findAllByUsernameFolded` gives.
+   *
+   * @param {*} typed - Whatever the route read as the name
+   * @returns {Array<Object>} Matching user rows; empty when the field is not a name
+   */
+  findAllForSignIn: (typed) => {
+    if (typeof typed !== 'string' || !typed) return [];
+
+    return db
+      .prepare(`SELECT * FROM users WHERE username = ? OR username_key = ${foldedUsernameSql('?')}`)
+      .all(typed, collapseUsername(typed));
   },
 
   /**

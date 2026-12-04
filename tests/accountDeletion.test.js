@@ -539,6 +539,15 @@ describe('the command-line tool', () => {
     expect(result.success).toBe(false);
     expect(result.error).toMatch(/not found/);
   });
+
+  it('never finds an account by an inexact name', async () => {
+    const user = createUser({ username: 'Jake James' });
+
+    for (const typed of ['jake james', 'Jake_James', 'Jake  James', ' Jake James']) {
+      expect((await deleteUser(typed)).error, typed).toMatch(/not found/);
+    }
+    expect(userRow(user.id)).toBeDefined();
+  });
 });
 
 describe('a file that cannot be removed', () => {

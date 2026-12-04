@@ -1,18 +1,20 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { createRequire } from 'module';
 import { app, request, db, migrate } from './context.js';
 import { createUser, authHeader, fromItsOwnAddress, worldPayload } from './helpers.js';
 
 const require = createRequire(import.meta.url);
 const Database = require('better-sqlite3');
+const bcrypt = require('bcryptjs');
 const { apply: addUsernameKey } = require('../src/schema/steps/usernameKey');
+const User = require('../src/models/User');
 const { accountsFor } = require('../src/utils/feedbackMentions');
 const { foldedUsernameSql } = require('../src/config/username');
-const { PLACEHOLDER_ID, PLACEHOLDER_USERNAME } = require('../src/config/accountDeletion');
+const { PLACEHOLDER_ID, PLACEHOLDER_USERNAME, NO_PASSWORD } = require('../src/config/accountDeletion');
 
 /**
  * The folded key: ASCII lowercase, a space read as `_`. Uniqueness, mention resolution, profile lookup and
- * the username search compare it; sign-in does not. Spaced names are seeded, since the rule refuses them.
+ * the username search compare it. Sign-in compares it after the exact stored name.
  */
 
 const keyOf = (id) => db.prepare('SELECT username_key FROM users WHERE id = ?').get(id).username_key;
@@ -24,6 +26,11 @@ const register = (username) => fromItsOwnAddress(
 const login = (username, password) => fromItsOwnAddress(
   request(app).post('/api/auth/login').send({ username, password })
 );
+
+const setFlagged = (user) => {
+  db.prepare('UPDATE users SET username_rename_required = 1 WHERE id = ?').run(user.id);
+  return user;
+};
 
 const profile = (path) => request(app).get(`/api/users/by-username/${path}/profile`);
 
@@ -275,10 +282,105 @@ describe('uniqueness and sign-in', () => {
     expect(res.body).toMatchObject({ success: false, code: 'USERNAME_TAKEN' });
   });
 
-  it('signs in by the stored name only, never its underscore form', async () => {
+  const SPELLINGS = ['Jake James', 'jake james', ' Jake James', 'Jake James ', 'Jake  James', 'Jake_James'];
+
+  it.each(SPELLINGS)('signs in "Jake James" typed as "%s"', async (typed) => {
     const jake = createUser({ username: 'Jake James' });
 
-    expect((await login('Jake James', jake.password)).status).toBe(200);
-    expect((await login('Jake_James', jake.password)).status).toBe(401);
+    const res = await login(typed, jake.password);
+
+    expect(res.status).toBe(200);
+    expect(res.body.user).toMatchObject({ id: jake.id, username: 'Jake James' });
+  });
+
+  it.each(SPELLINGS)('answers a wrong password for "%s" like an unknown name', async (typed) => {
+    createUser({ username: 'Jake James' });
+
+    const wrong = await login(typed, 'not-the-password');
+    const unknown = await login('nobody here', 'not-the-password');
+
+    expect(wrong.status).toBe(401);
+    expect(unknown.status).toBe(401);
+    expect(wrong.body).toEqual(unknown.body);
+  });
+
+  it('reaches each twin by its exact name, and the unflagged holder by any other spelling', async () => {
+    const twin = setFlagged(createUser({ username: 'jake james', password: 'twin-password' }));
+    const holder = createUser({ username: 'Jake James', password: 'holder-password' });
+
+    expect((await login('jake james', twin.password)).body.user?.id).toBe(twin.id);
+    expect((await login('Jake James', holder.password)).body.user?.id).toBe(holder.id);
+    for (const typed of ['JAKE JAMES', 'Jake_James', 'jake james ']) {
+      expect((await login(typed, holder.password)).body.user?.id, typed).toBe(holder.id);
+      expect((await login(typed, twin.password)).status, typed).toBe(401);
+    }
+    // The exact name picks one account only: the other one's password does not open it.
+    expect((await login('jake james', holder.password)).status).toBe(401);
+  });
+
+  it('refuses an inexact spelling when every twin is flagged', async () => {
+    const lower = setFlagged(createUser({ username: 'jake james' }));
+    const upper = setFlagged(createUser({ username: 'Jake James' }));
+
+    expect((await login('jake james', lower.password)).body.user?.id).toBe(lower.id);
+    expect((await login('Jake James', upper.password)).body.user?.id).toBe(upper.id);
+    const unclear = await login('JAKE JAMES', lower.password);
+    expect(unclear.status).toBe(401);
+    expect(unclear.body).toEqual({ success: false, error: 'Invalid credentials' });
+  });
+
+  it('reaches a lone flagged account by an inexact spelling', async () => {
+    const lone = setFlagged(createUser({ username: 'Jake James' }));
+
+    expect((await login('jake_james', lone.password)).body.user?.id).toBe(lone.id);
+  });
+
+  it.each(['Wren  Hal', ' Wren Hal '])('signs in a flagged account stored as "%s" by that name', async (stored) => {
+    const odd = setFlagged(createUser({ username: stored, password: 'odd-password' }));
+    const tidy = createUser({ username: 'Wren Hal', password: 'tidy-password' });
+
+    expect((await login(stored, odd.password)).body.user?.id).toBe(odd.id);
+    expect((await login('Wren Hal', tidy.password)).body.user?.id).toBe(tidy.id);
+  });
+
+  it('refuses the reserved name in every spelling, even by a password that matches', async () => {
+    db.prepare('UPDATE users SET password = ? WHERE id = ?').run(bcrypt.hashSync('password123', 10), PLACEHOLDER_ID);
+
+    try {
+      for (const typed of [PLACEHOLDER_USERNAME, '[Deleted User]', ' [deleted_user] ']) {
+        const res = await login(typed, 'password123');
+        expect(res.status, typed).toBe(401);
+        expect(res.body, typed).toEqual({ success: false, error: 'Invalid credentials' });
+      }
+    } finally {
+      db.prepare('UPDATE users SET password = ? WHERE id = ?').run(NO_PASSWORD, PLACEHOLDER_ID);
+    }
+  });
+
+  it.each([
+    ['an object', { username: 'Jake James' }], ['an array', ['Jake James']], ['a number', 12345],
+    ['a boolean', true], ['null', null], ['missing', undefined], ['empty', ''], ['only spaces', '   ']
+  ])('answers 401 when the username is %s', async (_, typed) => {
+    const user = createUser({ username: 'Jake James' });
+
+    const res = await login(typed, user.password);
+
+    expect(res.status).toBe(401);
+    expect(res.body).toEqual({ success: false, error: 'Invalid credentials' });
+  });
+
+  it('serves the sign-in lookup from the indexes', () => {
+    const prepare = vi.spyOn(db, 'prepare');
+    User.findAllForSignIn('Jake James');
+    const [[sql]] = prepare.mock.calls;
+    prepare.mockRestore();
+
+    const plan = db.prepare(`EXPLAIN QUERY PLAN ${sql}`)
+      .all('Jake James', 'Jake James')
+      .map((row) => row.detail)
+      .join('\n');
+
+    expect(plan).toContain('idx_users_username_key');
+    expect(plan).not.toContain('SCAN');
   });
 });

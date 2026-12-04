@@ -185,4 +185,14 @@ describe('a refused merge', () => {
     await expect(mergeUsers(main.username, main.username)).rejects.toThrow('same account');
     await expect(mergeUsers('nobody', main.username)).rejects.toThrow("'nobody' not found");
   });
+
+  it('never finds either account by an inexact name', async () => {
+    createUser({ username: 'Jake James' });
+    const other = createUser({ username: 'wren_hallow' });
+
+    for (const typed of ['jake james', 'Jake_James', 'Jake  James', ' Jake James']) {
+      await expect(mergeUsers(typed, other.username), typed).rejects.toThrow(`'${typed}' not found`);
+      await expect(mergeUsers(other.username, typed), typed).rejects.toThrow(`'${typed}' not found`);
+    }
+  });
 });
