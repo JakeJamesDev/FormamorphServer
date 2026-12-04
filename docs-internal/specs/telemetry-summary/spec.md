@@ -133,6 +133,9 @@ Rulings from the discussion:
 - The `bugs` Summary lists every open bug, plus ended bugs whose last update is in the last 7 days. Feedback keeps no time for a status change, so "ended this week" is an estimate, and the Summary marks it as one.
 - Three groups: waits on us (`open`, `confirmed`), waits on the reporter (`need_info`), waits on a release (`pending_release`).
 - Each bug has its number, title, body, category, status, client version and platform from its diagnostics, created and updated times, and reply count. The reporter and the other diagnostics stay on the server.
+- The bug sections are state sections. The 7 days for ended bugs end at the clock, and the end day does not move them.
+- The Summary groups bugs by status group only. The task's report groups them by category and client version.
+- Every kind has the same top-level keys: the kind, the time it was made, the end day, and `callouts`. The end day is null for `bugs`.
 
 ### Script
 
@@ -188,7 +191,7 @@ Rulings from the discussion:
 
 ### Privacy policy
 
-Two policy changes, each published before the data it covers is stored or sent:
+Two policy changes, each published before the data it covers is stored or sent. A ticket edits the authored policy text only. Publishing and the version number belong to the deploy, after the owner has read the text.
 
 - **With part 1.** The recipients section names an AI assistant that helps staff. It receives bug report titles and text, and operational totals. It receives no account, no Patreon user id, and no username.
 - **With part 2.** The Patreon section says that the server records each change of a linked Tier, with the Patreon user id and the pledge start, for 30 days. It says the row stays for those 30 days after an unlink or an account deletion. It says that daily counts with no id are kept. The retention list gets the same line. The recipient line gains the per-supporter usage entries with no id.
