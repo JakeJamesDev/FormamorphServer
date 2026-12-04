@@ -140,6 +140,7 @@ Rulings from the discussion:
 ### Script
 
 - **`npm run summary -- --kind <kind> [--until <day>]`** prints one Summary as JSON on standard output and exits. Prior art: the other command-line tools.
+- **Silent run.** npm prints its own banner on standard output before the script. The server doc and every task prompt run `npm run --silent summary -- --kind <kind>`, which leaves the JSON alone. The project gets no `.npmrc` for this: it would hide npm output for every command.
 - **Read-only.** The database module gets a read-only switch, read from the environment before the first model loads. The script sets it. The app never sets it.
 - The script loads the env file as the other tools do. The storage section needs the storage paths and the R2 keys.
 - Statement logging is off in the script, so the output is JSON only.
