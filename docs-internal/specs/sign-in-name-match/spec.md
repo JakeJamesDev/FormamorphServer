@@ -33,7 +33,8 @@ Sign-in and forgot password by name pick the account through the folded key, wit
 - **Sign-in lookup.** A new `User` lookup for sign-in returns every account whose stored name equals the typed text, or whose `username_key` equals the fold of the collapsed typed text. One query, so the work is the same whoever is asked about. A value that is not a non-empty string returns no rows.
 - **The pick (client Q3).** The caller picks in this order: the row whose stored name equals the typed text; else the only row with `username_rename_required = 0`; else the only row; else none. No row means the 401 answer.
 - **`login`.** Uses the lookup and the pick. The reserved-account check and the password comparison then run on the picked row, unchanged. A non-string username gets the same 401 and never reaches a bind.
-- **`requestPasswordReset`.** The name branch uses the same lookup and pick. Its answer stays the same for a found and an unfound name.
+- **`requestPasswordReset`.** The name branch uses the same lookup and pick. Its answer stays the same for a found and an unfound name. The route keeps its trim, so the exact rule applies to the trimmed text (client Q14).
+- **Reset budget key (client Q13).** `resetAccountKeyGenerator` collapses the typed name and reads a space as `_`, on top of its lowercase fold, so every spelling that reaches one account shares one budget.
 - **`findByUsername`.** Unchanged (client Q9).
 - **Unique index (client Q5).** A unique index on `username_key` where `username_rename_required = 0`. The existing plain index on the key stays, because lookups also read flagged rows.
 - **Index step on live data (client Q10).** The step counts folded names held by two or more unflagged accounts before it builds the index. When the count is zero, it builds. When it is not, the step flags every member of those groups but the oldest (`created_at`, then `id`), then builds. The step logs how many accounts it flagged.
