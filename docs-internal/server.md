@@ -1044,6 +1044,16 @@ The scheduled task in the Claude desktop app, weekly on Monday at 09:00 local by
 
 ## Deploy log
 
+- **2026-12-04** — deployed `8148c7b`: sign-in before the body parse on publish and update, a publish
+  budget per account, no request bodies in the error log, and a visibility check on a comment read by its
+  id. It also carries the Telemetry Summary commits. All 4,411 tests passed in 55.5 s (57 s wall). Backup
+  `backups/pre-deploy-10c478f-2026-12-04T12-19-25.480Z.db`, integrity `ok`; a full manual backup,
+  `backups/evidence-2026-12-04`, was taken earlier the same day. Boot applied `tierHistory`. The policy was
+  **not** published and `tier_history` is off, so `tier_changes` and `supporter_totals` hold no rows. No
+  new env key. Service active with zero restarts, boot logged `Server running on port` with no stack
+  trace, public route 200. A publish with no sign-in and a broken body got 401; a comment on a rejected
+  listing got 404 and one on a public listing got 200.
+
 - **2026-12-04** — deployed `10c478f`: sign-in by email. The server fast-forwarded to that commit only, so
   the Telemetry Summary commits after it on `main` are not live. All 4,285 tests passed in 53.3 s (55 s
   wall), run at `4938215`, which contains `10c478f`. No new env key, schema step or policy change, so no
