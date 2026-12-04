@@ -1334,6 +1334,14 @@ The scheduled task in the Claude desktop app, weekly on Monday at 06:00 local, b
 
 ## Deploy log
 
+- **2026-12-04** — applied the proxy access log to Caddy v2.11.7, no code deploy. The block from
+  [Proxy access log](#proxy-access-log-once) went into `/etc/caddy/Caddyfile`; the file before it is kept as
+  `/etc/caddy/Caddyfile.before-access-log`. `caddy validate` as the `caddy` user printed `Valid
+  configuration`, then a reload: Caddy active with zero restarts, the API answered 200. Manual check passed:
+  the marked request's `client_ip` was the sender's own address, its `path` had no query, the `probe-` count
+  was 0, and all 142 lines held only `client_ip`, `level`, `logger`, `msg`, `path`, `status`, `ts` and
+  `user_agent`. The log file is mode `600`, owner `caddy`. The policy that names this log was already live.
+
 - **2026-12-04** — deployed `0ed3f04`: Abuse Limits tickets 01 to 08 in one deploy, plus coded errors a
   client can translate. Parts 1 and 2 went together, with the policy publish right after, because the
   tickets landed mixed on `main`. All 4,543 tests passed in 48.1 s (49 s wall). Backup
