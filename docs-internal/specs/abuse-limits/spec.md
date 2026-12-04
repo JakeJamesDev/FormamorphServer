@@ -203,6 +203,20 @@ Every check that can refuse runs before the body parser. The orders are:
 - The alert state lives in memory only, so no hash is stored for it. A restart during a run can send one more alert.
 - A failed mail is logged and never repeated or thrown.
 
+### Settings screen (client)
+
+The Server Settings screen in the client gets one row pair for the alert level. It is admin-only.
+
+| Label | Hint | Value |
+|---|---|---|
+| Refusal Alert Level | Sets how many refused requests from one network raise an alert | A whole number, or empty |
+| Refusal Alert Window | Sets how many minutes the count may span | A whole number of minutes, or empty |
+
+- The two fields are **one setting**. Both empty writes null, which turns the alert off. One empty and one filled is refused, by the screen and by the server's validator.
+- The labels never say "burst". Burst Size and Burst Window on that screen belong to likes.
+- This is client work, in the client repository. The server part is the setting and its validator.
+- Until the row ships, the owner can write the setting through the settings route.
+
 ### Summary Callout
 
 The Telemetry Summary spec owns the Summary contract. Its session agreed to this shape on 2026-12-04.
@@ -280,7 +294,7 @@ A good test here sends a request and reads the answer or the stored row. It does
 - Look-alike names, such as a digit in place of a letter.
 - A decode check on thumbnail bytes.
 - A unique index on contest entries.
-- Client screens for `REVIEW_FULL` and `USERNAME_RESERVED`. An older client shows its generic error.
+- Client screens for `REVIEW_FULL` and `USERNAME_RESERVED`. An older client shows its generic error. The one client item in scope is the settings row for the alert level.
 
 ## Open Items
 
