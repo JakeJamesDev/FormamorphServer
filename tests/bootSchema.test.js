@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { createRequire } from 'module';
 import { spawn } from 'child_process';
 import { fileURLToPath } from 'url';
@@ -680,6 +680,88 @@ describe('the schema step', () => {
       .map((row) => row.name);
 
     expect(indexes).toEqual(expect.arrayContaining(['idx_worlds_kind', 'idx_worlds_quarantine', 'idx_worlds_contest']));
+  });
+
+  describe('the reserved-name step', () => {
+    /** Runs the boot and keeps what it printed. */
+    const boot = (database) => {
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+      try {
+        const applied = migrate(database);
+        return { applied, lines: log.mock.calls.map(([line]) => line) };
+      } finally {
+        log.mockRestore();
+      }
+    };
+
+    const flaggedIds = (database) => database
+      .prepare('SELECT id FROM users WHERE username_rename_required = 1 ORDER BY id')
+      .all()
+      .map((row) => row.id);
+
+    /** A current database holding accounts made before the list. Rows are `[id, username, role, status]`. */
+    const withAccounts = (rows) => {
+      const database = openDatabase();
+      migrate(database);
+      const insert = database.prepare(
+        'INSERT INTO users (id, username, password, account_type, status) VALUES (?, ?, ?, ?, ?)'
+      );
+      for (const row of rows) insert.run(row[0], row[1], 'x', row[2], row[3] ?? 'normal');
+      return database;
+    };
+
+    it('flags each non-staff holder of a folded reserved name, and logs the count', () => {
+      const database = withAccounts([
+        ['capitals', 'Admin', 'normal'],
+        ['suspended', 'formamorph', 'normal', 'suspended'],
+        ['no-role', 'SYSTEM', null],
+        ['contains', 'adminfan', 'normal'],
+        ['split', 'ad min', 'normal'],
+        ['similar', 'mod-team', 'normal']
+      ]);
+
+      expect(boot(database)).toEqual({
+        applied: ['reservedNames'],
+        lines: ['Schema: reservedNames flagged 3 accounts for rename', 'Schema: applied reservedNames']
+      });
+      expect(flaggedIds(database)).toEqual(['capitals', 'no-role', 'suspended']);
+      database.close();
+    });
+
+    it('never flags a staff account that holds a listed name', () => {
+      const database = withAccounts([
+        ['a-mod', 'Mod', 'mod'],
+        ['a-dev', 'official', 'dev'],
+        ['an-admin', 'ADMINISTRATOR', 'admin']
+      ]);
+
+      expect(boot(database)).toEqual({ applied: [], lines: [] });
+      expect(flaggedIds(database)).toEqual([]);
+      database.close();
+    });
+
+    it('changes and logs nothing on the next boot, and leaves the rename gate setting alone', () => {
+      const database = withAccounts([['holder', 'Staff', 'normal'], ['root', 'admin', 'admin']]);
+      const settings = () => database.prepare('SELECT * FROM settings ORDER BY key').all();
+      const before = settings();
+      boot(database);
+
+      expect(boot(database)).toEqual({ applied: [], lines: [] });
+      expect(flaggedIds(database)).toEqual(['holder']);
+      expect(settings()).toEqual(before);
+      database.close();
+    });
+
+    it('flags an account demoted from staff on the next boot, and keeps the flag on one made staff', () => {
+      const database = withAccounts([['demoted', 'support', 'mod'], ['promoted', 'Staff', 'normal']]);
+      boot(database);
+      database.prepare("UPDATE users SET account_type = 'normal' WHERE id = 'demoted'").run();
+      database.prepare("UPDATE users SET account_type = 'mod' WHERE id = 'promoted'").run();
+
+      expect(boot(database).applied).toEqual(['reservedNames']);
+      expect(flaggedIds(database)).toEqual(['demoted', 'promoted']);
+      database.close();
+    });
   });
 
   it('does not seed the admin account', () => {

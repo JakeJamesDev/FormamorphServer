@@ -64,6 +64,14 @@ const foldedUsernameSql = (expression) => `replace(lower(${expression}), ' ', '_
  */
 const foldedUsername = (name) => collapseUsername(name).toLowerCase().replace(/ /g, '_');
 
+/** Folded names nobody may take, staff included. An exact folded match only. */
+const RESERVED_USERNAMES = Object.freeze([
+  'admin', 'administrator', 'moderator', 'mod', 'staff', 'support', 'formamorph', 'official', 'system'
+]);
+
+/** The 400 refusal for a name on `RESERVED_USERNAMES`. */
+const USERNAME_RESERVED = Object.freeze({ code: 'USERNAME_RESERVED', error: 'This username is reserved' });
+
 /**
  * The setting that turns the rename gate on. Ships off: the operator enables it after the client release
  * that answers the refusal. Admin-only, so one mod cannot switch it.
@@ -95,6 +103,8 @@ module.exports = {
   USERNAME_RULE,
   foldedUsernameSql,
   foldedUsername,
+  RESERVED_USERNAMES,
+  USERNAME_RESERVED,
   USERNAME_RENAME_GATE,
   RENAME_REFUSAL,
   validateUsernameRenameGate

@@ -76,6 +76,29 @@ accounts that do not need a rename.
 
 Older code runs on the new schema. A rollback does not clear a flag the step set; that needs the backup.
 
+### Reserved names deploy (once)
+
+Abuse Limits part 1 carries the `reservedNames` step. It flags each non-staff account whose folded name
+is a **Reserved name** (`admin`, `support` and so on) for rename, on every boot. It changes account rows that
+a rollback cannot clear, so this deploy needs a database backup.
+
+1. **Before the deploy, count the holders.** Read-only, on the server:
+
+   ```bash
+   cd /srv/formamorph/app && node -e "const d=new (require('better-sqlite3'))('/srv/formamorph/data/exotic-dangerous.db',{readonly:true});console.log(d.prepare(\"SELECT COUNT(*) AS n FROM users WHERE username_rename_required = 0 AND username_key IN ('admin','administrator','moderator','mod','staff','support','formamorph','official','system') AND COALESCE(account_type,'normal') NOT IN ('mod','dev','admin')\").get())"
+   ```
+
+   `n` is the number the first boot flags. Look at those accounts first if it is not what you expect.
+2. **Deploy with a backup.** Run `npm run backup` on the server first, then deploy as above. With `n` above
+   0, expect `Schema: reservedNames flagged <n> accounts for rename` in the journal. With `n` at 0, the
+   step logs nothing.
+
+- The rename gate setting does not change. While it is off, a flagged account sees a rename prompt and
+  every other write still passes. A suspended holder cannot rename and stays flagged.
+- The step only sets the flag. An account demoted from staff is flagged on the next boot. A flagged
+  account later made staff stays flagged.
+- A rollback does not clear a flag the step set; that needs the backup.
+
 ### Install Languages deploy (once)
 
 The deploy that carries Install Languages tickets 01 and 02 (`36cef6d`, `36797a5`) needs a policy publish

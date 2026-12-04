@@ -48,6 +48,7 @@ The words the code uses, so a reader and a reviewer mean the same thing by them.
 | Term | Meaning |
 |---|---|
 | **Staff** | Any account with moderation powers: `mod`, `dev`, or `admin`. Staff moderate the room, not each other. |
+| **Reserved name** | A staff-like username on the fixed list in `config/username`, such as `admin` or `support`. Matched on the folded name, exactly: `Admin` is reserved, `adminfan` is not. Registration and rename refuse one with `USERNAME_RESERVED`, for staff too. Each boot flags a non-staff holder for rename; a staff holder keeps it. |
 | **Quarantine** | A listing hidden from everyone but its author and staff, deleted when its deadline passes unless staff release it. The author gets one grace extension per episode. |
 | **Moderation state** | Where a listing stands in listing review: `approved`, `pending`, or `rejected`, in `moderation_state`. Only approved listings are in circulation; the others are seen by their author and staff alone. Not the **Review state** of an add-on offer. |
 | **Pending listing** | A listing waiting for a mod: a new one published while the `listing_review` setting is on, or a **Resubmission**. It answers `404` to everyone but its author and staff. |
