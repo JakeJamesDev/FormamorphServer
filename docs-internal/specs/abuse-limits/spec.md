@@ -174,6 +174,11 @@ Every check that can refuse runs before the body parser. The orders are:
 - A signed-in staff account passes. The guest like route has no account, so nobody passes as staff there.
 - Sign-in, reading, and downloads are not guarded.
 - The refusal keeps `403`, `code: "ADDRESS_BLOCKED"` and `until`. Its message no longer lists the actions.
+- Rulings for ticket 06, 2026-12-04:
+  - On the like routes the pause refuses only a press with `liked` true. A take-back passes, and a malformed press passes to the controller's own `400`.
+  - There the pause sits after the like budget, and after sign-in on the account route. A paused press still uses the like budget.
+  - The message is "Some actions from your network are paused. Try again later." Clients read the code.
+  - The full list a pause covers: registration, feedback threads and replies, reports, publish, update, listing comment create, and a new like on both routes.
 
 ### Reserved names
 
