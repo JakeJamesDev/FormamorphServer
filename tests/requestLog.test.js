@@ -15,15 +15,19 @@ const { routineLog, createDailyLog, isRoutine } = require('../src/utils/requestL
 const today = () => new Date().toISOString().slice(0, 10);
 const dayFile = () => path.join(paths.REQUEST_LOGS_DIR, `routine-${today()}.log`);
 
+const dayText = () => (fs.existsSync(dayFile()) ? fs.readFileSync(dayFile(), 'utf8') : '');
+
 /** The day file's lines that name `url`. */
-const fileLines = (url) => (fs.existsSync(dayFile()) ? fs.readFileSync(dayFile(), 'utf8').split('\n') : [])
-  .filter((line) => line.includes(` ${url} `));
+const fileLines = (url) => dayText().split('\n').filter((line) => line.includes(` ${url} `));
 
 describe('where a request line goes', () => {
   let stdout;
 
+  const stdoutChunks = () => stdout.mock.calls.map(([chunk]) => String(chunk));
+  const stdoutText = () => stdoutChunks().join('');
+
   /** The stdout lines that name `url`. */
-  const journalLines = (url) => stdout.mock.calls.map(([chunk]) => String(chunk)).filter((line) => line.includes(` ${url} `));
+  const journalLines = (url) => stdoutChunks().filter((line) => line.includes(` ${url} `));
 
   beforeEach(() => {
     stdout = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
@@ -56,11 +60,33 @@ describe('where a request line goes', () => {
 
   it('writes the events poll to the day file, with or without a query', async () => {
     await get('/api/events/active');
-    await get('/api/events/active?request-log=b');
+    await get('/api/events/active?request-log-b=1');
 
     expect(fileLines('/api/events/active').length).toBeGreaterThanOrEqual(1);
-    expect(fileLines('/api/events/active?request-log=b')).toHaveLength(1);
-    expect(journalLines('/api/events/active?request-log=b')).toHaveLength(0);
+    expect(fileLines('/api/events/active?request-log-b=')).toHaveLength(1);
+    expect(journalLines('/api/events/active?request-log-b=')).toHaveLength(0);
+  });
+
+  it.each([
+    ['drops every value and keeps each key', 'token=s3cret-a&page=s3cret-b', 'token=&page='],
+    ['logs a repeated key each time, in order', 'k=s3cret-c&j=&k=s3cret-d', 'k=&j=&k='],
+    ['takes everything after the first = as the value', 'a=s3cret-e=s3cret-f', 'a='],
+    ['logs a key as sent, not decoded', 'a%5B0%5D=s3cret-g', 'a%5B0%5D='],
+    ['drops a segment with no =', 'flag-s3cret&page=2&&other-s3cret', 'page='],
+    ['logs a bare token as an empty query', 's3cret-bare-token', ''],
+    ['drops a segment whose = is encoded', 'token%3Ds3cret-h', ''],
+    ['keeps a 32-character key and drops a 33-character one', `${'k'.repeat(32)}=1&s3cret${'x'.repeat(27)}=`, `${'k'.repeat(32)}=`]
+  ])('%s, in both classes', async (_rule, sent, logged) => {
+    // Cases share the day file, so only the lines this case adds count.
+    const earlier = fileLines(`/api/events/active?${logged}`).length;
+
+    for (const route of ['/api/events', '/api/events/active']) {
+      expect((await get(`${route}?${sent}`)).status).toBe(200);
+    }
+
+    expect(journalLines(`/api/events?${logged}`)).toHaveLength(1);
+    expect(fileLines(`/api/events/active?${logged}`)).toHaveLength(earlier + 1);
+    expect(stdoutText() + dayText()).not.toContain('s3cret');
   });
 
   it('writes a failed thumbnail request to the journal, and not to the day file', async () => {
@@ -74,13 +100,13 @@ describe('where a request line goes', () => {
   });
 
   it('writes a route outside the routine class to the journal', async () => {
-    const url = '/api/events?request-log=c';
+    const logged = '/api/events?request-log-c=';
 
-    const res = await get(url);
+    const res = await get(`${logged}1`);
 
     expect(res.status).toBe(200);
-    expect(journalLines(url)).toHaveLength(1);
-    expect(fileLines(url)).toHaveLength(0);
+    expect(journalLines(logged)).toHaveLength(1);
+    expect(fileLines(logged)).toHaveLength(0);
   });
 
   it('keeps a response that never started out of the routine class', () => {

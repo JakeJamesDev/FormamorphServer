@@ -500,6 +500,8 @@ The API writes one line per request, in two classes:
 | 🗂️ Routine | Successful requests for thumbnails, avatars, and `/api/events/active` | `logs/routine-<YYYY-MM-DD>.log` in the checkout | 21 days |
 | 📓 Everything else | All other routes, and every failure on any route | The journal | Until the journal is full |
 
+- A logged URL holds the path and the query keys, never a value: `?token=&page=`. A query segment with no `=`, or with a key over 32 characters, is dropped, so `?abc123` logs as `?`.
+- One limit remains: a short secret sent as `secret=` reads as a key with an empty value, so it is logged.
 - A routine line starts with its UTC time. The journal stamps its own lines.
 - The first routine line of a UTC day compresses the earlier days to `.log.gz` and removes files older than 21 days.
 - `REQUEST_LOGS_DIR` moves the directory. It has a default, so the server needs no env key.

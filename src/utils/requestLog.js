@@ -15,9 +15,24 @@ const { REQUEST_LOGS_DIR } = require('../config/paths');
 const ROUTINE_PREFIXES = ['/api/thumbnails/', '/api/avatars/'];
 const ROUTINE_PATHS = ['/api/events/active'];
 const ROUTINE_KEEP_DAYS = 21;
+const QUERY_KEY_MAX = 32;
 
 const DAY_FILE = /^routine-(\d{4}-\d{2}-\d{2})\.log(\.gz)?$/;
-const FORMAT = ':method :url :status :response-time ms - :res[content-length] :client';
+const FORMAT = ':method :logged-url :status :response-time ms - :res[content-length] :client';
+
+/** The URL as logged: query keys and no value. A bare or over-long key can be a secret, so it is dropped. */
+const loggedUrl = (url) => {
+  const start = url.indexOf('?') + 1;
+  if (!start) return url;
+  const keys = url.slice(start).split('&').flatMap((segment) => {
+    const end = segment.indexOf('=');
+    return end === -1 || end > QUERY_KEY_MAX ? [] : segment.slice(0, end + 1);
+  });
+
+  return url.slice(0, start) + keys.join('&');
+};
+
+morgan.token('logged-url', (req) => loggedUrl(req.originalUrl));
 
 /** True for a request whose line belongs in the day file. An unfinished response is never routine. */
 const isRoutine = (req, res) => {
