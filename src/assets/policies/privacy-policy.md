@@ -1,4 +1,4 @@
-**Last updated: 28 November 2026**
+**Last updated: 4 December 2026**
 
 This policy says what Formamorph stores about you, why, for how long, and who else handles it. It covers the community server: accounts, published worlds, comments, likes, follows, and feedback. It also covers a daily send that counts active installs, and Formamorph AI, if you choose to use it. The game runs on your device. Unless you use Formamorph AI, nothing about a playthrough reaches us.
 
@@ -13,6 +13,8 @@ You must be **at least 18 years old**, and of legal age to view adult content wh
 **Your account.** Your username, a hash of your password, your email address if you gave one, and your avatar image if you uploaded one. We never store the password itself.
 
 **Your email address is optional.** If you add one, we use it to send you a verification link. Once verified, it can also receive password-reset links. We do not use it for marketing.
+
+**The language of your account.** Formamorph is in English only today, and we store no language with your account. If we offer Formamorph in more languages, the app will tell our server which language it shows on your device, and we will store that language with your account. We will use it to write the mail and the notices we send you. If you use more than one device, the last one to tell us sets it. If your account has no language yet, we will use the language your browser or app asks for in that one request, and we will not store it. Staff can read the language of your account. Other people never see it. We keep it until you delete your account.
 
 **What happens to the mail we send you.** For each account mail, we record whether it was delivered, delayed, bounced, or reported as spam. The record holds your account, the kind of mail, and when it was sent. It never holds your email address.
 
