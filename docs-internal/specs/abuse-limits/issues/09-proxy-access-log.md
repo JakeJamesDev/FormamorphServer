@@ -16,11 +16,13 @@ See "Proxy log" in the spec. The session changes nothing on the server. Apply on
 
 - [ ] The server doc has a once-only section with the full `log` block for the Caddyfile, ready to paste.
 - [ ] Each option in the block is confirmed against the current Caddy documentation for the Caddy version the server runs. The section names that version and the pages read.
+- [ ] The logged address is the real client's. The section says what sits in front of Caddy, if anything, and how the block makes Caddy log the client address and not a proxy's. It matches how the app reads the client address.
+- [ ] The log holds only the fields the privacy policy names: the address, the time, the path without query values, the browser it named, and the status. Every other field is filtered out.
 - [ ] The block keeps log files for 30 days and then removes them, with Caddy's own rotation.
 - [ ] The block keeps the `Authorization` value out of the log.
 - [ ] The block keeps query values out of the log. If the installed Caddy cannot drop every value, the block drops the query string, and the section says so.
 - [ ] The section gives the commands to validate the Caddyfile before the reload, and to reload Caddy.
-- [ ] The section gives the manual check: one request appears with an address, and a request with a token in its query shows no value.
+- [ ] The section gives the manual check: one request appears with the requester's own address, not a proxy's, and a request with a token in its query shows no value.
 - [ ] The section says how to undo the change.
 - [ ] The At a glance table and the Backups section say that the log exists and that the backup does not copy it.
 - [ ] The Changing configuration table is still correct for the Caddyfile row.
