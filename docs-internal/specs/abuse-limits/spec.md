@@ -246,6 +246,10 @@ The Server Settings screen in the client gets one row pair for the alert level. 
 | Refusal Alert Window | Sets how many minutes the count may span | A whole number of minutes, or empty |
 
 - The two fields are **one setting**. Both empty writes null, which turns the alert off. One empty and one filled is refused, by the screen and by the server's validator.
+- Rulings for ticket 10, 2026-12-04:
+  - The pair is checked and written on Enter in either field, or when focus leaves the pair. A move between the two fields writes nothing, and an unchanged pair writes nothing.
+  - After any refusal, from the screen or from the server, both fields keep the typed values. The message is an error toast, so no row moves.
+  - Each row gets an info control, as every number row on that screen has. The new copy for the toast and the info controls is the owner's to read after the landing.
 - The labels never say "burst". Burst Size and Burst Window on that screen belong to likes.
 - This is client work, in the client repository. The server part is the setting and its validator.
 - Until the row ships, the owner can write the setting through the settings route.
