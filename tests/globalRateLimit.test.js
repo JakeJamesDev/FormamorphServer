@@ -1,6 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { app, request } from './context.js';
+import { createRequire } from 'module';
+import { app, db, request } from './context.js';
 import { fromAddress } from './helpers.js';
+
+const require = createRequire(import.meta.url);
+const { flushRefusedRequests } = require('../src/utils/refusedRequests');
+const { networkHash } = require('../src/utils/recordSignal');
 
 /**
  * The loose global limit: one budget per client address, and a refusal a browser can read.
@@ -25,5 +30,10 @@ describe('global rate limit', () => {
 
     expect((await hit(SPENDER).set('CF-Connecting-IP', '198.51.100.200')).status).toBe(429);
     expect((await hit('198.51.100.201')).status).not.toBe(429);
+
+    // The refused-request counter sits ahead of this limit, so its 429s are counted.
+    flushRefusedRequests();
+    expect(db.prepare('SELECT not_found, too_many FROM refused_requests WHERE network_hash = ?').get(networkHash(SPENDER)))
+      .toEqual({ not_found: BUDGET, too_many: 2 });
   }, 30_000); // 1,001 sequential requests take ~2 s alone and over 5 s under full-suite load.
 });

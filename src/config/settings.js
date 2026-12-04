@@ -8,6 +8,7 @@ const { HOSTED_AI, HOSTED_AI_DEFAULT, HOSTED_BALANCE_ALERTED, validateHostedAi }
 const { MAIL_SES_ACCOUNT, MAIL_ALERTS } = require('./mail');
 const { STORAGE_ALERTS } = require('./storage');
 const { TIER_HISTORY, TIER_HISTORY_SINCE, validateTierHistory } = require('./tierHistory');
+const { REFUSED_REQUESTS_SINCE } = require('./refusedRequests');
 const {
   MIN_FLAGGED, FLAGGED_SHARE, BURST_SIZE, BURST_WINDOW_MINUTES,
   validateMinFlagged, validateFlaggedShare, validateBurstSize, validateBurstWindow
@@ -95,7 +96,9 @@ const SETTINGS = {
   // Written only by `utils/storageAlerts`, so a restart neither repeats a disk alert nor forgets one.
   [STORAGE_ALERTS]: { default: {}, internal: true },
   // Written only by `Setting.set` when `tier_history` turns on or off.
-  [TIER_HISTORY_SINCE]: { default: null, internal: true }
+  [TIER_HISTORY_SINCE]: { default: null, internal: true },
+  // Written only by `utils/refusedRequests`, once, at the first boot that counts.
+  [REFUSED_REQUESTS_SINCE]: { default: null, internal: true }
 };
 
 /**

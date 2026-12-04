@@ -3,6 +3,8 @@ const HostedPause = require('../models/HostedPause');
 const HostedProviderSpend = require('../models/HostedProviderSpend');
 const HostedRefusal = require('../models/HostedRefusal');
 const HostedUsageReport = require('../models/HostedUsageReport');
+const RefusedRequest = require('../models/RefusedRequest');
+const { REFUSED_REQUEST_TOP } = require('../config/refusedRequests');
 const { MEAN_DAYS } = require('../config/summary');
 const { shiftDay, dayStart, daysEnding, meanOf } = require('./summaryPeriods');
 const { dailyCallouts } = require('./summaryCallouts');
@@ -42,14 +44,23 @@ const dayReader = (from, to, now) => {
   });
 };
 
+/** The day's highest per-network refused-request totals; null before counting began or past retention. */
+const refusedRequests = (day, now) => {
+  const since = RefusedRequest.countedSince();
+  if (!since || day < since || day < RefusedRequest.cutoffDay(now)) return null;
+
+  return RefusedRequest.top(day, REFUSED_REQUEST_TOP);
+};
+
 /**
  * The `daily` Summary: the end day, the same weekday one week before, and the mean of the 7 days that end on
- * the end day; then the state sections, read at the clock; and the Callouts on both.
+ * the end day; the end day's refused-request totals; then the state sections, read at the clock; and the
+ * Callouts on both.
  *
  * @param {string} endDay - 'YYYY-MM-DD', a past UTC day
  * @param {Date} now - The clock
- * @returns {{ callouts: Object[], end: Object, weekBefore: Object, mean: Object, patreon: Object|null,
- *   mail: Object|null, storage: Object|null, queues: Object }}
+ * @returns {{ callouts: Object[], end: Object, refusedRequests: Object[]|null, weekBefore: Object,
+ *   mean: Object, patreon: Object|null, mail: Object|null, storage: Object|null, queues: Object }}
  */
 const dailySections = (endDay, now) => {
   const weekBeforeDay = shiftDay(endDay, -7);
@@ -62,6 +73,7 @@ const dailySections = (endDay, now) => {
   return {
     callouts: dailyCallouts(end, weekBefore, state),
     end,
+    refusedRequests: refusedRequests(endDay, now),
     weekBefore,
     mean: {
       from: meanDays[0].day,

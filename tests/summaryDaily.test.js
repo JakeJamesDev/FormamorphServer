@@ -43,7 +43,7 @@ describe('the daily Summary', () => {
   it('has the shared top-level keys, ends yesterday, and covers the same weekday last week and 7 days', () => {
     const summary = daily();
 
-    expect(Object.keys(summary)).toEqual(['kind', 'generatedAt', 'endDay', 'callouts', 'end', 'weekBefore', 'mean', 'patreon', 'mail', 'storage', 'queues']);
+    expect(Object.keys(summary)).toEqual(['kind', 'generatedAt', 'endDay', 'callouts', 'end', 'refusedRequests', 'weekBefore', 'mean', 'patreon', 'mail', 'storage', 'queues']);
     expect(summary).toMatchObject({ kind: 'daily', generatedAt: NOW.toISOString(), endDay: END });
     expect(summary.end.day).toBe(END);
     expect(summary.weekBefore.day).toBe(LAST_WEEK);

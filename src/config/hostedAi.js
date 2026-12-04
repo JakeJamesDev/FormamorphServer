@@ -11,6 +11,9 @@ const { DAY_MS } = require('./time');
 /** Where the proxy is mounted. Clients append `/chat/completions`, as with any compatible endpoint. */
 const HOSTED_AI_PATH = '/api/hosted-ai';
 
+/** Whether a request path is on the Formamorph AI mount. */
+const isHostedAiPath = (path) => path === HOSTED_AI_PATH || path.startsWith(`${HOSTED_AI_PATH}/`);
+
 /** The admin-only setting that holds the approved models and the proxy's limits. */
 const HOSTED_AI = 'hosted_ai';
 
@@ -266,6 +269,7 @@ const HOSTED_AI_DEFAULT = Object.freeze({
 module.exports = {
   isPlainObject,
   HOSTED_AI_PATH,
+  isHostedAiPath,
   HOSTED_AI,
   HOSTED_AI_DEFAULT,
   HOSTED_BALANCE_ALERTED,

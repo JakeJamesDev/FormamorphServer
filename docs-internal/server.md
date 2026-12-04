@@ -963,6 +963,7 @@ Every Summary has the keys `kind`, `generatedAt`, `endDay`, `callouts`, and its 
 | `end` | The end day |
 | `weekBefore` | The same weekday one week before |
 | `mean` | The mean of the 7 days that end on the end day (`from`, `to`) |
+| `refusedRequests` | The end day's five highest per-network refused-request totals. See below. |
 
 Each day:
 
@@ -978,6 +979,18 @@ Each day:
 
 - 0️⃣ **A day nobody called is zero.** Usage and refusals are null only for a day older than the usage retention cutoff (`retentionDays` of the `hosted_ai` setting).
 - ➗ **The mean** covers measured days only. It has installs and the numeric `hostedAi` figures.
+
+`refusedRequests` sits beside `end` and covers the end day only. It lists the five highest per-network
+**Refused-request counts**, highest first: `total`, `unauthorized` (401), `forbidden` (403), `notFound` (404),
+`tooMany` (429). Numbers only: no hash, no comparison day, no mean.
+
+- 🗄️ **Table.** `refused_requests`: one row per `day` and `network_hash`, with the four figures. The server
+  counts in memory and writes once a minute, and on shutdown. A failed write is logged and dropped.
+- 🧹 **Retention.** The retention sweep deletes rows older than 30 days (`REFUSED_REQUEST_RETENTION_DAYS` in
+  `config/refusedRequests`) and returns the count as `refusedRequests`.
+- ∅ **Null or empty.** Null for a day before the internal `refused_requests_since` setting (the first boot that
+  counted) or past retention. An empty list for a counted day with no refused request.
+- Not the `refusals` key, which is Formamorph AI's **Refusal totals**.
 
 The state sections follow. Each is read at run time, carries its `readAt`, and ignores the end day:
 

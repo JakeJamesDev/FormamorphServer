@@ -27,6 +27,7 @@ const { mailEnabled, missingMailKeys } = require('./utils/mail');
 const { checkMailHealth, startMailHealthMonitor } = require('./utils/mailHealth');
 const { checkStorage, startStorageMonitor } = require('./utils/storageCheck');
 const { gracefulShutdown } = require('./utils/gracefulShutdown');
+const { flushRefusedRequests, startRefusedRequestCounter } = require('./utils/refusedRequests');
 const app = require('./app');
 
 // Not fatal: the game works without mail. Verification and password reset do not.
@@ -114,6 +115,9 @@ startStorageMonitor();
 rotateHiddenGems();
 startHiddenGemRotation();
 
+// And for refused requests: record the first counting day once, then write the counts every minute.
+startRefusedRequestCounter();
+
 // Set port
 const PORT = process.env.PORT || 8797;
 
@@ -123,6 +127,11 @@ const server = app.listen(PORT, () => {
 });
 
 // The grace stays under systemd's 90 s stop timeout, so a stream still open is cut cleanly, not killed.
-const shutdown = gracefulShutdown(server);
+const shutdown = gracefulShutdown(server, {
+  exit: (code) => {
+    flushRefusedRequests();
+    process.exit(code);
+  }
+});
 process.on('SIGTERM', () => shutdown('SIGTERM'));
 process.on('SIGINT', () => shutdown('SIGINT'));

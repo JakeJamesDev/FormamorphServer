@@ -7,6 +7,7 @@ const MailLog = require('../models/MailLog');
 const AddressBlock = require('../models/AddressBlock');
 const TierChange = require('../models/TierChange');
 const SupporterTotal = require('../models/SupporterTotal');
+const RefusedRequest = require('../models/RefusedRequest');
 const { utcDay } = require('../config/time');
 
 /**
@@ -29,18 +30,20 @@ const { utcDay } = require('../config/time');
  *
  * A fourth step, the Month Close, runs first, on the calendar month of `now` rather than the deadline, so a
  * deadline that will not read never holds it back. The mail log follows, on its own 90-day deadline, then
- * every address pause that has ended, then Day Close and the Tier changes past their own 30 days.
+ * every address pause that has ended, then Day Close, the Tier changes and the refused-request counts past
+ * their own 30 days.
  *
  * Never throws, down to reading the deadline. This runs on a timer nobody is watching; a failure to
  * purge must not take the process down.
  *
  * @param {string} [now] - The instant to measure retention back from, for tests
- * @returns {{signals: number, marks: number, kinds: number, months: number, mails: number, blocks: number, days: number, tierChanges: number}}
+ * @returns {{signals: number, marks: number, kinds: number, months: number, mails: number, blocks: number, days: number, tierChanges: number, refusedRequests: number}}
  *   Signals deleted, marks emptied, account Likes that lost their kind, Active Install months closed,
- *   mail-log rows deleted, ended address pauses deleted, UTC days closed, and Tier change rows deleted
+ *   mail-log rows deleted, ended address pauses deleted, UTC days closed, Tier change rows deleted, and
+ *   refused-request count rows deleted
  */
 const sweepRetention = (now = undefined) => {
-  const swept = { signals: 0, marks: 0, kinds: 0, months: 0, mails: 0, blocks: 0, days: 0, tierChanges: 0 };
+  const swept = { signals: 0, marks: 0, kinds: 0, months: 0, mails: 0, blocks: 0, days: 0, tierChanges: 0, refusedRequests: 0 };
 
   try {
     swept.months = ActiveInstall.closeMonthsBefore(utcDay(now ? new Date(now) : new Date()).slice(0, 7));
@@ -71,6 +74,12 @@ const sweepRetention = (now = undefined) => {
     swept.tierChanges = TierChange.deleteBefore(TierChange.cutoff(now));
   } catch (error) {
     console.error('Tier change sweep failed:', error);
+  }
+
+  try {
+    swept.refusedRequests = RefusedRequest.deleteBefore(RefusedRequest.cutoffDay(now));
+  } catch (error) {
+    console.error('Refused-request count sweep failed:', error);
   }
 
   let cutoff;

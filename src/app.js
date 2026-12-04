@@ -10,9 +10,10 @@ const { FORMATS_HEADER_NAME } = require('./config/contentFormats');
 const { INSTALL_HEADER_NAME } = require('./config/anonymousLikes');
 const { SETTINGS_PATH } = require('./config/settings');
 const { CONTENT_SIZE_HEADER } = require('./config/contentSizeHeader');
-const { HOSTED_AI_PATH, TURN_HEADER, USAGE_HEADER, PROMPT_TYPE_HEADER } = require('./config/hostedAi');
+const { HOSTED_AI_PATH, TURN_HEADER, USAGE_HEADER, PROMPT_TYPE_HEADER, isHostedAiPath } = require('./config/hostedAi');
 const { clientIpKeyGenerator } = require('./utils/rateLimitKey');
 const { requestLoggers } = require('./utils/requestLog');
+const { countRefusedRequests } = require('./utils/refusedRequests');
 
 // Import routes
 const authRoutes = require('./routes/auth');
@@ -61,6 +62,9 @@ app.use(cors({
   allowedHeaders: ['Content-Type', 'Authorization', 'If-None-Match', CLIENT_HEADER_NAME, FORMATS_HEADER_NAME, INSTALL_HEADER_NAME, TURN_HEADER, PROMPT_TYPE_HEADER],
   exposedHeaders: ['ETag', 'Retry-After', TURN_HEADER, USAGE_HEADER, CONTENT_SIZE_HEADER]
 }));
+// Ahead of the global rate limit, so its 429 is counted too.
+app.use(countRefusedRequests);
+
 // Loose global rate limit (auth routes add a tighter one). After CORS, so a browser can read the 429.
 // The hosted proxy is exempt: its limits are per account, and every turn sends several calls.
 app.use(rateLimit({
@@ -69,7 +73,7 @@ app.use(rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: clientIpKeyGenerator,
-  skip: (req) => req.path === HOSTED_AI_PATH || req.path.startsWith(`${HOSTED_AI_PATH}/`)
+  skip: (req) => isHostedAiPath(req.path)
 }));
 
 // urlencoded only acts on form posts (world uploads are JSON), so a tight cap here is safe

@@ -81,6 +81,7 @@ const STEPS = [
   require('./steps/addressBlocks'),
   require('./steps/listingFormat'),
   require('./steps/tierHistory'),
+  require('./steps/refusedRequests'),
   require('./indexes')
 ];
 
