@@ -18,6 +18,16 @@ const SUMMARY_MONTHS = 12;
 /** The weeks of Day Close totals a `weekly` Summary lists before its two weeks. */
 const HISTORY_WEEKS = 12;
 
+/** The days of use before a cancel that its entry covers, and before the week's end for the baseline. */
+const USE_DAYS = 14;
+
+/** Tenure ranges, each up to its months, exclusive; a longer tenure is `over_12_months`. Wide on purpose: a date could name a supporter. */
+const TENURE_RANGES = [
+  { range: 'under_1_month', months: 1 },
+  { range: '1_to_3_months', months: 3 },
+  { range: '3_to_12_months', months: 12 }
+];
+
 /** Each Callout's limit and the fewest events behind it. Starting values; tune them here. */
 const CALLOUT_LIMITS = {
   installsDrop: { limit: 0.2, minInstalls: 100 },
@@ -42,6 +52,6 @@ const ENDED_BUG_STATUSES = ['resolved', 'wontfix', 'duplicate'];
 const ENDED_BUG_DAYS = 7;
 
 module.exports = {
-  SUMMARY_KINDS, PERIOD_KINDS, MEAN_DAYS, WEEK_DAYS, SUMMARY_MONTHS, HISTORY_WEEKS, CALLOUT_LIMITS, BUG_GROUPS,
+  SUMMARY_KINDS, PERIOD_KINDS, MEAN_DAYS, WEEK_DAYS, SUMMARY_MONTHS, HISTORY_WEEKS, USE_DAYS, TENURE_RANGES, CALLOUT_LIMITS, BUG_GROUPS,
   ENDED_BUG_STATUSES, ENDED_BUG_DAYS
 };

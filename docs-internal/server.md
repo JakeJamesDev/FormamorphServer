@@ -941,6 +941,52 @@ The 7 days that end on the end day (`week`) against the 7 before (`weekBefore`).
 - ⚖️ **Day against week.** A pledge that ends before midnight and returns after it is one `canceled` and one `new` in the day totals, but nothing in a week's net count. The two report weeks state the net count; `history` is for trends.
 - 🗄️ **Storage.** `supporter_totals`, one row per day and name (`members:<tier>`, `linked:<tier>`, `change:<kind>:<before>:<after>`, `closed`). Kept forever, with no id. `HISTORY_WEEKS` in `config/summary` sets the history length.
 
+#### Canceled supporters
+
+`canceledSupporters` covers the week only, and is null with no recorded day in it.
+
+| Part | Content |
+|---|---|
+| `count` | The number of entries. Under 5, the report treats them as case notes, not statistics. |
+| `refusalsWithoutSubject` | The week's refusals stored with no Spend subject, such as `pledge_unconfirmed`. No entry and no baseline counts them. |
+| `entries` | One per Spend subject whose week nets to `canceled` |
+| `baseline` | The same figures for the supporters who stayed |
+
+Each entry:
+
+| Field | Content |
+|---|---|
+| `label` | `c1`, `c2`, ... in the order of the changes |
+| `tier` | The Tier before the week's net change, so the entries add up to `tierChanges.week.byTier` |
+| `tierAtCancel` | The Tier held at the cancel. It differs from `tier` when the supporter changed Tier earlier in the week. |
+| `tenure` | `under_1_month`, `1_to_3_months`, `3_to_12_months`, `over_12_months`, or `unknown`, from the pledge start on the Tier change row |
+| `changeDay` | The UTC day of the change |
+| `liveGrant` | Whether the linked account holds a live Grant now. Null when the link is gone. |
+| `use` | The use figures for the 14 days before the change |
+
+The use figures: `activeDays`, `turns`, `calls`, `failed`, `failures` (calls per cause), `refusals` (count per Refusal code), `firstTokenMedianMs`, `budgetShare`, `lastActiveDay`, and `lastClientVersion`.
+
+- 🕐 **The 14 days.** Usage rows from 14 × 24 hours before the change up to it. Refusals are stored per UTC day, so they count the UTC days from the day the 14 days start through the change day.
+- 💰 **Budget share.** Spend over two weeks of the `tierAtCancel` budget at today's `hosted_ai` setting. Null when that Tier has no budget.
+- ⏳ **Retention.** `use` is null when its 14 days start before the usage retention cutoff.
+- 🎟️ **Grants.** Use under a Grant has the Grant's own subject, so no entry counts it. `liveGrant` says when that may hide use.
+- 📆 **The change.** Patreon may end a Tier at the end of the paid month, not on the day the supporter canceled. Then the 14 days end at the lapse, not at the decision. Unverified.
+- 🙈 **No identity.** No account, Patreon user ID, Spend subject, turn id, username, pledge date, or time of day. Only days and ranges.
+
+The baseline covers the subjects with a Tier at the week's first and last instant and no change to no Tier inside the week. Upgrades and downgrades count. Its 14 days end at the week's end. It is null when the week is not recorded from its first day, or when its 14 days start before the usage retention cutoff.
+
+| Field | Content |
+|---|---|
+| `subjects` | The subjects that made at least one call. The medians cover these only. |
+| `noCalls` | The subjects that made none |
+| `activeDays`, `turns`, `calls`, `failed`, `firstTokenMedianMs` | Medians |
+| `failures`, `refusals` | The median per cause or code, zeros counted |
+| `budgetShare` | The median, each subject on its Tier at the week's end |
+| `daysSinceLastActive` | The median of days from the last active day to the end day |
+| `clientVersions` | `{ version, subjects }`: the last client version of each subject |
+
+> ⚠️ Small counts can point at a person: one entry in the top Tier can match one name that left the Supporters wall. Keep the reports in the owner's sessions.
+
 ### Weekly trends task prompt
 
 The scheduled task in the Claude desktop app, weekly on Monday at 09:00 local by default. Make it again from this prompt:

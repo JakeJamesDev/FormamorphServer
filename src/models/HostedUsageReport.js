@@ -32,6 +32,39 @@ const HostedUsageReport = {
     GROUP BY day, failure ORDER BY day, calls DESC, failure
   `).all(since, before),
 
+  /**
+   * Usage per Spend subject in a range, for the named subjects only.
+   *
+   * @param {string} since - ISO, inclusive
+   * @param {string} before - ISO, exclusive
+   * @param {string[]} subjects - Spend subjects
+   * @returns {{ totals: Object[], failures: Object[], firstTokens: Object[], versions: Object[] }} `versions`
+   *   holds each row with a client version, oldest first
+   */
+  subjectUse: (since, before, subjects) => {
+    const range = 'started_at >= ? AND started_at < ? AND subject IN (SELECT value FROM json_each(?))';
+    const args = [since, before, JSON.stringify(subjects)];
+
+    return {
+      totals: db.prepare(`
+        SELECT subject, COUNT(*) AS calls, COUNT(DISTINCT turn_id) AS turns,
+          COUNT(DISTINCT substr(started_at, 1, 10)) AS activeDays, MAX(substr(started_at, 1, 10)) AS lastActiveDay,
+          COALESCE(SUM(CASE WHEN stopped = 0 THEN cost_micros END), 0) AS costMicros
+        FROM hosted_usage WHERE ${range} GROUP BY subject
+      `).all(...args),
+      failures: db.prepare(`
+        SELECT subject, failure, COUNT(*) AS calls FROM hosted_usage WHERE ${range} AND status = 'error' GROUP BY subject, failure
+      `).all(...args),
+      firstTokens: db.prepare(`
+        SELECT subject, first_token_ms AS firstTokenMs FROM hosted_usage WHERE ${range} AND first_token_ms IS NOT NULL
+      `).all(...args),
+      versions: db.prepare(`
+        SELECT subject, client_version AS clientVersion FROM hosted_usage WHERE ${range} AND client_version IS NOT NULL
+        ORDER BY started_at, id
+      `).all(...args)
+    };
+  },
+
   totals: (since) => db.prepare(`
     SELECT COUNT(*) AS calls, COUNT(DISTINCT turn_id) AS turns, COUNT(DISTINCT subject) AS accounts,
       COALESCE(SUM(cost_micros), 0) AS costMicros, COALESCE(SUM(status = 'error'), 0) AS failed,

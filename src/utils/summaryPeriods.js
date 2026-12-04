@@ -43,4 +43,14 @@ const meanOf = (values) => {
   return measured.length ? measured.reduce((sum, value) => sum + value, 0) / measured.length : null;
 };
 
-module.exports = { shiftDay, dayStart, daysEnding, daysIn, recordedFromIn, weeksEnding, monthEnd, lastFullDay, isPastDay, meanOf };
+/** The median of the values that were measured, or null when none was. */
+const medianOf = (values) => {
+  const measured = values.filter((value) => value !== null).sort((a, b) => a - b);
+  if (!measured.length) return null;
+  const middle = Math.floor(measured.length / 2);
+  return measured.length % 2 ? measured[middle] : (measured[middle - 1] + measured[middle]) / 2;
+};
+
+module.exports = {
+  shiftDay, dayStart, daysEnding, daysIn, recordedFromIn, weeksEnding, monthEnd, lastFullDay, isPastDay, meanOf, medianOf
+};

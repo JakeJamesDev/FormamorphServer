@@ -176,6 +176,13 @@ const PatreonLink = {
   `).pluck().get() ?? null,
 
   /**
+   * Every link's Spend subject, its Tier, and its account.
+   *
+   * @returns {{ subject: string, tier: string|null, userId: string }[]}
+   */
+  subjects: () => db.prepare('SELECT patreon_user_id AS subject, tier, user_id AS userId FROM patreon_links').all(),
+
+  /**
    * Set the tier of every link in one transaction.
    *
    * @param {Function} stateOf - Patreon user ID to `{ tier, pledgeStart }`

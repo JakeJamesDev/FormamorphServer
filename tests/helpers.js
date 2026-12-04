@@ -107,14 +107,15 @@ export function seedFeedback({
  */
 export function seedHostedCalls(fields = {}, count = 1) {
   const insert = db.prepare(`
-    INSERT INTO hosted_usage (subject, user_id, turn_id, tier, estimated_prompt_tokens, cost_micros, started_at, status, failure)
-    VALUES (@subject, @user_id, @turn_id, @tier, 1, @cost_micros, @started_at, @status, @failure)
+    INSERT INTO hosted_usage
+      (subject, user_id, turn_id, tier, estimated_prompt_tokens, cost_micros, started_at, status, failure, first_token_ms, client_version)
+    VALUES (@subject, @user_id, @turn_id, @tier, 1, @cost_micros, @started_at, @status, @failure, @first_token_ms, @client_version)
   `);
   db.transaction(() => {
     for (let index = 0; index < count; index += 1) {
       insert.run({
         subject: 'subject-a', user_id: null, turn_id: uuidv4(), tier: 'supporter', cost_micros: 100,
-        started_at: new Date().toISOString(), status: 'ok', failure: null, ...fields
+        started_at: new Date().toISOString(), status: 'ok', failure: null, first_token_ms: null, client_version: null, ...fields
       });
     }
   })();

@@ -128,7 +128,7 @@ We read our Patreon member list, and Patreon notifies us when a membership chang
 
 **A third-party AI provider** writes the replies for Formamorph AI. It receives what the section above describes, and only if you use Formamorph AI.
 
-**An AI assistant helps staff** review bug reports and how the service runs. It receives the titles and text of bug reports, and totals about the service, such as counts per day. It receives no account, no Patreon user id, and no username.
+**An AI assistant helps staff** review bug reports and how the service runs. It receives the titles and text of bug reports, and totals about the service, such as counts per day. When a supporter ends a pledge, it also receives that supporter's Formamorph AI use in the 14 days before, such as calls, errors, and spend, under a label like "c1". It receives no account, no Patreon user id, and no username.
 
 Except as described above, no one else receives your data. We do not sell it, and we do not use it for advertising.
 

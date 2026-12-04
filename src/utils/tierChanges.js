@@ -6,7 +6,8 @@ const { changeKind } = require('../config/tierHistory');
  *
  * @param {Object[]} rows - Tier change rows, oldest first
  * @returns {Array<{ subject: string, kind: string, tierBefore: string|null, tierAfter: string|null,
- *   pledgeStartBefore: string|null, changedAt: string }>} One entry per subject that changed
+ *   tierBeforeLast: string|null, pledgeStartBefore: string|null, changedAt: string }>} `tierBeforeLast` is the
+ *   Tier just before the last change One entry per subject that changed
  */
 const netChanges = (rows) => {
   const bySubject = new Map();
@@ -22,6 +23,7 @@ const netChanges = (rows) => {
       kind,
       tierBefore: first.tier_before,
       tierAfter: last.tier_after,
+      tierBeforeLast: last.tier_before,
       pledgeStartBefore: last.pledge_start_before,
       changedAt: last.changed_at
     }] : [];

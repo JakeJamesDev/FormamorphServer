@@ -7,6 +7,7 @@ const { shiftDay, dayStart, recordedFromIn, weeksEnding } = require('./summaryPe
 const { netChanges } = require('./tierChanges');
 const { trendSections } = require('./summaryTrends');
 const { weeklyCallouts } = require('./summaryCallouts');
+const { canceledSupportersOf } = require('./summaryCanceled');
 
 /**
  * The first day whose Tier changes are all on record: the first full UTC day after recording was turned on,
@@ -68,7 +69,7 @@ const historyWeekOf = ({ from, to }) => {
  * @param {Date} now - The clock
  * @returns {{ callouts: Object[], tierChanges: { week: Object|null, weekBefore: Object|null },
  *   supporters: { week: Object|null, weekBefore: Object|null }, history: Array<Object|null>,
- *   activeInstalls: Object, builds: Object, funnel: Object, hostedAi: Object }}
+ *   activeInstalls: Object, builds: Object, funnel: Object, hostedAi: Object, canceledSupporters: Object|null }}
  */
 const weeklySections = (endDay, now) => {
   const weeks = weeksEnding(endDay, WEEK_DAYS);
@@ -85,6 +86,7 @@ const weeklySections = (endDay, now) => {
       weekBefore: SupporterTotal.lastCountsBetween(weeks.weekBefore.from, weeks.weekBefore.to)
     },
     history,
+    canceledSupporters: canceledSupportersOf(weeks.week, firstDay, now),
     ...trendSections(weeks, now)
   };
 };

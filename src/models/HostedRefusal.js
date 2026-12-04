@@ -32,6 +32,30 @@ const HostedRefusal = {
   `).all(sinceDay, toDay),
 
   /**
+   * Refusals per Spend subject and code over UTC days, for the named subjects only.
+   *
+   * @param {string} fromDay - 'YYYY-MM-DD', inclusive
+   * @param {string} toDay - 'YYYY-MM-DD', inclusive
+   * @param {string[]} subjects - Spend subjects
+   * @returns {{ subject: string, code: string, count: number }[]}
+   */
+  subjects: (fromDay, toDay, subjects) => db.prepare(`
+    SELECT subject, code, SUM(count) AS count FROM hosted_refusals
+    WHERE day >= ? AND day <= ? AND subject IN (SELECT value FROM json_each(?)) GROUP BY subject, code
+  `).all(fromDay, toDay, JSON.stringify(subjects)),
+
+  /**
+   * The refusals stored with no Spend subject over UTC days.
+   *
+   * @param {string} fromDay - 'YYYY-MM-DD', inclusive
+   * @param {string} toDay - 'YYYY-MM-DD', inclusive
+   * @returns {number}
+   */
+  withoutSubject: (fromDay, toDay) => db
+    .prepare('SELECT COALESCE(SUM(count), 0) FROM hosted_refusals WHERE day >= ? AND day <= ? AND subject IS NULL')
+    .pluck().get(fromDay, toDay),
+
+  /**
    * Refusals per tier and code since a day. A refusal with no tier reports a null tier.
    *
    * @param {string} sinceDay - 'YYYY-MM-DD', inclusive
