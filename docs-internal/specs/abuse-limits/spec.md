@@ -189,6 +189,8 @@ Every check that can refuse runs before the body parser. The orders are:
 - A logged URL keeps its path and its query keys, with every value removed: `?token=&page=`.
 - A key is the text before the first `=` of a segment. Keys are logged as sent: not decoded, in order, repeats kept (`?a=&a=`).
 - **A segment with no `=` is dropped.** Its text can be a secret, such as a bare token. A query that holds only such segments logs as a bare `?`, so the line still shows that a query was sent. (Ruling for ticket 04, 2026-12-04.)
+- **A key longer than 32 characters is dropped,** as a segment with no `=` is. Real keys are short and a token is long. The longest key the API reads is far under that.
+- **Known limit:** a short secret sent as `secret=` cannot be told apart from a key with an empty value, so it is logged. Closing that needs a key allowlist, which is out of scope.
 - This covers both log classes, the journal and the routine day files. Routine lines are classed by path, so nothing else changes.
 - The existing request-log tests assert query values. They change with this.
 
