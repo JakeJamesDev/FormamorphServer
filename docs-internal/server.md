@@ -99,6 +99,43 @@ a rollback cannot clear, so this deploy needs a database backup.
   account later made staff stays flagged.
 - A rollback does not clear a flag the step set; that needs the backup.
 
+### Abuse Limits deploy order (once)
+
+The privacy policy publish reads the policy file from the deployed checkout. So the policy text ships first,
+and the behavior it describes ships only after the publish.
+
+⚠️ **Do not deploy Abuse Limits tickets 06, 07 or 09 before the new policy version is live.** They add the
+wider address pause, the refused-request counts and the proxy access log. The policy calls that log the
+"security log".
+
+1. **Deploy part 1 with a database backup.** Part 1 is Abuse Limits tickets 01 to 05: the limits, the reserved
+   names, the query keys and the policy text. Follow [Reserved names deploy](#reserved-names-deploy-once). It
+   counts the holders, runs `npm run backup`, then deploys. The policy text changes nothing a reader sees until
+   step 2.
+2. **Publish the policy version** from the part 1 checkout. Read the dry run first:
+
+   ```bash
+   cd /srv/formamorph/app && npm run publish-policy
+   ```
+
+   The diff must show only these edits:
+
+   - The "Last updated" line, if it changed.
+   - The Tier history text: the tier-change paragraph in Linking Patreon and its retention line.
+   - The new Security records section, and its paragraph in Deleting your account.
+   - The pause paragraph in The Signal, which now names publish, update, comment and new likes.
+   - Three sentences reworded to say what does not store the address: in The Signal, Liking while signed
+     out, and The kind of network behind a like.
+   - The two new 30-day retention lines.
+
+   Any other line is an edit another spec left unpublished. Check it before the write. Then run
+   `npm run publish-policy -- --write`, with `--reaccept` if the owner wants one.
+3. **Deploy part 2.** Tickets 06 (wider pause) and 07 (refused-request counts). Then add the Caddy `log`
+   block from ticket 09's section, which keeps the log 30 days, and reload Caddy.
+4. **One week later, set the alert level.** The owner writes the alert setting from the measured counts. No
+   deploy. Ticket 08 deploys with part 2, or in any later deploy before step 4. The alert stays off while the
+   setting is null. Until the settings row ships, the owner writes the setting through the settings route.
+
 ### Install Languages deploy (once)
 
 The deploy that carries Install Languages tickets 01 and 02 (`36cef6d`, `36797a5`) needs a policy publish

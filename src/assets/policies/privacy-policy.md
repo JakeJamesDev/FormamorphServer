@@ -34,13 +34,13 @@ You must be **at least 18 years old**, and of legal age to view adult content wh
 
 The server records a **Signal** when an account signs up, logs in, likes, publishes, comments, or follows. A Signal is a salted hash of your network address, a salted hash of the network it belongs to, and a coarse browser family such as `Chrome/Windows`. For an IPv6 address, the network is the first 56 bits; for an IPv4 address, it is the address itself.
 
-**We do not store the address.** We combine it with a secret salt and hash it. A Signal can therefore show that two accounts acted from the same place. Nobody can read the address back out of it.
+**A Signal does not store the address.** We combine it with a secret salt and hash it. A Signal can therefore show that two accounts acted from the same place. Nobody can read the address back out of it.
 
 Signals have one purpose: **to detect abuse**. One person may run several accounts to vote for their own contest entry, or to evade a suspension. Signals make that visible. Nothing else uses them.
 
 **A Signal never causes anything to happen by itself.** There is no automatic block, hold, or score. A shared connection produces a shared Signal and no consequence. A household, a dorm, and a campus all look like this. A person decides what to do.
 
-**Staff can pause new accounts, feedback, and reports from a network.** A person decides to do this, for example when someone keeps making new accounts to get around a suspension. The pause covers the network hashes from one account's Signals of the last 7 days. While the pause lasts, nobody on those networks can create an account, file or comment on feedback, or send a report. Everything else works as usual. A pause lasts at most 30 days. We delete it when it ends, even if the account was deleted first.
+**Staff can pause most writes from a network.** A person decides to do this, for example when someone keeps making new accounts to get around a suspension. The pause covers the network hashes from one account's Signals of the last 7 days. While the pause lasts, nobody on those networks can create an account, file or comment on feedback, or send a report. They also cannot publish or update a listing, comment on a listing, or give a new like. Everything else works as usual, including signing in and reading. You can always take back a like you gave. A pause lasts at most 30 days. We delete it when it ends, even if the account was deleted first.
 
 **We delete Signals after 90 days.**
 
@@ -48,11 +48,23 @@ Our legal basis is **legitimate interest**. The community cannot stay usable if 
 
 We also use your network address to **rate limit** requests, so no single source can flood the server. That use stores nothing.
 
+## Security records
+
+The server keeps two records to find a run of abuse, such as a script that sends the server a flood of requests.
+
+**The security log.** For each request, signed in or not, the log keeps your network address and the time. It also keeps the path you asked for without its query values, the browser the request named, and how the server answered. It holds no password, no session token, and no account. Staff can match it to an account by the time of a request. That lets them link a run of abuse to where it came from.
+
+**Refused-request counts.** When the server refuses a request, it adds one to a count. It counts four kinds of refusal: you are not signed in, you may not do that, what you asked for is not there, or you sent too many requests. Refusals by the rate limit are counted too. Refusals by Formamorph AI are not. They have their own totals, under Using Formamorph AI. The count is kept per network and per day, for guests too. It holds a salted hash of the network, the day, and a figure for each kind of refusal. We make the hash the way we make a Signal's. It holds no address and no account.
+
+Both records have one purpose: **to detect abuse**. Nothing else uses them. Neither blocks anyone by itself. A high count can alert staff, and a person decides what to do. Our legal basis is **legitimate interest**.
+
+**We delete both after 30 days.** Deleting your account does not remove them early. They are gone when the 30 days end.
+
 ## Liking while signed out
 
 In the app you can like a listing without an account. We store the like against your **Install**: a random id that every copy of the app makes once, when it first needs it, and keeps in your browser's local storage. It names that copy of the app and nothing else. It carries nothing about you or your device, we never show it to you, and it never goes in a link.
 
-Beside the like we store **a salted hash of your network address, and a coarse browser family** such as `Chrome/Windows`. We derive both the way we derive a Signal, and we do not store the address.
+Beside the like we store **a salted hash of your network address, and a coarse browser family** such as `Chrome/Windows`. We derive both the way we derive a Signal, and the like does not store the address.
 
 The hash has one purpose: **to limit and detect abuse**. It caps how many of these likes one connection may give one listing, and it lets staff see a number that was inflated from one place. Nothing else uses it.
 
@@ -66,7 +78,7 @@ The hash has one purpose: **to limit and detect abuse**. It caps how many of the
 
 When you like a listing, signed in or not, we store **the kind of network the like came from**: a VPN, a hosting network, or Tor. A like from any other network stores nothing.
 
-We find the kind by checking your network address against **lists kept on our own server**. Your address is never sent to anyone to check it. We do not store the address.
+We find the kind by checking your network address against **lists kept on our own server**. Your address is never sent to anyone to check it. The like does not store it.
 
 The kind has one purpose: **to detect abuse**. It lets staff see when a listing's likes were inflated from VPNs, cloud servers, or Tor. It never causes anything to happen by itself. A like from a VPN is accepted and counted like any other.
 
@@ -144,6 +156,8 @@ Your worlds, saves, and settings stay in your own browser or on your own disk. T
 
 - **Your account and what you published:** until you delete it.
 - **Signals:** 90 days.
+- **The security log:** 30 days.
+- **Refused-request counts:** 30 days.
 - **The address hash and browser family beside a like you gave while signed out:** 90 days. The like itself stays.
 - **The kind of network beside a like:** 90 days. The like itself stays.
 - **Delivery records of account mail:** 90 days.
@@ -166,6 +180,8 @@ You choose once **whether your published worlds and comments go too**. If you ke
 A **seven-day Grace Period** follows. Nothing is hidden during it. **Logging back in cancels the deletion**, and the app tells you that it canceled. After seven days we erase the account and everything attached to it, Signals included. You do not have to come back to finish it.
 
 **Moderation records keep your username afterwards.** If staff acted on your account, the audit row that names you survives the deletion. Erasure is not total, and this policy will not pretend otherwise.
+
+**The security log and the refused-request counts stay until their 30 days end.** They hold no account, but staff can match the log to one by the time of a request.
 
 **A suspended account cannot delete itself.** Ask through the in-app Feedback form instead. This stops the subject of a suspension from erasing its evidence.
 
