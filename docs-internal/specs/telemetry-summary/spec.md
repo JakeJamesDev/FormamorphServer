@@ -280,8 +280,8 @@ The scheduled tasks are not tested by the suite. The first run of each is checke
 ## Open Items
 
 - **When Patreon removes a Tier after a cancel.** UNVERIFIED: nobody has checked whether the entitled Tier ends at the cancel or at the end of the paid month. If it is the month's end, "14 days before the change" measures from the lapse and not from the decision. Check Patreon's documentation and one real cancellation before part 3.
-- **Journal mode.** UNVERIFIED: nobody has read the live database's journal mode. In WAL mode a reader never delays the app. In rollback mode the script can delay a write for the time of its longest read. Read it on the server before part 1 ships.
-- **Live `retentionDays`.** UNVERIFIED: the production value was not read. The canceled entries need at least 14 days of usage rows.
+- **Journal mode: `delete` (read on production, 2026-12-04).** The database is in rollback mode. While one Summary statement runs, an app write waits for it, up to the connection's 5-second busy timeout. Each Summary read is one short statement and the script holds no transaction, so the wait is the length of one read. Not measured on production data yet: time the script's first run after the deploy. A move to WAL is out of scope.
+- **Live `retentionDays`: 30 (read on production, 2026-12-04).** The canceled entries need 14 days and the weekly per-Tier figures need 14, so both fit.
 
 ## Further Notes
 
