@@ -12,6 +12,7 @@ How api.formamorph.ai is hosted, backed up, and changed. Verified against the li
 | Checkout | `/srv/formamorph/app` (git clone of `main`) |
 | Env file | `/srv/formamorph/app/.env` (local copy: `.env.production`, gitignored) |
 | Proxy | Caddy, direct TLS via Let's Encrypt, proxies to `127.0.0.1:8797` |
+| Security log | `/var/log/caddy/api-access.log`, at most 30 days, not backed up ([Proxy access log](#proxy-access-log-once)) |
 | Firewall | ufw: 22, 80, 443 only |
 | SSH | key only, root login off. Local alias `formamorph-api` |
 | Database | `/srv/formamorph/data/exotic-dangerous.db` |
@@ -130,11 +131,139 @@ wider address pause, the refused-request counts and the proxy access log. The po
 
    Any other line is an edit another spec left unpublished. Check it before the write. Then run
    `npm run publish-policy -- --write`, with `--reaccept` if the owner wants one.
-3. **Deploy part 2.** Tickets 06 (wider pause) and 07 (refused-request counts). Then add the Caddy `log`
-   block from ticket 09's section, which keeps the log 30 days, and reload Caddy.
+3. **Deploy part 2.** Tickets 06 (wider pause) and 07 (refused-request counts). Then follow
+   [Proxy access log](#proxy-access-log-once), which adds the security log to Caddy.
 4. **One week later, set the alert level.** The owner writes the alert setting from the measured counts. No
    deploy. Ticket 08 deploys with part 2, or in any later deploy before step 4. The alert stays off while the
    setting is null. Until the settings row ships, the owner writes the setting through the settings route.
+
+### Proxy access log (once)
+
+Caddy writes the **security log** that the privacy policy names: one line per request, kept at most 30 days.
+
+⚠️ Do this only after the policy version with the Security records section is live (step 3 above).
+
+**Checked against** Caddy **v2.11.7**, the version `caddy version` showed on the server on 2026-12-04. Pages read:
+
+- [`log`](https://caddyserver.com/docs/caddyfile/directives/log) directive
+- [`log_append`](https://caddyserver.com/docs/caddyfile/directives/log_append) directive
+- [Placeholders](https://caddyserver.com/docs/caddyfile/concepts#placeholders)
+- [`trusted_proxies`](https://caddyserver.com/docs/caddyfile/options#trusted-proxies) option
+- [`reverse_proxy` defaults](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#defaults)
+
+The docs are for v2.11.8. Its only `log` change is the new `log_level` directive, which the block does not use.
+The block parses with the server's own `caddy adapt`.
+
+**1. Add the block.** In `/etc/caddy/Caddyfile`, paste this inside the `api.formamorph.ai { … }` site block,
+after `encode zstd gzip`:
+
+```caddy
+	log {
+		output file /var/log/caddy/api-access.log {
+			roll_at 00:00
+			roll_keep -1
+			roll_keep_for 672h
+		}
+		format filter {
+			request delete
+			bytes_read delete
+			user_id delete
+			duration delete
+			size delete
+			resp_headers delete
+			write_error delete
+			wrap json {
+				time_format rfc3339
+			}
+		}
+	}
+	log_append client_ip {http.vars.client_ip}
+	log_append path {http.request.uri.path}
+	log_append user_agent {http.request.header.User-Agent}
+```
+
+**What a line holds.** The filter cannot keep a list of fields, only delete them. So it deletes every field
+Caddy writes, and `log_append` adds back the four the policy names.
+
+| Field | Holds | Source |
+|---|---|---|
+| `client_ip` | The network address | Caddy's client address (see below) |
+| `ts` | The time, UTC | Fixed field |
+| `path` | The path, with no query string | `{http.request.uri.path}` |
+| `user_agent` | The browser the request named | The `User-Agent` header |
+| `status` | How the server answered | Kept from Caddy's own fields |
+| `level` | `info`, or `error` for a 5xx status | Fixed field |
+| `logger` | `http.log.access.log0`, the same on every line | Fixed field |
+| `msg` | `handled request`, or `NOP` when no route handled it | Fixed field |
+
+- **Fixed fields.** Caddy's docs say `ts`, `level`, `logger` and `msg` cannot be filtered. The last three hold
+  nothing about the requester.
+- **Deleted.** `request` goes whole: the port, method, host, protocol, TLS details, the full URI and **every
+  header**. So the `Authorization` value never reaches the file, not even as `REDACTED`. Size, duration,
+  `user_id`, response headers and `write_error` go too.
+- **Query.** Caddy's `query` filter acts only on keys it is given by name, so it cannot drop every value. The
+  block logs the path alone and drops the whole query string.
+- **Retention.** `roll_at 00:00` starts a new file each UTC midnight. Caddy deletes a rolled file at a later
+  roll, once its roll date is more than `roll_keep_for` old. A line can outlive that setting by up to 2 days.
+  So 28 days is on purpose: the policy's 30 days is a ceiling.
+- **Count limit.** `roll_keep -1` turns off the default limit of 10 files, which would cut the log to 10 days.
+- **File.** Mode `600`, owner `caddy`. Caddy gzips each rolled file. Read the files with `sudo`.
+- **Journal.** Caddy's own error log, in the journal, still writes the full request, query included, when the
+  proxy fails. This block does not change it. It is a known follow-up.
+
+**The address is the client's.** Nothing sits in front of Caddy:
+
+- `api.formamorph.ai` resolves straight to the server.
+- A reply carries `Via: 1.1 Caddy` and no CDN headers (checked 2026-12-04).
+
+With no `trusted_proxies`, Caddy takes the client address from the connection. Caddy ignores a client-sent
+`X-Forwarded-For`. The app reads the same address:
+
+- Caddy sets `X-Forwarded-For` to that address.
+- The app trusts only the loopback hop (`trust proxy` in `src/app.js`, see `src/utils/clientAddress.js`).
+
+⚠️ If you put a CDN or proxy in front, change Caddy's `trusted_proxies` and the app's `trust proxy` together.
+
+**2. Validate, then reload.** Run the validation as the `caddy` user. A run as root can create the log file
+owned by root, and Caddy then cannot write it. A file created by a run as `caddy` is harmless.
+
+```bash
+sudo -u caddy -H caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+sudo systemctl reload caddy
+```
+
+Expect `Valid configuration` from the first command. Then `systemctl status caddy` shows `active (running)`.
+
+**3. Check it by hand.** From your own machine, send one request with a token in its query and in its header:
+
+```powershell
+curl.exe -4 -s -o NUL -A "log-check/1" -H "Authorization: Bearer probe-auth-value" "https://api.formamorph.ai/api/events/active?token=probe-query-value"
+```
+
+Then, in an SSH session on the server:
+
+```bash
+echo "$SSH_CLIENT" | cut -d' ' -f1                         # your own address
+sudo grep log-check /var/log/caddy/api-access.log | tail -n 1
+sudo grep -c probe- /var/log/caddy/api-access.log          # expect 0
+sudo tail -n 1 /var/log/caddy/api-access.log | python3 -c 'import json,sys; print(sorted(json.loads(sys.stdin.read())))'
+```
+
+- The `log-check` line's `client_ip` is your own address, the first command's output. If SSH shows an IPv6
+  address, send the request again with `-6` in place of `-4`.
+- Its `path` is `/api/events/active`, with no `?`.
+- The `probe-` count is 0: neither the query value nor the token value is in the file.
+- The last command prints `['client_ip', 'level', 'logger', 'msg', 'path', 'status', 'ts', 'user_agent']`.
+  Run it again after every Caddy upgrade: a field a new version adds is not deleted until the block names it.
+
+Record the result in the deploy log.
+
+**Undo.** Remove the `log` block and the three `log_append` lines, validate, and reload as in step 2. Then
+delete the files: `sudo sh -c 'rm /var/log/caddy/api-access*'`. The policy still names the log, so undo it only
+together with a policy change.
+
+**Later changes.** Caddy applies a change to an existing log file's options only on a restart, not on a reload.
+After the first setup, use `sudo systemctl restart caddy` for a change inside `output file`.
 
 ### Install Languages deploy (once)
 
@@ -263,7 +392,7 @@ snapshot from the morning it ran, and the 14-day prune deleted it on 2026-09-18.
 | Change | Where | Then |
 |---|---|---|
 | New env key | `/srv/formamorph/app/.env` (edit by hand, keep `.env.production` in sync) | `sudo systemctl restart formamorph-api` |
-| Proxy, body cap, domain | `/etc/caddy/Caddyfile` | `sudo systemctl reload caddy` |
+| Proxy, body cap, domain, security log | `/etc/caddy/Caddyfile` | Validate and reload as in [Proxy access log](#proxy-access-log-once). A log file option change needs a restart |
 | Unit settings | `/etc/systemd/system/formamorph-api.service` | `sudo systemctl daemon-reload && sudo systemctl restart formamorph-api` |
 | Backup schedule or steps | `crontab -e` as `formamorph`, script at `/usr/local/bin/formamorph-backup` | nothing, cron reads it live |
 | R2 credentials for rclone | `~/.config/rclone/rclone.conf` (remote `r2:`) | test with `rclone lsd r2:` |
@@ -678,6 +807,8 @@ So there are three layers: DB history (local and offsite, 14 days), offsite file
 offsite history of removed files (14 days). There is no local copy of uploads since 2026-09-09: it doubled
 disk use, peaked at three copies during the run, and only reached one day back. `npm run backup` still
 exists for a manual full copy; `npm run restore` only applies to a directory it made.
+
+The backup does not copy the security log (`/var/log/caddy/api-access.log`). A restored server starts it empty.
 
 ### Checking backups
 
