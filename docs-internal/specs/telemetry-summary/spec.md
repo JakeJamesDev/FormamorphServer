@@ -118,6 +118,7 @@ Rulings from the discussion:
 - The table's wording governs each limit. "More than" raises nothing at the exact limit. "Reached" raises at it. A minimum is met at its exact value.
 - A minimum applies to the day or week the table names. For `installs_drop` it is the comparison day last week, so a large drop is never hidden by the low count it caused. For the other daily Callouts it is the end day.
 - `refusals_rise` gives one Callout per Refusal code. `mail_rates` gives one per rate, bounce or complaint. `spend_gap` compares the two figures of one stored provider-spend row, in either direction.
+- `cancellations_rise` is raised only when the earlier week is recorded from its first day. One recorded day against seven would raise falsely.
 - A Callout that needs a limit the server does not have is listed with a null value. One example is a daily ceiling that is not set.
 
 | Code | Raised when | Minimum |
@@ -183,6 +184,10 @@ Rulings from the discussion:
 
 - **Tier changes in the week** are counted from the Tier change rows, as the net change per Spend subject over the full 7 days. A pledge that ends before midnight and returns after it counts as nothing. Both weeks are inside the 30-day retention.
 - **History** beyond the two weeks comes from the Day Close totals. A flap across midnight can make a day's total differ from the week's net count. The week's count is the one the report states.
+- **MAU.** The end day's month and every stored earlier month, newest first, at most 12. The live month is cut at the end day and says through which day. A closed month that holds days after the end day is null.
+- **Builds.** Mean daily active installs per platform and version over the week's measured days. Closed days hold no weekly count of distinct installs.
+- **Per-Tier use.** A call counts under the Tier on its own row. A week with any day past the usage retention cutoff is null, never a partial sum.
+- **Funnel.** One count per step and source. A week before the first stored funnel day is null.
 - **Canceled supporters.** Each subject whose week nets to `canceled` gets an entry under a label such as `c1`. The entry has the Tier it left, a tenure range, and its Formamorph AI use in the 14 days before the change.
 - **Tenure range.** Under 1 month, 1 to 3 months, 3 to 12 months, over 12 months, or unknown. It comes from the pledge start on the Tier change row.
 - **Use figures.** Active days, turns, calls, failed calls per cause, refusals per Refusal code, first-token median, spend as a share of two weeks of the Tier's budget at today's setting, last active day, and last client version.
