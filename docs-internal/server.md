@@ -1335,6 +1335,13 @@ The scheduled task in the Claude desktop app, weekly on Monday at 06:00 local, b
 
 ## Deploy log
 
+- **2026-12-04** — deployed `ccc9771`: the refused-request counts are kept 28 past days, not 30, so no count
+  passes the policy's 30 days. The one source change is that constant; the deploy also carries two test
+  fixes and the Abuse Limits close. All 4,543 tests passed in 48.6 s (50 s wall). No new env key, schema
+  step or policy change, so no backup was taken. Service active with zero restarts, boot logged `Server
+  running on port` with no stack trace, public route 200. The server reads the period as 28. The counts
+  from before the restart are still there: 24 networks for the day, a minute after the boot.
+
 - **2026-12-04** — applied the proxy access log to Caddy v2.11.7, no code deploy. The block from
   [Proxy access log](#proxy-access-log-once) went into `/etc/caddy/Caddyfile`; the file before it is kept as
   `/etc/caddy/Caddyfile.before-access-log`. `caddy validate` as the `caddy` user printed `Valid
