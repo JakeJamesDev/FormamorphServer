@@ -5,7 +5,8 @@ Blocked by: 08
 Recommended model: Claude Sonnet 5.5 (`claude-sonnet-5-5`)
 Reasoning effort: medium
 Model rationale: Medium ticket with a named example: the Burst Size and Burst Window rows on the same Server Settings screen. It adds two fields of the same kind.
-Repo: formamorph. Two fields on the Server Settings screen.
+Repo: formamorph
+Repo note: Two fields on the Server Settings screen.
 
 ## What to build
 
