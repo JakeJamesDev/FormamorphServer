@@ -22,16 +22,16 @@ export function freshRequire(path) {
  * limited to 20 attempts per window and supertest sends every request from one IP, so registering per
  * test would eventually 429 and make the suite flaky. Register/login are covered directly in auth.test.js.
  */
-export function createUser({ username = `user-${uuidv4().slice(0, 8)}`, password = 'password123', accountType = 'normal', email = null, status = 'normal', createdAt = null } = {}) {
+export function createUser({ username = `user-${uuidv4().slice(0, 8)}`, password = 'password123', accountType = 'normal', email = null, status = 'normal', createdAt = null, renameRequired = false } = {}) {
   const id = uuidv4();
   // `created_at` is left to CURRENT_TIMESTAMP unless a test needs to place the signup relative to
   // something else — broadcast visibility turns on whether the account predates the message.
   if (createdAt) {
-    db.prepare('INSERT INTO users (id, username, password, account_type, email, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .run(id, username, bcrypt.hashSync(password, 10), accountType, email, status, createdAt);
+    db.prepare('INSERT INTO users (id, username, password, account_type, email, status, username_rename_required, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(id, username, bcrypt.hashSync(password, 10), accountType, email, status, Number(renameRequired), createdAt);
   } else {
-    db.prepare('INSERT INTO users (id, username, password, account_type, email, status) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(id, username, bcrypt.hashSync(password, 10), accountType, email, status);
+    db.prepare('INSERT INTO users (id, username, password, account_type, email, status, username_rename_required) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(id, username, bcrypt.hashSync(password, 10), accountType, email, status, Number(renameRequired));
   }
   return { id, username, password, accountType, email, status };
 }

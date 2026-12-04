@@ -9,7 +9,8 @@ const USERNAME_TAKEN = { code: 'USERNAME_TAKEN', error: 'Username already exists
  * The one username rule, for registration and for the rename route.
  *
  * Trims and collapses space runs first, then checks the shape and length, then checks every account
- * (flagged ones too) for the same folded key. The unique constraint still backstops a race, but it compares byte for byte.
+ * (flagged ones too) for the same folded key. The unique index on the key for
+ * unflagged accounts backstops a race.
  *
  * @param {*} name - The typed name
  * @param {Object} [options]

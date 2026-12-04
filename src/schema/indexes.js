@@ -104,13 +104,13 @@ const apply = (database) => {
   `);
 
   // A shared profile link carries a name rather than an id, and a name gets retyped with different
-  // capitals on the way into an address bar. Not unique: the constraint on `username` compares byte for
-  // byte, so two casings of one name are two accounts and this index only has to find them quickly.
+  // capitals on the way into an address bar. Not unique: flagged twins keep their names.
   database.exec(`
     CREATE INDEX IF NOT EXISTS idx_users_username_nocase ON users(username COLLATE NOCASE);
   `);
 
-  // Every name lookup compares the folded key. Not unique: flagged twins keep their names until they rename.
+  // Every name lookup compares the folded key. Not unique, because flagged twins share a key; the
+  // `usernameTwins` step builds the unique one for unflagged accounts.
   database.exec(`
     CREATE INDEX IF NOT EXISTS idx_users_username_key ON users(username_key);
   `);

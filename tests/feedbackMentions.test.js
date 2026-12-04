@@ -69,8 +69,7 @@ describe('a mention on a suggestion or a question', () => {
   it('reaches the unflagged account of a shared name and badges only that one', async () => {
     const { filer } = cast();
     const keeper = createUser({ username: 'Sage', createdAt: '2024-01-01 00:00:00' });
-    const twin = createUser({ username: 'sage', createdAt: '2024-02-01 00:00:00' });
-    db.prepare('UPDATE users SET username_rename_required = 1 WHERE id = ?').run(twin.id);
+    const twin = createUser({ username: 'sage', createdAt: '2024-02-01 00:00:00', renameRequired: true });
 
     await file(filer, 'Hello @sage.');
 
@@ -306,15 +305,15 @@ describe('a user target', () => {
     }
   });
 
-  it('reaches the account spelled exactly, else the oldest shown one, when two names differ only in capitals', async () => {
+  it('reaches the unflagged holder by every spelling, the flagged twin\'s exact one included', async () => {
     const filer = createUser({ username: 'filer' });
     const older = createUser({ username: 'Sedge', createdAt: '2020-01-01 00:00:00' });
-    const newer = createUser({ username: 'sedge', createdAt: '2021-01-01 00:00:00' });
+    createUser({ username: 'sedge', createdAt: '2021-01-01 00:00:00', renameRequired: true });
 
     const exact = (await file(filer, '@sedge')).body.data.targets[0];
     const folded = (await file(filer, '@SEDGE')).body.data.targets[0];
 
-    expect(exact.id).toBe(newer.id);
+    expect(exact.id).toBe(older.id);
     expect(folded.id).toBe(older.id);
   });
 

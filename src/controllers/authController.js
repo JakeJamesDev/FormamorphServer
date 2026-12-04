@@ -131,7 +131,8 @@ exports.register = async (req, res, next) => {
     //
     // The two refusals are separate because the fixes are: pick another name, or recover the account that
     // already holds the address. One shared message would send half the people who hit this down the
-    // wrong one. `checkUsername` refuses a case twin first; this branch only catches a byte-identical race.
+    // wrong one. `checkUsername` refuses a taken name first; this branch catches one taken
+    // during the password hash.
     let user;
     try {
       user = await User.create({ username, password, email: address });
@@ -351,9 +352,14 @@ exports.renameUsername = async (req, res, next) => {
     const verdict = checkUsername(req.body.username, { exceptUserId: current.id });
     if (!verdict.ok) return res.status(400).json(usernameRefusal(verdict));
 
-    // Nothing awaits between the check and the write, so no other request can take the name in between.
-    // The guarded write changes no row when the flag was cleared since the read above.
-    if (!User.renameFlagged(current.id, verdict.name)) return res.status(403).json(NO_RENAME_NEEDED);
+    // The check and the write share one tick, so the catch covers another process only. The guarded write
+    // changes no row when the flag was cleared since the read above.
+    try {
+      if (!User.renameFlagged(current.id, verdict.name)) return res.status(403).json(NO_RENAME_NEEDED);
+    } catch (error) {
+      if (error.code !== 'SQLITE_CONSTRAINT_UNIQUE') throw error;
+      return res.status(400).json(usernameRefusal(USERNAME_TAKEN));
+    }
 
     AuditLog.tryRecord({
       action: 'username_changed',

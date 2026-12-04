@@ -67,10 +67,10 @@ describe('reading a profile by the name in the link', () => {
   });
 
   it('prefers the exact spelling when two accounts differ only by case', async () => {
-    // Registration still compares names byte for byte, so both of these can exist. A folded lookup that
-    // picked either one would hand two creators the same link.
+    // A flagged twin keeps its stored name, so both of these can exist. A folded lookup that picked either
+    // one would hand two creators the same link.
     const lower = createUser({ username: 'ryen_marsh' });
-    const upper = createUser({ username: 'Ryen_Marsh' });
+    const upper = createUser({ username: 'Ryen_Marsh', renameRequired: true });
 
     expect((await byName('ryen_marsh')).body.data.id).toBe(lower.id);
     expect((await byName('Ryen_Marsh')).body.data.id).toBe(upper.id);
@@ -83,7 +83,7 @@ describe('reading a profile by the name in the link', () => {
     // Dated, not just ordered: two accounts seeded in the same second tie on `created_at` and settle on
     // a random id, which would make this pass or fail by luck.
     createUser({ username: 'Gale_Wick', status: 'suspended', createdAt: '2020-01-01T00:00:00.000Z' });
-    const live = createUser({ username: 'gale_wick', createdAt: '2024-01-01T00:00:00.000Z' });
+    const live = createUser({ username: 'gale_wick', createdAt: '2024-01-01T00:00:00.000Z', renameRequired: true });
 
     expect((await byName('GALE_WICK')).body.data.id).toBe(live.id);
     expect((await byName('gale_wick')).body.data.id).toBe(live.id);
@@ -93,7 +93,7 @@ describe('reading a profile by the name in the link', () => {
     // The fold reaching past it is not a way around it. Asked for byte for byte, it is the account the
     // link names, and it is not shown.
     createUser({ username: 'Rook_Ashby', status: 'suspended', createdAt: '2020-01-01T00:00:00.000Z' });
-    createUser({ username: 'rook_ashby', createdAt: '2024-01-01T00:00:00.000Z' });
+    createUser({ username: 'rook_ashby', createdAt: '2024-01-01T00:00:00.000Z', renameRequired: true });
 
     expect((await byName('Rook_Ashby')).status).toBe(404);
   });
@@ -102,7 +102,7 @@ describe('reading a profile by the name in the link', () => {
     // Some rule has to say who owns `/u/<name>` when two accounts differ only by case. Oldest wins, so
     // the answer does not move when a newer account picks up another casing.
     // Seeded newest first, so a scan that just returns rows in the order they went in gets this wrong.
-    createUser({ username: 'marl_deene', createdAt: '2024-01-01T00:00:00.000Z' });
+    createUser({ username: 'marl_deene', createdAt: '2024-01-01T00:00:00.000Z', renameRequired: true });
     const first = createUser({ username: 'Marl_Deene', createdAt: '2020-01-01T00:00:00.000Z' });
 
     expect((await byName('MARL_DEENE')).body.data.id).toBe(first.id);

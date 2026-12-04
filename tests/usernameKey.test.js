@@ -164,6 +164,7 @@ describe('the flag-clearing pass', () => {
     db.prepare('UPDATE users SET username_rename_required = 1 WHERE id = ?').run(jake.id);
     // Back to the schema before the key, so the live database takes the step's add-run.
     db.exec('DROP INDEX idx_users_username_key');
+    db.exec('DROP INDEX idx_users_username_key_unflagged');
     db.exec('ALTER TABLE users DROP COLUMN username_key');
 
     expect(migrate(db)).toContain('usernameKey');

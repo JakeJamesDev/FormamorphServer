@@ -143,8 +143,7 @@ describe('searching usernames', () => {
   it('skips a flagged twin until it renames, then lists its new name', async () => {
     const caller = createUser({ username: 'caller' });
     createUser({ username: 'Quill', createdAt: '2024-01-01 00:00:00' });
-    const twin = createUser({ username: 'quill', createdAt: '2024-02-01 00:00:00' });
-    db.prepare('UPDATE users SET username_rename_required = 1 WHERE id = ?').run(twin.id);
+    const twin = createUser({ username: 'quill', createdAt: '2024-02-01 00:00:00', renameRequired: true });
 
     expect(names(await users(caller, { q: 'quill' }))).toEqual(['Quill']);
 

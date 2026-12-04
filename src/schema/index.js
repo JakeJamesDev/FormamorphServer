@@ -52,6 +52,7 @@ const STEPS = [
   require('./steps/feedbackNumber'),
   require('./steps/usernameRename'),
   require('./steps/usernameKey'),
+  require('./steps/usernameTwins'),
   require('./steps/pinnedAt'),
   require('./steps/supporterContent'),
   require('./steps/networkKind'),

@@ -16,11 +16,7 @@ const User = require('../src/models/User');
  */
 
 /** A seeded account the flag step would have flagged. */
-const flagged = (username, overrides = {}) => {
-  const user = createUser({ username, ...overrides });
-  db.prepare('UPDATE users SET username_rename_required = 1 WHERE id = ?').run(user.id);
-  return user;
-};
+const flagged = (username, overrides = {}) => createUser({ username, renameRequired: true, ...overrides });
 
 const stored = (id) => db.prepare('SELECT username, username_rename_required FROM users WHERE id = ?').get(id);
 

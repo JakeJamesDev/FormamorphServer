@@ -59,6 +59,23 @@ cd /srv/formamorph/app && git pull && npm ci --omit=dev && sudo systemctl restar
 `npm ci` takes about 4 minutes because `better-sqlite3` compiles from source. Rollback is `git checkout <old sha>`
 and the same `npm ci` + restart.
 
+### Twin-name index deploy (once)
+
+The deploy that adds a unique index on folded usernames (a space reads as `_`, capitals ignored), for
+accounts that do not need a rename.
+
+1. **Before the deploy, count the twins.** Read-only, on the server. Expect `{ n: 0 }`:
+
+   ```bash
+   cd /srv/formamorph/app && node -e "const d=new (require('better-sqlite3'))('/srv/formamorph/data/exotic-dangerous.db',{readonly:true});console.log(d.prepare('SELECT COUNT(*) AS n FROM (SELECT username_key FROM users WHERE username_rename_required = 0 GROUP BY username_key HAVING COUNT(*) > 1)').get())"
+   ```
+
+   Any other count means the first boot flags accounts for rename. Stop and look at them first.
+2. **Deploy** as above. Boot applies `usernameTwins`. In the journal, expect
+   `Schema: usernameTwins flagged 0 accounts for rename`.
+
+Older code runs on the new schema. A rollback does not clear a flag the step set; that needs the backup.
+
 ### Install Languages deploy (once)
 
 The deploy that carries Install Languages tickets 01 and 02 (`36cef6d`, `36797a5`) needs a policy publish
