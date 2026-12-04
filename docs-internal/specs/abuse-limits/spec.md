@@ -177,6 +177,11 @@ Every check that can refuse runs before the body parser. The orders are:
 - The check uses the folded name, the same fold every username lookup uses. An exact folded match is refused. Look-alikes are out of scope, and so is a name split by a space, which folds to an underscore.
 - Registration and rename answer `400` with `code: "USERNAME_RESERVED"`.
 - A schema step sets the required-rename flag on each **non-staff** account whose folded name is on the list. It has no column or index to guard on, so it runs on every boot and changes nothing once no such account is left. It logs the count when it flags one.
+- Rulings for ticket 03, 2026-12-04:
+  - The refusal order is invalid, then reserved, then taken. The check lives in the one username rule, so a rename suggestion that would be a listed name is null.
+  - The refusal covers every account, staff too. Staff keep a listed name they hold; nobody takes a new one.
+  - The step only sets the flag. An account demoted from staff is flagged on the next boot, and a flagged account later made staff stays flagged.
+  - The step's own once-only deploy section, with the backup and a count of holders before the deploy, belongs to ticket 03. Ticket 05's deploy-order section links to it.
 - The flag makes the app ask for a rename, as it does for accounts flagged by earlier steps. The rename gate setting is off in production and this work does not change it, so nothing is refused. A suspended holder cannot rename and stays flagged.
 
 ### Request log
