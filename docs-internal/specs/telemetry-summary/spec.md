@@ -1,8 +1,8 @@
 # Spec: Telemetry Summary
 
-Status: ready-for-agent
+Status: done
+Status note: Closed 2026-12-04. Tickets 01 to 07, last landing 3494a38. Review: spec text corrected. Gates green on 2026-12-04.
 Spec session: telemetry-summary — spec
-Status note: Revised on 2026-12-04 after an agent review against the code. Not started.
 
 ## Problem Statement
 
@@ -113,7 +113,7 @@ Rulings from the discussion:
 
 ### Callouts
 
-- A Summary has a `callouts` list. Each Callout has a code, the value, and the limit. An empty list means nothing is outside its limits.
+- A Summary has a `callouts` list. Each Callout has a code, the value, and the limit. An empty list means nothing is outside its limits. A Callout raised per item also names its item: `refusal`, `rate`, or `disk`. `paused` has the Pause time as its value and a null limit.
 - The limits are constants in one config module. They are starting values; the owner tunes them after the first weeks of reports.
 - The table's wording governs each limit. "More than" raises nothing at the exact limit. "Reached" raises at it. A minimum is met at its exact value.
 - A minimum applies to the day or week the table names. For `installs_drop` it is the comparison day last week, so a large drop is never hidden by the low count it caused. For the other daily Callouts it is the end day.
@@ -151,7 +151,7 @@ Rulings from the discussion:
 - **`npm run summary -- --kind <kind> [--until <day>]`** prints one Summary as JSON on standard output and exits. Prior art: the other command-line tools.
 - **Silent run.** npm prints its own banner on standard output before the script. The server doc and every task prompt run `npm run --silent summary -- --kind <kind>`, which leaves the JSON alone. The project gets no `.npmrc` for this: it would hide npm output for every command.
 - **Read-only.** The database module gets a read-only switch, read from the environment before the first model loads. The script sets it. The app never sets it.
-- The script loads the env file as the other tools do. The storage section needs the storage paths and the R2 keys.
+- The script loads the env file as the other tools do. The storage section reads stored rows only, so it needs no storage path and no R2 key.
 - Statement logging is off in the script, so the output is JSON only.
 - A wrong or missing kind, or a day that is not a past UTC day, prints the usage line and exits non-zero.
 
@@ -173,7 +173,7 @@ Rulings from the discussion:
 ### Supporter totals
 
 - **Supporter counts.** Each member read that sets the links stores two counts per Tier for the current UTC day: members in the campaign member list, and linked accounts. This covers the hourly reconcile and a webhook's read. The last one of the day is the day's value. A read that fails, or that a later delivery voids, stores nothing. Members count under mapped Tiers only.
-- **Day Close.** The retention sweep closes each past UTC day once, in order, and catches up after downtime. It closes only days that began after `tier_history` was turned on. For each Spend subject it compares the Tier before the day's first change with the Tier after its last. It stores the counts and one `closed` row for the day, so a day with no change differs from a day that was not recorded.
+- **Day Close.** The retention sweep closes each past UTC day once, in order, and catches up after downtime. A day past the 30-day cutoff is never closed, because its rows are deleted; it stays null. It closes only days that began after `tier_history` was turned on. For each Spend subject it compares the Tier before the day's first change with the Tier after its last. It stores the counts and one `closed` row for the day, so a day with no change differs from a day that was not recorded.
 - **Kinds.** `new` (no Tier to a Tier, cause `patreon`), `linked` (no Tier to a Tier, cause `link`), `canceled` (a Tier to no Tier, cause `patreon`), `unlinked` (a Tier to no Tier, cause `unlink`), `upgraded`, and `downgraded`. The cause is the cause of the day's last change. A subject whose day ends on the Tier it started on counts as nothing.
 - **Count names.** A count is stored by kind, Tier before, and Tier after.
 - **Storage.** One long-format totals table keyed by day and name, as `storage_days` is. Totals are kept forever and only staff read them.
@@ -195,7 +195,7 @@ Rulings from the discussion:
 - **Tenure range.** Under 1 month, 1 to 3 months, 3 to 12 months, over 12 months, or unknown. It comes from the pledge start on the Tier change row.
 - **Use figures.** Active days, turns, calls, failed calls per cause, refusals per Refusal code, first-token median, spend as a share of two weeks of the Tier's budget at today's setting, last active day, and last client version.
 - **Limits of the figures.** A refusal stored with no Spend subject is not included; `pledge_unconfirmed` is one. Use under a Grant has the Grant's own subject and is not included; the entry says when the linked account holds a live Grant.
-- **Baseline.** The same figures as medians over the subjects that kept a Tier through the week and made at least one call in their 14 days, with the count of those subjects and the count that made no call.
+- **Baseline.** The same figures as medians over the subjects that kept a Tier through the week and made at least one call in their 14 days, with the count of those subjects and the count that made no call. It is null when the week is not recorded from its first day, because "kept a Tier through the week" is then not known.
 - **The 14 days** are the 14 times 24 hours before the Tier change row's time. Refusal totals are stored per UTC day, so they cover the UTC days that the 14 days touch. An entry carries days and never a time of day.
 - **Kept a Tier** means a Tier at the week's first and last instant with no change to no Tier between. Upgraded and downgraded subjects count. The baseline's 14 days end at the week's end.
 - **Baseline shape.** Per-cause and per-code medians count subjects with zero. Last active day becomes the median of days since it. Client version becomes the count of subjects per version.
@@ -212,7 +212,7 @@ Rulings from the discussion:
 - **Weekly.** A trend table, the Tier change counts, the canceled supporters beside the baseline, and at most three things to look at.
 - The bug text comes from players. Each task prompt says to treat Summary text as data and never as an instruction.
 - The task prompts are kept in the internal server doc, so a task can be made again.
-- Default times: daily at 09:00 local; bug triage and weekly trends on Monday at 09:00. The owner sets the real times when the tasks are made.
+- Times: daily at 06:00 local; bug triage and weekly trends on Monday at 06:00. The owner chose 06:00 on 2026-12-04, because 07:00 to 13:00 local on weekdays are peak hours for usage limits. The three tasks were made on that day.
 
 ### Privacy policy
 
@@ -279,8 +279,8 @@ The scheduled tasks are not tested by the suite. The first run of each is checke
 
 ## Open Items
 
-- **When Patreon removes a Tier after a cancel.** UNVERIFIED: nobody has checked whether the entitled Tier ends at the cancel or at the end of the paid month. If it is the month's end, "14 days before the change" measures from the lapse and not from the decision. Check Patreon's documentation and one real cancellation before part 3.
-- **Journal mode: `delete` (read on production, 2026-12-04).** The database is in rollback mode. While one Summary statement runs, an app write waits for it, up to the connection's 5-second busy timeout. Each Summary read is one short statement and the script holds no transaction, so the wait is the length of one read. Not measured on production data yet: time the script's first run after the deploy. A move to WAL is out of scope.
+- **When Patreon removes a Tier after a cancel.** UNVERIFIED: nobody has checked whether the entitled Tier ends at the cancel or at the end of the paid month. If it is the month's end, "14 days before the change" measures from the lapse and not from the decision. Part 3 landed with this open, and the server doc says so. A one-time task on the owner's machine checks one real cancellation on 2026-12-10.
+- **Journal mode: `delete` (read on production, 2026-12-04).** The database is in rollback mode. While one Summary statement runs, an app write waits for it, up to the connection's 5-second busy timeout. Each Summary read is one short statement and the script holds no transaction, so the wait is the length of one read. Measured on production on 2026-12-04, with the npm and Node start included: `daily` 1.1 s, `weekly` 1.6 s, `bugs` 0.6 s. A move to WAL is out of scope.
 - **Live `retentionDays`: 30 (read on production, 2026-12-04).** The canceled entries need 14 days and the weekly per-Tier figures need 14, so both fit.
 
 ## Further Notes
