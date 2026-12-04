@@ -9,6 +9,7 @@ import { db, migrate, scratchDir } from './context.js';
 
 const require = createRequire(import.meta.url);
 const Database = require('better-sqlite3');
+const { DAY_MS } = require('../src/config/time');
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 
@@ -71,7 +72,7 @@ describe('npm run summary', () => {
     expect(JSON.parse(stdout).bugs.open.waitsOnUs).toMatchObject([{ status: 'confirmed' }]);
   });
 
-  const day = (offset) => new Date(Date.now() + offset * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const day = (offset) => new Date(Date.now() + offset * DAY_MS).toISOString().slice(0, 10);
 
   it.each([
     ['yesterday by default', [], day(-1)],

@@ -17,7 +17,7 @@ const USAGE = `Usage: npm run --silent summary -- --kind <${SUMMARY_KINDS.join('
 
 const args = process.argv.slice(2);
 const [kindFlag, kind, untilFlag, until] = args;
-const hasValidUntil =args.length === 4 && untilFlag === '--until' && PERIOD_KINDS.includes(kind) && isPastDay(until, new Date());
+const hasValidUntil = args.length === 4 && untilFlag === '--until' && PERIOD_KINDS.includes(kind) && isPastDay(until, new Date());
 
 if (kindFlag !== '--kind' || !SUMMARY_KINDS.includes(kind) || !(args.length === 2 || hasValidUntil)) {
   console.error(USAGE);

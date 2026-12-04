@@ -7,7 +7,7 @@ const TierChange = require('../models/TierChange');
 const { DAY_MS, utcDay } = require('../config/time');
 const { HOSTED_AI, MICROS_PER_DOLLAR, usageRetentionCutoff } = require('../config/hostedAi');
 const { USE_DAYS, WEEK_DAYS, TENURE_RANGES } = require('../config/summary');
-const { shiftDay, dayStart, medianOf } = require('./summaryPeriods');
+const { shiftDay, dayStart, recordedFromIn, medianOf } = require('./summaryPeriods');
 const { netChanges } = require('./tierChanges');
 
 /** Past every stored instant. */
@@ -165,9 +165,9 @@ const baselineOf = ({ to }, weekStart, weekEnd, rows, links, budgetOf) => {
  * @returns {Object|null}
  */
 const canceledSupportersOf = (week, firstDay, now) => {
-  if (!firstDay || firstDay > week.to) return null;
+  const recordedFrom = recordedFromIn(week, firstDay);
+  if (!recordedFrom) return null;
 
-  const recordedFrom = firstDay > week.from ? firstDay : week.from;
   const weekStart = dayStart(week.from);
   const weekEnd = dayStart(shiftDay(week.to, 1));
   const rows = TierChange.between(dayStart(recordedFrom), NO_END);

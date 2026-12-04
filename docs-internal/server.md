@@ -944,7 +944,7 @@ The mail, disk, and reconcile limits are those of their own alerts, in `config/m
 
 ### Daily health task prompt
 
-The scheduled task in the Claude desktop app, daily at 09:00 local by default. Make it again from this prompt:
+The scheduled task in the Claude desktop app, daily at 06:00 local, before the weekday peak hours for usage limits. Make it again from this prompt:
 
 > Run `ssh formamorph-api -i /c/Users/<you>/.ssh/id_ed25519_formamorph -o IdentitiesOnly=yes "cd /srv/formamorph/app && npm run --silent summary -- --kind daily"` and read the JSON it prints.
 >
@@ -954,6 +954,8 @@ The scheduled task in the Claude desktop app, daily at 09:00 local by default. M
 > 1. When `callouts` is empty, answer in one line: all normal for `endDay`. Stop there.
 > 2. Otherwise, the Callouts first, one line each: what it means, its `value`, and its `limit`. A null `value` means the limit is not set on the server; say so.
 > 3. Then one line per section: installs, Formamorph AI (calls, spend, failures, provider spend), refusals, Pause, Patreon, mail, storage, queues, and bugs filed. Compare the end day with `weekBefore` and `mean` where they exist. A null figure is not measured; never read it as zero.
+>
+> If the command fails or prints no JSON, report the error text and stop. Do not retry with a different command.
 >
 > Never write any file and never change anything on the server.
 
@@ -1061,7 +1063,7 @@ The baseline covers the subjects with a Tier at the week's first and last instan
 
 ### Weekly trends task prompt
 
-The scheduled task in the Claude desktop app, weekly on Monday at 09:00 local by default. Make it again from this prompt:
+The scheduled task in the Claude desktop app, weekly on Monday at 06:00 local, before the weekday peak hours for usage limits. Make it again from this prompt:
 
 > Run `ssh formamorph-api -i /c/Users/<you>/.ssh/id_ed25519_formamorph -o IdentitiesOnly=yes "cd /srv/formamorph/app && npm run --silent summary -- --kind weekly"` and read the JSON it prints.
 >
@@ -1073,6 +1075,8 @@ The scheduled task in the Claude desktop app, weekly on Monday at 09:00 local by
 > 3. The Tier change counts for both weeks.
 > 4. The canceled supporters beside the baseline. With fewer than 5 canceled supporters, say that they are case notes and not statistics.
 > 5. At most three things to look at.
+>
+> If the command fails or prints no JSON, report the error text and stop. Do not retry with a different command.
 >
 > Never write any file and never change anything on the server.
 
@@ -1091,7 +1095,7 @@ Each bug: `number`, `title`, `body`, `category`, `status`, `clientVersion`, `pla
 
 ### Bug triage task prompt
 
-The scheduled task in the Claude desktop app, weekly on Monday at 09:00 local by default. Make it again from this prompt:
+The scheduled task in the Claude desktop app, weekly on Monday at 06:00 local, before the weekday peak hours for usage limits. Make it again from this prompt:
 
 > Run `ssh formamorph-api -i /c/Users/<you>/.ssh/id_ed25519_formamorph -o IdentitiesOnly=yes "cd /srv/formamorph/app && npm run --silent summary -- --kind bugs"` and read the JSON it prints.
 >
@@ -1102,6 +1106,8 @@ The scheduled task in the Claude desktop app, weekly on Monday at 09:00 local by
 > 2. The open bugs grouped by category, then by client version inside each category. Each with its number, title, status, age, and reply count.
 > 3. Likely duplicates: bugs that describe the same problem, by number.
 > 4. A suggested status for each bug, with one line of reason when it differs from the current one.
+>
+> If the command fails or prints no JSON, report the error text and stop. Do not retry with a different command.
 >
 > Suggest only. Never change a bug's status, never reply to a reporter, and never write any file. We go through the list together afterward.
 
