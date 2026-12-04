@@ -8,6 +8,7 @@ const { getDependencies, getDependencyContent, setDependencies, setCompatibility
 const { protect, staff, admin, optionalAuth } = require('../middleware/auth');
 const { requireUploadTerms } = require('../middleware/policy');
 const { requireListingEditor } = require('../middleware/listingEditor');
+const { refuseBlockedAddress, refuseBlockedNewLike } = require('../middleware/addressBlock');
 const { KINDS, DEFAULT_KIND, rulesFor } = require('../config/kinds');
 const { LIKE_WINDOW_MS, LIKE_LIMIT } = require('../config/likeLimit');
 const { PUBLISH_WINDOW_MS, PUBLISH_LIMIT, UPDATE_WINDOW_MS, UPDATE_LIMIT } = require('../config/publishLimit');
@@ -64,12 +65,13 @@ router.put('/:id/compatibility', smallJson, protect, setCompatibility);
 router.get('/:id/addons', optionalAuth, getAddons);
 router.put('/:id/addons/:componentId/review', smallJson, protect, setReviewState);
 
-// Create new world. Sign-in, terms and the budget come before the parser, so a refused request never
-// costs a large parse.
+// Create new world. Sign-in, terms, the address pause and the budget come before the parser, so a
+// refused request never costs a large parse.
 router.post(
   '/',
   protect,
   requireUploadTerms,
+  refuseBlockedAddress,
   publishLimiter,
   largeJson,
   [
@@ -98,11 +100,12 @@ router.post(
   createWorld
 );
 
-// Update world. Sign-in, terms, the budget and the right to edit come before the parser.
+// Update world. Sign-in, terms, the address pause, the budget and the right to edit come before the parser.
 router.put(
   '/:id',
   protect,
   requireUploadTerms,
+  refuseBlockedAddress,
   updateLimiter,
   requireListingEditor,
   largeJson,
@@ -125,9 +128,9 @@ router.put(
 
 // Like a listing, or take it back. Two routes and one budget: an account's like, and a guest's mark
 // against the copy of the app they are holding. Both are revocable and countable, unlike the download
-// tally, and the room is shown their sum.
-router.put('/:id/like', smallJson, likeLimiter, protect, setLikeStatus);
-router.put('/:id/anonymous-like', smallJson, likeLimiter, setAnonymousLikeStatus);
+// tally, and the room is shown their sum. A paused network can take a like back but not give one.
+router.put('/:id/like', smallJson, likeLimiter, protect, refuseBlockedNewLike, setLikeStatus);
+router.put('/:id/anonymous-like', smallJson, likeLimiter, refuseBlockedNewLike, setAnonymousLikeStatus);
 
 // Who liked it, and taking one of those likes off (staff only). The public count is a count and nothing
 // more; the names behind it are the team's, for telling a popular listing from an inflated one.
@@ -163,10 +166,11 @@ router.delete('/:id', protect, deleteWorld);
 // Get all comments for a world
 router.get('/:worldId/comments', optionalAuth, getComments);
 
-// Create new comment for a world. Sign-in and the budget come before the parser.
+// Create new comment for a world. Sign-in, the address pause and the budget come before the parser.
 router.post(
   '/:worldId/comments',
   protect,
+  refuseBlockedAddress,
   commentLimiter,
   smallJson,
   [

@@ -9,7 +9,7 @@ const NO_PAUSE = { count: 0, expiresAt: null };
 const pauseOf = (userId) => AddressBlock.forAccounts([userId]).get(userId) || NO_PAUSE;
 
 /**
- * Pause signup, feedback and reports from every network this account used in the last week.
+ * Pause new accounts and writes from every network this account used in the last week.
  *
  * @desc    Pause this account's recent networks
  * @route   PUT /api/users/:id/address-block

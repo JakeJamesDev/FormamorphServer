@@ -184,8 +184,17 @@ every active pause. Each pause and lift is in the audit log; no entry holds a ha
 | `GET /api/address-pauses` | Every active pause, with a null source when its account was erased. |
 | `DELETE /api/address-pauses/:id` | Ends one pause. |
 
-The admin user list carries `addressPause: { count, expiresAt }` per row. A paused request to register, file
-or comment on feedback, or report gets `403 { code: "ADDRESS_BLOCKED", until }`. Staff pass. The network is
+The admin user list carries `addressPause: { count, expiresAt }` per row. These requests from a paused network
+get `403 { code: "ADDRESS_BLOCKED", until }`:
+
+- Register
+- File a feedback thread, or reply to one
+- Report
+- Publish or update a listing
+- Comment on a listing
+- A new like, on the account route and the guest route
+
+Sign-in, reads, downloads and taking a like back pass. Staff pass, except on the guest like route. The network is
 the IPv6 /56 or the IPv4 address. Signals from before this deploy have no network hash, so a pause built from
 them covers the exact address only. The retention sweeper deletes a pause once it ends.
 

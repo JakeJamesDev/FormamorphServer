@@ -1,16 +1,18 @@
 import { describe, it, expect } from 'vitest';
 import { createRequire } from 'module';
 import { app, request, db } from './context.js';
-import { createUser, authHeader } from './helpers.js';
+import { createUser, authHeader, worldPayload } from './helpers.js';
 
 const require = createRequire(import.meta.url);
 const { sweepRetention } = require('../src/utils/sweepRetention');
 const { addressHash, networkHash } = require('../src/utils/recordSignal');
 const deleteUser = require('../src/utils/deleteUser');
 const { DAY_MS } = require('../src/config/time');
+const Setting = require('../src/models/Setting');
+const { ANONYMOUS_LIKES, INSTALL_HEADER_NAME } = require('../src/config/anonymousLikes');
 
 /**
- * Address pauses: staff stop new accounts, feedback and reports from the networks a returning account used.
+ * Address pauses: staff stop new accounts and writes from the networks a returning account used.
  *
  * Every test uses its own addresses, so the per-address register limiter and other tests' pauses never meet.
  */
@@ -199,5 +201,144 @@ describe('address pauses', () => {
     const admin = await signedUpAt(nextAddress());
     db.prepare("UPDATE users SET account_type = 'admin' WHERE id = ?").run(admin.id);
     expect((await block(staffUser('mod'), admin.id)).status).toBe(403);
+  });
+});
+
+describe('the address pause on listing writes and likes', () => {
+  // Not JSON, so a 400 can only come from the parser.
+  const BROKEN = '{"name": ';
+  const sendRaw = (req) => req.set('Content-Type', 'application/json').send(BROKEN);
+
+  const publish = (user, address, body = worldPayload()) =>
+    from(address, request(app).post('/api/worlds').set(authHeader(user))).send(body);
+  const update = (user, address, id) =>
+    from(address, request(app).put(`/api/worlds/${id}`).set(authHeader(user))).send({ name: 'Renamed' });
+  const comment = (user, address, id) =>
+    from(address, request(app).post(`/api/worlds/${id}/comments`).set(authHeader(user))).send({ content: 'Nice' });
+  const accountLike = (user, address, id, liked) =>
+    from(address, request(app).put(`/api/worlds/${id}/like`).set(authHeader(user))).send({ liked });
+  const guestLike = (address, id, installId, liked) =>
+    from(address, request(app).put(`/api/worlds/${id}/anonymous-like`))
+      .set(INSTALL_HEADER_NAME, installId).send({ liked });
+
+  /** A paused network, a member on it, and a listing by somebody else. */
+  const pausedSetup = async () => {
+    const paused = nextAddress();
+    const offender = await signedUpAt(paused);
+    const staff = staffUser();
+    await block(staff, offender.id);
+
+    const member = createUser({ username: `block-member-${++made}` });
+    const author = createUser({ username: `block-author-${++made}` });
+    const listing = (await publish(author, nextAddress())).body.data.id;
+    return { paused, staff, member, listing };
+  };
+
+  const expectPaused = (res) => {
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe('ADDRESS_BLOCKED');
+    expect(res.body.until).toBeTruthy();
+  };
+
+  it('refuses publish, update and listing comments from a paused network', async () => {
+    const { paused, member, listing } = await pausedSetup();
+    const own = (await publish(member, nextAddress())).body.data.id;
+
+    expectPaused(await publish(member, paused));
+    expectPaused(await update(member, paused, own));
+    expectPaused(await comment(member, paused, listing));
+
+    expect((await publish(member, nextAddress())).status).toBe(201);
+    expect((await update(member, nextAddress(), own)).status).toBe(200);
+    expect((await comment(member, nextAddress(), listing)).status).toBe(201);
+  });
+
+  it('refuses those three before the parser reads the body', async () => {
+    const { paused, member, listing } = await pausedSetup();
+    const own = (await publish(member, nextAddress())).body.data.id;
+
+    expectPaused(await sendRaw(from(paused, request(app).post('/api/worlds').set(authHeader(member)))));
+    expectPaused(await sendRaw(from(paused, request(app).put(`/api/worlds/${own}`).set(authHeader(member)))));
+    expectPaused(await sendRaw(from(paused, request(app).post(`/api/worlds/${listing}/comments`).set(authHeader(member)))));
+  });
+
+  it('asks for sign-in before it checks the pause', async () => {
+    const { paused, listing } = await pausedSetup();
+
+    expect((await sendRaw(from(paused, request(app).post('/api/worlds')))).status).toBe(401);
+    expect((await sendRaw(from(paused, request(app).put(`/api/worlds/${listing}`)))).status).toBe(401);
+    expect((await sendRaw(from(paused, request(app).post(`/api/worlds/${listing}/comments`)))).status).toBe(401);
+  });
+
+  it('lets a staff account publish, update, comment and like from a paused network', async () => {
+    const { paused, staff, listing } = await pausedSetup();
+
+    const own = await publish(staff, paused);
+    expect(own.status).toBe(201);
+    expect((await update(staff, paused, own.body.data.id)).status).toBe(200);
+    expect((await comment(staff, paused, listing)).status).toBe(201);
+    expect((await accountLike(staff, paused, listing, true)).status).toBe(200);
+  });
+
+  it('refuses a new account like from a paused network and lets the like be taken back', async () => {
+    const { paused, member, listing } = await pausedSetup();
+
+    expectPaused(await accountLike(member, paused, listing, true));
+
+    expect((await accountLike(member, nextAddress(), listing, true)).body.data.liked).toBe(true);
+    const back = await accountLike(member, paused, listing, false);
+    expect(back.status).toBe(200);
+    expect(back.body.data.liked).toBe(false);
+  });
+
+  it('leaves a malformed like to the controller', async () => {
+    const { paused, member, listing } = await pausedSetup();
+
+    expect((await accountLike(member, paused, listing, 'yes')).status).toBe(400);
+  });
+
+  it('refuses a new guest like from a paused network, even with a staff token', async () => {
+    const { paused, staff, listing } = await pausedSetup();
+    Setting.set(ANONYMOUS_LIKES, true);
+
+    expectPaused(await guestLike(paused, listing, crypto.randomUUID(), true));
+    expectPaused(await guestLike(paused, listing, crypto.randomUUID(), true).set(authHeader(staff)));
+    expect((await guestLike(nextAddress(), listing, crypto.randomUUID(), true)).status).toBe(200);
+  });
+
+  it('lets a guest take a like back from a paused network, ahead of every guard', async () => {
+    const { paused, listing } = await pausedSetup();
+    Setting.set(ANONYMOUS_LIKES, true);
+    const installId = crypto.randomUUID();
+    expect((await guestLike(nextAddress(), listing, installId, true)).body.data.liked).toBe(true);
+
+    // The switch is the first guard; the take-back must pass it and the pause.
+    Setting.set(ANONYMOUS_LIKES, false);
+    const back = await guestLike(paused, listing, installId, false);
+
+    expect(back.status).toBe(200);
+    expect(back.body.data.liked).toBe(false);
+    expect(db.prepare('SELECT COUNT(*) AS n FROM anonymous_likes WHERE world_id = ?').get(listing).n).toBe(0);
+  });
+
+  it('keeps sign-in, reads and downloads open on a paused network', async () => {
+    const { paused, listing } = await pausedSetup();
+    const username = `block-reader-${++made}`;
+    createUser({ username });
+
+    const signIn = await from(paused, request(app).post('/api/auth/login')).send({ username, password: 'password123' });
+    expect(signIn.status).toBe(200);
+    expect((await from(paused, request(app).get('/api/worlds'))).status).toBe(200);
+    expect((await from(paused, request(app).get(`/api/worlds/${listing}`))).status).toBe(200);
+    expect((await from(paused, request(app).get(`/api/worlds/${listing}/content`))).status).toBe(200);
+    expect((await from(paused, request(app).get(`/api/worlds/${listing}/comments`))).status).toBe(200);
+  });
+
+  it('does not list the paused actions in its message', async () => {
+    const { paused, member } = await pausedSetup();
+
+    const res = await publish(member, paused);
+
+    expect(res.body.error).not.toMatch(/account|feedback|report|publish|comment|like/i);
   });
 });

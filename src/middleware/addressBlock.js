@@ -23,8 +23,20 @@ const refuseBlockedAddress = (req, res, next) => {
     success: false,
     code: 'ADDRESS_BLOCKED',
     until,
-    error: 'New accounts, feedback and reports from your network are paused. Try again later.'
+    error: 'Some actions from your network are paused. Try again later.'
   });
 };
 
-module.exports = { refuseBlockedAddress };
+/**
+ * Refuse a new like from a paused network. Any other press passes, so a take-back is never refused.
+ *
+ * @param {Object} req - The Express request, after the body parser
+ * @param {Object} res - The Express response
+ * @param {Function} next - The next middleware
+ */
+const refuseBlockedNewLike = (req, res, next) => {
+  if (req.body?.liked !== true) return next();
+  return refuseBlockedAddress(req, res, next);
+};
+
+module.exports = { refuseBlockedAddress, refuseBlockedNewLike };
