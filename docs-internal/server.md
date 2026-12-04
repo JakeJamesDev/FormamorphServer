@@ -1334,6 +1334,20 @@ The scheduled task in the Claude desktop app, weekly on Monday at 06:00 local, b
 
 ## Deploy log
 
+- **2026-12-04** — deployed `0ed3f04`: Abuse Limits tickets 01 to 08 in one deploy, plus coded errors a
+  client can translate. Parts 1 and 2 went together, with the policy publish right after, because the
+  tickets landed mixed on `main`. All 4,543 tests passed in 48.1 s (49 s wall). Backup
+  `backups/pre-deploy-c7921d1-2026-12-04T17-41-09.062Z.db`, integrity `ok`; a database backup, not
+  `npm run backup`, because the day's full backup `backups/evidence-2026-12-04` exists. The holder count was
+  2. Boot logged `Schema: reservedNames flagged 2 accounts for rename`, then applied `reservedNames` and
+  `refusedRequests`. Published the privacy policy **without** `--reaccept`, the owner's choice:
+  `acceptance_version=9` is unchanged. The dry run's `-` lines were the four sentences git removed. The
+  server counted refusals for about 30 seconds before the publish. No new env key. Service active with zero
+  restarts, boot logged `Server running on port` with no stack trace, public route 200, and the policy
+  route serves the Security records section. A request with `?token=…` logged as `?token=`. After the first
+  minute, `refused_requests` held 8 networks for the day. The daily Summary lists `refused_requests_high`
+  with a null value. **Not done:** the Caddy block of the proxy access log, and the alert level.
+
 - **2026-12-04** — deployed `c7921d1`: the account-language paragraph in the privacy policy, and the Abuse
   Limits spec and tickets. All 4,411 tests passed in 65.4 s (69 s wall). No backup: no schema change. No new
   env key. Published the privacy policy with `--reaccept`: `acceptance_version=9`. The publish also carried
