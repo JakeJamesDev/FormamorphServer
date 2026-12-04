@@ -228,6 +228,13 @@ Every check that can refuse runs before the body parser. The orders are:
 - It arms again once that network stays under the level for one full window.
 - The alert state lives in memory only, so no hash is stored for it. A restart during a run can send one more alert.
 - A failed mail is logged and never repeated or thrown.
+- Rulings for ticket 08, 2026-12-04:
+  - The setting is `refusal_alert_level`: `{ count, windowMinutes }` or null. `count` is a whole number from 1 to 100000, and `windowMinutes` from 1 to 1440.
+  - A network passes the level with **more than** `count` refused requests inside the trailing window. It counts what the daily counts count.
+  - The message is one sentence: "One network made more than {count} refused requests within {windowMinutes} minutes." Its subject is "Refused requests: one network passed the alert level".
+  - A change of the level drops all alert state in memory, so the new level starts clean.
+  - The window state drops a network once it is idle for one full window, so memory stays bounded.
+  - With a level set and a day whose `refusedRequests` is null, no Callout is listed. An empty list is a value of 0. The limit is the level at the time the Summary is built.
 
 ### Settings screen (client)
 
