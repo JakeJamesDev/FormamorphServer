@@ -67,7 +67,7 @@ The words the code uses, so a reader and a reviewer mean the same thing by them.
 | Term | Meaning |
 |---|---|
 | **Grace Period** | The seven days between asking for an account to be erased and the erasure. Nothing is hidden or moved during it, and signing in cancels the request outright. |
-| **Erasure** | Carrying the request out: one function, one transaction, files removed after it commits. The sweeper and the command-line tool both call it. |
+| **Erasure** | Carrying the request out: one function, one transaction, files removed after it commits. The sweeper and the command-line tool both call it. It removes the Patreon link through the link model inside the transaction, so the Tier change is stored as an unlink. |
 | **Placeholder** | The reserved `[deleted user]` account. Owns the listings and comments of anyone who left but chose to keep their work. No login accepts it, and staff are not shown it. |
 
 ## Events
@@ -88,8 +88,9 @@ The words the code uses, so a reader and a reviewer mean the same thing by them.
 
 | Term | Meaning |
 |---|---|
-| **Patreon link** | One row joining an account to a Patreon user ID. Each side links at most once. No member's Patreon token is stored. Unlink and erasure delete it, and the Patreon user ID can then link again. |
+| **Patreon link** | One row joining an account to a Patreon user ID. Each side links at most once. No member's Patreon token is stored. Unlink and erasure delete it, and the Patreon user ID can then link again. The link model is the one writer of its Tier, and stores each Tier change in the same transaction. |
 | **Tier** | `supporter` ($5), `supporter_plus` ($10), or `supporter_top`. The highest mapped tier in the member's `currently_entitled_tiers`, mapped by Patreon tier ID in the environment. An unmapped tier, or no membership, is no tier; the link stays. |
+| **Tier change** | One row each time a Patreon link's Tier becomes a different value, while the `tier_history` setting is on: the Spend subject, the Tier before and after, the pledge start before the change, a cause (`patreon`, `link`, or `unlink`), and the time. No account. A change from no Tier is `link` only when the link never had a good read before it. Rows live 30 days. A week counts the net change per Spend subject: `new`, `linked`, `canceled`, `unlinked`, `upgraded`, or `downgraded`, by the cause of its last change. |
 | **Pledge start** | Patreon's `pledge_relationship_start` for a member with a tier. It can be null. |
 | **Patreon webhook** | Patreon's signed call when a membership changes. It is a signal: a delete trigger clears the tier at once, and every tier trigger asks for a read of the member list, which decides. Nothing else in a delivery changes a tier or `checked_at`. |
 | **Patreon reconcile** | The job that reads the full campaign member list at boot and every hour, and sets every link's tier from it. It repairs a missed webhook. A failed read changes no link. It also refreshes the Tier names. A successful read stamps each link's `checked_at`; a pledge unconfirmed for 7 days stops serving Formamorph AI (`pledge_unconfirmed`). The third failed run in a row alerts the admins once; the count is stored, a success clears it, and the boot run counts. A webhook's read uses the same read and does not count; a run that overlaps it shares it and counts that result as its own. |

@@ -97,6 +97,14 @@ right after it. The privacy policy then names the device language and the AI Lan
    `--reaccept` is `requireReaccept: true`. Expect `published acceptance_version=6`.
 3. **Only after that,** turn on `active_installs`, or keep it on (see Changing configuration).
 
+### Tier history deploy (once)
+
+The deploy that carries Telemetry Summary ticket 04 adds the `tierHistory` schema step and the `tier_history` setting. Do it in this order:
+
+1. **Publish the policy** that states the recording (the Linking Patreon section and the retention line). Read the dry run of `npm run publish-policy` first. Whether this version needs `--reaccept` is the owner's call.
+2. **Deploy with a backup.** Run `npm run backup` on the server first. Boot applies `tierHistory`, which adds `tier_changes` and `supporter_totals`.
+3. **Only after that,** turn on `tier_history` (see Changing configuration).
+
 ### Address pauses deploy (once)
 
 The deploy that carries address pauses needs a policy publish, because the policy now names them.
@@ -192,6 +200,7 @@ snapshot from the morning it ran, and the 14-day prune deleted it on 2026-09-18.
 | R2 credentials for rclone | `~/.config/rclone/rclone.conf` (remote `r2:`) | test with `rclone lsd r2:` |
 | Minimum client version per route | `PUT /api/settings/client_minimums` as staff | nothing, the next request reads it |
 | Active installs on or off | `PUT /api/settings/active_installs` as staff, `{"value":true}`. Off by default; turn it on only after the privacy policy that names the Daily Send and its languages (version 6) is live | nothing, the next send reads it |
+| Tier history on or off | `PUT /api/settings/tier_history` as staff, `{"value":true}`. Off by default; turn it on only after the policy that states the recording is live. Turning it on stores the time; saving on again keeps it; turning it off clears it, and the weekly Tier change counts then read null | nothing, the next Tier write reads it |
 | Bundled world and Avatar list | `src/config/bundledFingerprints.json`, copied from the client repo by its release step | commit and deploy; the server reads it once at start |
 
 ### Requiring a newer client on one route
@@ -802,9 +811,9 @@ ssh formamorph-api -i /c/Users/<you>/.ssh/id_ed25519_formamorph -o IdentitiesOnl
 - 🔇 **`--silent` is required.** Without it, npm writes its own banner to standard output and the JSON no longer parses.
 - 🔒 **Read-only.** The script sets `DB_READONLY`, so `config/db` opens the file read-only and logs no statements. The app never sets it.
 - 📄 **Env file.** The script loads `.env` like the other tools.
-- 📅 **End day.** `--until <day>` after `--kind daily` picks an earlier day (`YYYY-MM-DD`, UTC). The default is yesterday.
+- 📅 **End day.** `--until <day>` after `--kind daily` or `--kind weekly` picks an earlier day (`YYYY-MM-DD`, UTC). The default is yesterday.
 - ⛔ **Usage.** A missing or unknown kind, any other flag, or an `--until` day that has not fully passed prints the usage line on standard error and exits 1. So does `--until` with `bugs`. It opens no database.
-- 🧩 **Kinds today:** `daily` and `bugs`. The builder is `utils/summary`; the kinds, bug groups, and Callout limits are in `config/summary`.
+- 🧩 **Kinds today:** `daily`, `weekly`, and `bugs`. The builder is `utils/summary`; the kinds, bug groups, and Callout limits are in `config/summary`.
 - 🗄️ **WAL.** A read-only open works on a WAL database while the app runs, and the app keeps writing. With the app stopped, the open leaves empty `-wal` and `-shm` files beside the database.
 
 Every Summary has the keys `kind`, `generatedAt`, `endDay`, `callouts`, and its sections.
@@ -875,6 +884,24 @@ The scheduled task in the Claude desktop app, daily at 09:00 local by default. M
 > 3. Then one line per section: installs, Formamorph AI (calls, spend, failures, provider spend), refusals, Pause, Patreon, mail, storage, queues, and bugs filed. Compare the end day with `weekBefore` and `mean` where they exist. A null figure is not measured; never read it as zero.
 >
 > Never write any file and never change anything on the server.
+
+### The `weekly` kind
+
+The 7 days that end on the end day (`week`) against the 7 before (`weekBefore`). Its `callouts` list is empty today.
+
+`tierChanges.week` and `tierChanges.weekBefore` each hold:
+
+| Part | Content |
+|---|---|
+| `from`, `to` | The week's first and last day |
+| `recordedFrom` | The first day counted. Later than `from` when recording began inside the week. |
+| `counts` | Supporters per kind: `new`, `linked`, `canceled`, `unlinked`, `upgraded`, `downgraded` |
+| `byTier` | `{ kind, tierBefore, tierAfter, count }` per kind and Tier pair |
+
+- 🧮 **Net per supporter.** Each Spend subject counts once, by its Tier before its first change and after its last, with the cause of its last. An ending webhook that the next read reverses counts as nothing, also across midnight.
+- 📼 **Recorded days.** A day counts from the first full UTC day after `tier_history` was turned on, and only while its Tier change rows are inside their 30 days. A week with no recorded day is null, not zero.
+- 🔗 **Causes.** `linked` is a link with a Tier, or a link whose first read failed and the reconcile later set. A free member who links and then pledges is `new`. `unlinked` is an unlink, an erasure, or an account that links another Patreon user. A relink of one Patreon user to another account nets to nothing inside one week. A merge stores nothing.
+- 🧹 **Retention.** The retention sweep deletes Tier change rows older than 30 days (`TIER_CHANGE_RETENTION_DAYS` in `config/tierHistory`) and returns the count as `tierChanges`.
 
 ### The `bugs` kind
 

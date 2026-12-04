@@ -3,6 +3,7 @@ const { DAY_MS } = require('../config/time');
 const { SUMMARY_KINDS, PERIOD_KINDS, BUG_GROUPS, ENDED_BUG_STATUSES, ENDED_BUG_DAYS } = require('../config/summary');
 const { lastFullDay } = require('./summaryPeriods');
 const { dailySections } = require('./summaryDaily');
+const { weeklySections } = require('./summaryWeekly');
 
 const bugEntry = (row) => ({
   number: row.number,
@@ -37,6 +38,7 @@ const bugsSection = (now) => {
 /** Each kind's Callouts and sections. */
 const KINDS = {
   daily: dailySections,
+  weekly: weeklySections,
   bugs: (_endDay, now) => ({ callouts: [], bugs: bugsSection(now) })
 };
 

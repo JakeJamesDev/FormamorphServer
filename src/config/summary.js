@@ -1,13 +1,16 @@
 const { MICROS_PER_DOLLAR } = require('./hostedAi');
 
 /** The Summary kinds the builder and `npm run summary` take. Opens no database, so the script checks its flags first. */
-const SUMMARY_KINDS = ['daily', 'bugs'];
+const SUMMARY_KINDS = ['daily', 'weekly', 'bugs'];
 
 /** The kinds with an end day, which `--until` sets. */
-const PERIOD_KINDS = ['daily'];
+const PERIOD_KINDS = ['daily', 'weekly'];
 
 /** The days, ending on the end day, behind a `daily` mean. */
 const MEAN_DAYS = 7;
+
+/** The days in each week a `weekly` Summary compares. */
+const WEEK_DAYS = 7;
 
 /** Each Callout's limit and the fewest events behind it. Starting values; tune them here. */
 const CALLOUT_LIMITS = {
@@ -31,4 +34,4 @@ const BUG_GROUPS = {
 const ENDED_BUG_STATUSES = ['resolved', 'wontfix', 'duplicate'];
 const ENDED_BUG_DAYS = 7;
 
-module.exports = { SUMMARY_KINDS, PERIOD_KINDS, MEAN_DAYS, CALLOUT_LIMITS, BUG_GROUPS, ENDED_BUG_STATUSES, ENDED_BUG_DAYS };
+module.exports = { SUMMARY_KINDS, PERIOD_KINDS, MEAN_DAYS, WEEK_DAYS, CALLOUT_LIMITS, BUG_GROUPS, ENDED_BUG_STATUSES, ENDED_BUG_DAYS };

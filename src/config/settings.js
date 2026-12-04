@@ -7,6 +7,7 @@ const { ACTIVE_INSTALLS, validateActiveInstalls } = require('./activeInstalls');
 const { HOSTED_AI, HOSTED_AI_DEFAULT, HOSTED_BALANCE_ALERTED, validateHostedAi } = require('./hostedAi');
 const { MAIL_SES_ACCOUNT, MAIL_ALERTS } = require('./mail');
 const { STORAGE_ALERTS } = require('./storage');
+const { TIER_HISTORY, TIER_HISTORY_SINCE, validateTierHistory } = require('./tierHistory');
 const {
   MIN_FLAGGED, FLAGGED_SHARE, BURST_SIZE, BURST_WINDOW_MINUTES,
   validateMinFlagged, validateFlaggedShare, validateBurstSize, validateBurstWindow
@@ -60,6 +61,8 @@ const SETTINGS = {
   [NETWORK_KIND]: { default: false, validate: validateNetworkKind },
   // Off until the privacy text that states the Daily Send is live. `config/activeInstalls` says what it gates.
   [ACTIVE_INSTALLS]: { default: false, validate: validateActiveInstalls },
+  // Off until the privacy text that states the recording is live. `stamps` keeps the time it went on.
+  [TIER_HISTORY]: { default: false, validate: validateTierHistory, stamps: TIER_HISTORY_SINCE },
   // The Likes Marker thresholds, read on every audit read. `config/likesMarker` says what each means.
   [MIN_FLAGGED]: { default: 5, validate: validateMinFlagged },
   [FLAGGED_SHARE]: { default: 0.5, validate: validateFlaggedShare },
@@ -90,7 +93,9 @@ const SETTINGS = {
   // Written only by `utils/mailHealth`, so a restart neither repeats an alert nor forgets one.
   [MAIL_ALERTS]: { default: { status: null, bounce: false, complaint: false }, internal: true },
   // Written only by `utils/storageAlerts`, so a restart neither repeats a disk alert nor forgets one.
-  [STORAGE_ALERTS]: { default: {}, internal: true }
+  [STORAGE_ALERTS]: { default: {}, internal: true },
+  // Written only by `Setting.set` when `tier_history` turns on or off.
+  [TIER_HISTORY_SINCE]: { default: null, internal: true }
 };
 
 /**

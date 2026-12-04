@@ -87,6 +87,20 @@ describe('npm run summary', () => {
     expect(hash(file)).toBe(before);
   });
 
+  it('prints the weekly Summary for the day --until names and leaves the database file unchanged', () => {
+    const { file } = liveDatabase();
+    const before = hash(file);
+
+    const { code, stdout, stderr } = runSummary(file, ['--kind', 'weekly', '--until', '2026-11-20']);
+
+    expect(code, stderr).toBe(0);
+    expect(JSON.parse(stdout)).toEqual({
+      kind: 'weekly', generatedAt: expect.any(String), endDay: '2026-11-20', callouts: [],
+      tierChanges: { week: null, weekBefore: null }
+    });
+    expect(hash(file)).toBe(before);
+  });
+
   it.each([
     ['an unknown kind', ['--kind', 'monthly']],
     ['today as the end day', ['--kind', 'daily', '--until', day(0)]],
@@ -106,7 +120,7 @@ describe('npm run summary', () => {
 
     expect(code).not.toBe(0);
     expect(stdout).toBe('');
-    expect(stderr.trim()).toBe('Usage: npm run --silent summary -- --kind <daily|bugs> [--until <day>]');
+    expect(stderr.trim()).toBe('Usage: npm run --silent summary -- --kind <daily|weekly|bugs> [--until <day>]');
   });
 });
 

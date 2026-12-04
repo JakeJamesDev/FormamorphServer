@@ -1,5 +1,21 @@
 const db = require('../config/db');
-const { isSetting, defaultFor } = require('../config/settings');
+const { SETTINGS, isSetting, defaultFor } = require('../config/settings');
+
+const writeRow = (key, value, now) => db.prepare(`
+  INSERT INTO settings (key, value, updated_at)
+  VALUES (@key, @value, @now)
+  ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+`).run({ key, value: JSON.stringify(value), now });
+
+/** Write a setting, and its `stamps` key: the time on a switch from off to on, null on a switch to off. */
+const writeWithStamp = db.transaction((key, value, now) => {
+  const { stamps } = SETTINGS[key];
+  const wasOn = stamps ? Setting.get(key) === true : false;
+  writeRow(key, value, now);
+  if (!stamps) return;
+  if (value !== true) writeRow(stamps, null, now);
+  else if (!wasOn) writeRow(stamps, now, now);
+});
 
 /**
  * The settings table: one JSON value per declared key.
@@ -42,11 +58,7 @@ const Setting = {
   set: (key, value) => {
     if (!isSetting(key)) throw new Error(`No such setting: ${key}`);
 
-    db.prepare(`
-      INSERT INTO settings (key, value, updated_at)
-      VALUES (@key, @value, @now)
-      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
-    `).run({ key, value: JSON.stringify(value), now: new Date().toISOString() });
+    writeWithStamp(key, value, new Date().toISOString());
 
     return Setting.get(key);
   },

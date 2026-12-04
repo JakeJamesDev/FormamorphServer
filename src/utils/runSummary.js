@@ -4,6 +4,7 @@
  * Usage:
  *   npm run --silent summary -- --kind daily                       Print yesterday's health Summary as JSON
  *   npm run --silent summary -- --kind daily --until 2026-12-01    The same for an earlier day
+ *   npm run --silent summary -- --kind weekly                      Print the last 7 full days against the 7 before
  *   npm run --silent summary -- --kind bugs                        Print the bug triage Summary
  *
  * Opens the database read-only. `--silent` keeps npm's own banner off standard output.

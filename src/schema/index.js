@@ -79,6 +79,7 @@ const STEPS = [
   require('./steps/signalNetworkHash'),
   require('./steps/addressBlocks'),
   require('./steps/listingFormat'),
+  require('./steps/tierHistory'),
   require('./indexes')
 ];
 

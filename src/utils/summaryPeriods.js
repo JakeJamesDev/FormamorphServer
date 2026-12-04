@@ -11,6 +11,12 @@ const dayStart = (day) => `${day}T00:00:00.000Z`;
 /** The `count` days that end on `endDay`, oldest first. */
 const daysEnding = (endDay, count) => Array.from({ length: count }, (_, index) => shiftDay(endDay, index - count + 1));
 
+/** The `length` days that end on `endDay`, and the `length` days before them, each as `{ from, to }`. */
+const weeksEnding = (endDay, length) => ({
+  week: { from: shiftDay(endDay, 1 - length), to: endDay },
+  weekBefore: { from: shiftDay(endDay, 1 - 2 * length), to: shiftDay(endDay, -length) }
+});
+
 /** The last full UTC day before `now`. */
 const lastFullDay = (now) => shiftDay(utcDay(now), -1);
 
@@ -24,4 +30,4 @@ const meanOf = (values) => {
   return measured.length ? measured.reduce((sum, value) => sum + value, 0) / measured.length : null;
 };
 
-module.exports = { shiftDay, dayStart,daysEnding, lastFullDay, isPastDay, meanOf };
+module.exports = { shiftDay, dayStart, daysEnding, weeksEnding, lastFullDay, isPastDay, meanOf };

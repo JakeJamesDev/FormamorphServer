@@ -112,6 +112,8 @@ Linking a Patreon account is optional. If you link one, we store **your Patreon 
 
 We read our Patreon member list, and Patreon notifies us when a membership changes. We use these to keep your tier current.
 
+**We record each change of your linked tier:** your Patreon user id, the tier before and after, the date your pledge started, why it changed (Patreon, a link, or an unlink), and the time. We keep each record for 30 days. If you unlink or delete your account, the records stay until their 30 days end. They hold no account. We also keep **daily counts** of tier changes and supporters per tier. A count holds no id.
+
 **While your flair is on, other people can see your tier and the date your pledge started**, beside your username and avatar. You can turn the flair off at any time.
 
 ## Who else handles your data
@@ -144,6 +146,7 @@ Your worlds, saves, and settings stay in your own browser or on your own disk. T
 - **The kind of network beside a like:** 90 days. The like itself stays.
 - **Delivery records of account mail:** 90 days.
 - **Your Patreon link:** until you unlink it or delete your account.
+- **Records of your tier changes:** 30 days, also after you unlink or delete your account. Daily counts with no id are kept, with no end date.
 - **Records and refusal totals of Formamorph AI calls:** 30 days. We keep no text from your play.
 - **Daily records of active installs:** until the month closes.
 - **Totals of active installs:** kept, with no end date.

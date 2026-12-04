@@ -1,11 +1,15 @@
 const db = require('../config/db');
+const TierChange = require('./TierChange');
 const { avatarUrlFor } = require('../utils/avatarUrl');
+const { CAUSES } = require('../config/tierHistory');
 
 /**
  * The link between an account and a Patreon user.
  *
  * One row per account and one per Patreon user ID. A link to a Patreon user ID that another account holds
  * is refused, never moved: the member unlinks there first.
+ *
+ * Every Tier write stores its Tier change here, in the same transaction.
  */
 
 /** Thrown by `link` when another account holds the Patreon user ID. */
@@ -16,8 +20,23 @@ const isHeldElsewhere = (patreonUserId, userId) => {
   return Boolean(holder) && holder.user_id !== userId;
 };
 
+/** The cause of a link's change from no Tier: `link` while the link has never had a good read. */
+const causeOf = (row) => (row.tier === null && row.checked_at === null ? CAUSES.LINK : CAUSES.PATREON);
+
+const linkOf = (userId) => db.prepare('SELECT * FROM patreon_links WHERE user_id = ?').get(userId) || null;
+
+/** Store the change of a link that goes away. */
+const recordUnlink = (old, at) => TierChange.record({
+  subject: old.patreon_user_id, tierBefore: old.tier, tierAfter: null,
+  pledgeStartBefore: old.pledge_start, cause: CAUSES.UNLINK, at
+});
+
 const replaceLink = db.transaction(({ userId, patreonUserId, tier, pledgeStart, checkedAt, now }) => {
   if (isHeldElsewhere(patreonUserId, userId)) throw new PatreonUserTaken();
+
+  const old = linkOf(userId);
+  const same = old?.patreon_user_id === patreonUserId;
+  if (old && !same) recordUnlink(old, now);
 
   // A relink is an unlink plus a link, so the flair toggle starts fresh with the new row.
   db.prepare('DELETE FROM patreon_links WHERE user_id = ?').run(userId);
@@ -25,6 +44,31 @@ const replaceLink = db.transaction(({ userId, patreonUserId, tier, pledgeStart, 
     INSERT INTO patreon_links (user_id, patreon_user_id, tier, pledge_start, checked_at, created_at)
     VALUES (?, ?, ?, ?, ?, ?)
   `).run(userId, patreonUserId, tier, pledgeStart, checkedAt, now);
+
+  TierChange.record({
+    subject: patreonUserId, tierBefore: same ? old.tier : null, tierAfter: tier,
+    pledgeStartBefore: same ? old.pledge_start : null, cause: same ? causeOf(old) : CAUSES.LINK, at: now
+  });
+});
+
+const removeLink = db.transaction((userId) => {
+  const old = linkOf(userId);
+  if (!old) return;
+
+  db.prepare('DELETE FROM patreon_links WHERE user_id = ?').run(userId);
+  recordUnlink(old, new Date().toISOString());
+});
+
+const writeTier = db.transaction(({ patreonUserId, tier, pledgeStart, checkedAt }) => {
+  const old = db.prepare('SELECT * FROM patreon_links WHERE patreon_user_id = ?').get(patreonUserId);
+  if (!old) return;
+
+  db.prepare('UPDATE patreon_links SET tier = ?, pledge_start = ?, checked_at = ? WHERE patreon_user_id = ?')
+    .run(tier, pledgeStart, checkedAt, patreonUserId);
+  TierChange.record({
+    subject: patreonUserId, tierBefore: old.tier, tierAfter: tier,
+    pledgeStartBefore: old.pledge_start, cause: causeOf(old), at: new Date().toISOString()
+  });
 });
 
 // Prepared on first use: the table exists only after the schema migration runs.
@@ -39,7 +83,7 @@ const PatreonLink = {
    * @param {string} userId - The account
    * @returns {Object|null} The row
    */
-  findByUser: (userId) => db.prepare('SELECT * FROM patreon_links WHERE user_id = ?').get(userId) || null,
+  findByUser: linkOf,
 
   /**
    * Whether an account other than this one holds the Patreon user ID.
@@ -109,23 +153,18 @@ const PatreonLink = {
   })),
 
   /**
-   * Remove an account's link. Removing no link is not an error.
+   * Remove an account's link. Removing no link is not an error. Erasure calls it inside its own transaction.
    *
    * @param {string} userId - The account
    */
-  unlink: (userId) => {
-    db.prepare('DELETE FROM patreon_links WHERE user_id = ?').run(userId);
-  },
+  unlink: removeLink,
 
   /**
    * Set the tier of the account that links a Patreon user. A Patreon user with no link changes nothing.
    *
    * @param {Object} update - `{ patreonUserId, tier, pledgeStart, checkedAt }`
    */
-  setTier: ({ patreonUserId, tier, pledgeStart, checkedAt }) => {
-    db.prepare('UPDATE patreon_links SET tier = ?, pledge_start = ?, checked_at = ? WHERE patreon_user_id = ?')
-      .run(tier, pledgeStart, checkedAt, patreonUserId);
-  },
+  setTier: writeTier,
 
   /**
    * The oldest confirmation among links with a tier: `checked_at`, or `created_at` for a link never checked.
