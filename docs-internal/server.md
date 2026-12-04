@@ -884,6 +884,13 @@ The scheduled task in the Claude desktop app, weekly on Monday at 09:00 local by
 
 ## Deploy log
 
+- **2026-12-04** — deployed `10c478f`: sign-in by email. The server fast-forwarded to that commit only, so
+  the Telemetry Summary commits after it on `main` are not live. All 4,285 tests passed in 53.3 s (55 s
+  wall), run at `4938215`, which contains `10c478f`. No new env key, schema step or policy change, so no
+  backup was taken. `npm ci` warned that npm did not run the `better-sqlite3` install script. The service
+  booted and served database reads. Service active with zero restarts, boot logged `Server running on
+  port` with no stack trace, public route 200.
+
 - **2026-12-03** — deployed `c800ba3`: sign-in and password reset by any spelling of a username, and the
   unique index that refuses twin names. All 4,199 tests passed in 51.6 s (53 s wall). An earlier run at
   `cf025ab` had 3 failures and 1 error; their names were not captured, the cause is not known, and a rerun
