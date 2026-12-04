@@ -140,6 +140,10 @@ Every check that can refuse runs before the body parser. The orders are:
 - Whether a submission will wait is decided without the body: from the account for a publish, and from the listing row for an update.
 - Over the cap, the server answers `429` with `code: "REVIEW_FULL"` and writes nothing.
 - A rejected listing does not count until a Resubmission.
+- Rulings for ticket 02, 2026-12-04:
+  - **A Resubmission** is checked as held bytes plus the declared length. The rejected listing's own files are the request's target: they become held and the request replaces them, so they cancel out. A Resubmission that changes only names can so bring back its old files unchecked, once per rejection. That is accepted: only a mod's reject can start it, and the other rule could refuse an author's fix to their own work.
+  - **Waiting is read from the listing row, not from the review setting.** An edit to a Pending listing is counted with the setting off. A publish with the setting off is approved at once and never counted.
+  - A held file that is missing on disk counts as zero.
 - The number lives in one config module, beside the publish budget.
 
 ### Budgets
