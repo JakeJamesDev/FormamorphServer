@@ -247,6 +247,8 @@ The Telemetry Summary spec owns the Summary contract. Its session agreed to this
 ### Proxy log
 
 - Caddy gets a `log` directive that writes an access log with the client address, kept **30 days**, then removed by Caddy's own rotation.
+- **The policy states what the log holds,** and ticket 09 must keep the log to that: the network address, the time, the request path without its query values, the browser it named, and how the server answered. No password, no session token, no account. A field outside that list is filtered out. (Ruling for ticket 05, 2026-12-04.)
+- The policy also says that staff can match a log line to an account by the time of a request, for abuse only, and that the log and the counts are not removed early when an account is deleted.
 - The log must hold no `Authorization` value and no query values. The implementer confirms how the installed Caddy version does both, from its current documentation, before the change.
 - The backup script does not copy this log.
 
