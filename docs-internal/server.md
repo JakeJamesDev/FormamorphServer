@@ -801,6 +801,14 @@ Invoke-WebRequest -UseBasicParsing https://api.formamorph.ai/api/coref-contribut
 
 ## Deploy log
 
+- **2026-12-03** — deployed `c800ba3`: sign-in and password reset by any spelling of a username, and the
+  unique index that refuses twin names. All 4,199 tests passed in 51.6 s (53 s wall). An earlier run at
+  `cf025ab` had 3 failures and 1 error; their names were not captured, the cause is not known, and a rerun
+  passed. Backup `backups/pre-deploy-2cc9491-2026-12-04T03-40-31.266Z.db`, integrity `ok`. Boot applied
+  `usernameTwins`, which flagged 0 accounts and built `idx_users_username_key_unflagged`. No new env key or
+  policy change. Service active with zero restarts, boot logged `Server running on port` with no stack
+  trace, public route 200.
+
 - **2026-12-03** — deployed `2cc9491`: the 3.10.0 content formats (world 15, entity 13), the paid test calls
   under a saved cap, and the removal of the old spend-report route and the doubled `/api/api/funnel` address.
   All 4,157 tests passed in 69.7 s (73 s wall). No new env key, schema step or policy change, so no backup
