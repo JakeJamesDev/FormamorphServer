@@ -103,6 +103,8 @@ Rulings from the discussion:
 - **State sections** are read at run time and say so with a time: disk fullness, the reconcile failure count, the oldest unconfirmed pledge, mail rates, queue sizes, and open bugs. They ignore the end day.
 - **Bounded reads.** The existing usage report includes today and has no end date, so the Summary does not call it. The Summary reads the models with a start and an end. These reads exist and are reused: calls, turns, accounts, cost, and provider spend per day; refusals per day and code; active installs per day and Build; months; mail per day; storage. These reads are new: failed calls and failure causes per day; spend, turns, and active accounts per Tier for a period; funnel counts per step and source for a period; usage per Spend subject for a period.
 - **Empty values.** A value with no measurement is null, never zero.
+- **Formamorph AI days.** A day with no usage row is a real zero: the service ran and nobody called, and an outage must show as zero. The same holds for refusals. The figures are null only for a day older than the usage retention cutoff, where the rows are deleted. Active installs are null before counting began. Provider spend is null when no row holds it.
+- **7-day mean.** The 7 days that end on the end day, over measured days only, for each per-day number. It is null with no measured day.
 - **No identity.** No account id, Patreon user ID, Spend subject, turn id, username, email, or exact pledge date appears in any Summary.
 - **Funnel.** Counts per step and source for both weeks. No conversion ratio: the totals count events, so a ratio can pass 100%.
 
@@ -110,6 +112,9 @@ Rulings from the discussion:
 
 - A Summary has a `callouts` list. Each Callout has a code, the value, and the limit. An empty list means nothing is outside its limits.
 - The limits are constants in one config module. They are starting values; the owner tunes them after the first weeks of reports.
+- The table's wording governs each limit. "More than" raises nothing at the exact limit. "Reached" raises at it. A minimum is met at its exact value.
+- A minimum applies to the day or week the table names. For `installs_drop` it is the comparison day last week, so a large drop is never hidden by the low count it caused. For the other daily Callouts it is the end day.
+- `refusals_rise` gives one Callout per Refusal code. `spend_gap` compares the two figures of one stored provider-spend row, in either direction.
 - A Callout that needs a limit the server does not have is listed with a null value. One example is a daily ceiling that is not set.
 
 | Code | Raised when | Minimum |
@@ -212,7 +217,7 @@ Two seams:
    - Each kind returns its sections.
    - Rows from today and from after the end day are not counted.
    - A day with no data is null and not zero.
-   - Each Callout is raised at its limit and not below it. A figure under its minimum raises none. An unset ceiling gives a null value.
+   - Each Callout has a test on each side of its limit, as the table words it. A figure under its minimum raises none. An unset ceiling gives a null value.
    - No account id, Patreon user ID, username, or pledge date appears anywhere in the JSON of any kind.
    - A canceled entry covers 14 days and no more. Its tenure is a range.
    - The baseline excludes canceled subjects and subjects with no call.
