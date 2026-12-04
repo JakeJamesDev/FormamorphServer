@@ -1,7 +1,7 @@
 const World = require('../models/World');
 const User = require('../models/User');
 const { STAFF_PROTECTED, canModerate, isAdmin, isStaff } = require('../config/roles');
-const { validationResult } = require('express-validator');
+const { refuseInvalid } = require('../utils/codedError');
 const { saveWorldContent, saveThumbnail, deleteWorldContent, deleteThumbnail, getThumbnailBase64 } = require('../utils/fileStorage');
 const { DEFAULT_KIND, rulesFor } = require('../config/kinds');
 const { kindFromQuery } = require('../utils/kindQuery');
@@ -695,14 +695,7 @@ exports.setSupporterOnly = async (req, res, next) => {
  */
 exports.createWorld = async (req, res, next) => {
   try {
-    // Check for validation errors
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({
-        success: false,
-        errors: errors.array()
-      });
-    }
+    if (refuseInvalid(req, res)) return;
 
     // Check if user is suspended
     if (req.user.status === 'suspended') {
@@ -905,14 +898,7 @@ exports.createWorld = async (req, res, next) => {
  */
 exports.updateWorld = async (req, res, next) => {
   try {
-    // Check for validation errors
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({
-        success: false,
-        errors: errors.array()
-      });
-    }
+    if (refuseInvalid(req, res)) return;
 
     // Get world
     let world = World.findById(req.params.id);
@@ -1607,14 +1593,7 @@ exports.removeLike = async (req, res, next) => {
 
 exports.setSpoilerStatus = async (req, res, next) => {
   try {
-    // Check for validation errors
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({
-        success: false,
-        errors: errors.array()
-      });
-    }
+    if (refuseInvalid(req, res)) return;
 
     // Get world
     let world = World.findById(req.params.id);

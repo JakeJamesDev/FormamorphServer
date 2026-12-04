@@ -6,7 +6,8 @@ const { protect, protectBeforePolicy, protectDeletionRequest, protectRename } = 
 const { refuseBlockedAddress } = require('../middleware/addressBlock');
 const { clientIpKeyGenerator, resetAccountKeyGenerator, signInAddressKeyGenerator, signInTypedAddress } = require('../utils/rateLimitKey');
 const { MAIL_LIMIT, MAIL_WINDOW_MS, RESET_LIMIT, RESET_WINDOW_MS } = require('../config/mail');
-const { PASSWORD_MIN_LENGTH, PASSWORD_RULE } = require('../config/password');
+const { PASSWORD_MIN_LENGTH, PASSWORD_RULE, PASSWORD_TOO_SHORT } = require('../config/password');
+const { codedRule } = require('../utils/codedError');
 const { SIGN_IN_ADDRESS_LIMIT, SIGN_IN_ADDRESS_WINDOW_MS } = require('../config/signIn');
 
 const router = express.Router();
@@ -71,7 +72,7 @@ router.post(
   [
     // Trimmed here so a blank box reads as missing; the pattern and uniqueness checks run in the controller.
     check('username', 'Username is required').trim().not().isEmpty(),
-    check('password', 'Password must be at least 6 characters long').isLength({ min: 6 }),
+    check('password', codedRule(PASSWORD_TOO_SHORT)).isLength({ min: PASSWORD_MIN_LENGTH }),
     // `values: 'falsy'` so a form that posts an empty box reads as no address rather than a bad one.
     check('email', 'Please include a valid email').optional({ values: 'falsy' }).isEmail()
   ],

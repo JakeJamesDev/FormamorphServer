@@ -230,6 +230,38 @@ server env file by hand before the R2 storage ticket deploys. Without it the che
 report's `r2` is null. Optional `R2_ASSETS_BUCKET=formamorph-assets` adds the public assets bucket
 (`assets.formamorph.ai`: coref weights, the web build's ORT runtime) to that read.
 
+## Coded errors
+
+A coded error is one a client can translate. Every new error uses this shape. Older errors send `error` only.
+
+```json
+{ "success": false, "error": "New password must be at least 6 characters long",
+  "code": "NEW_PASSWORD_TOO_SHORT", "params": { "count": 6 } }
+```
+
+| Rule | Detail |
+|---|---|
+| Helper | `sendCodedError(res, status, { code, error, params })` in `src/utils/codedError.js`. It throws on a missing or malformed code, an empty sentence, or `params` that break the value rule. |
+| `error` | The English sentence. Released clients read it. |
+| `code` | `UPPER_SNAKE`. 🔒 A code never changes once released, and neither do its `params` names. |
+| `params` | Every dynamic value in the sentence, by name. Always present, `{}` when there is none. |
+| Values | Strings and numbers only, flat. No nested objects or lists. |
+| `count` | The one number that drives plural wording. Give every other value a descriptive name. |
+| Source | Build the sentence and `params` from the same constant. |
+
+The lowercase hosted-AI codes stay as they are and do not go through the helper.
+
+### Validation rules
+
+Pass `codedRule({ code, error, params })` as the rule's message, and let the controller answer with
+`refuseInvalid(req, res)`. The item keeps `msg` and gains `code` and `params`. The response has no top-level code.
+
+```js
+check('password', codedRule(PASSWORD_TOO_SHORT)).isLength({ min: PASSWORD_MIN_LENGTH })
+
+if (refuseInvalid(req, res)) return;
+```
+
 ## Formamorph AI pledge freshness
 
 - A pledge counts only while its `checked_at` is at most 7 days old (`PLEDGE_CONFIRMED_MS`).

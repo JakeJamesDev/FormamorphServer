@@ -9,10 +9,10 @@ const { sendVerificationEmail, sendPasswordResetEmail } = require('../utils/acco
 const { addressGiven, foldedAddress, undeliverableReason } = require('../utils/emailAddress');
 const { erasureDue, SYSTEM_STATUS } = require('../config/accountDeletion');
 const { VERIFY, RESET } = require('../config/accountTokens');
-const { PASSWORD_MIN_LENGTH, PASSWORD_RULE } = require('../config/password');
+const { PASSWORD_MIN_LENGTH, NEW_PASSWORD_TOO_SHORT } = require('../config/password');
 const { checkUsername, usernameRename, usernameRefusal, USERNAME_TAKEN } = require('../utils/usernameRule');
 const { signInAccount } = require('../utils/signInAccount');
-const { validationResult } = require('express-validator');
+const { refuseInvalid, sendCodedError } = require('../utils/codedError');
 
 /**
  * The account, as its own owner is told it.
@@ -107,14 +107,7 @@ const tryResetMail = async ({ userId, email }) => {
  */
 exports.register = async (req, res, next) => {
   try {
-    // Check for validation errors
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({
-        success: false,
-        errors: errors.array()
-      });
-    }
+    if (refuseInvalid(req, res)) return;
 
     const { password, email } = req.body;
     const address = addressGiven(email);
@@ -380,13 +373,7 @@ exports.renameUsername = async (req, res, next) => {
  */
 exports.setEmail = async (req, res, next) => {
   try {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({
-        success: false,
-        errors: errors.array()
-      });
-    }
+    if (refuseInvalid(req, res)) return;
 
     const address = addressGiven(req.body.email);
     const invalid = invalidAddress(address);
@@ -520,13 +507,7 @@ exports.verifyEmail = async (req, res, next) => {
  */
 exports.requestPasswordReset = async (req, res, next) => {
   try {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({
-        success: false,
-        errors: errors.array()
-      });
-    }
+    if (refuseInvalid(req, res)) return;
 
     // Either kind of name, because the player has forgotten a password and may well have forgotten which
     // address they used. The address wins, so the mail goes to the account that holds the address typed.
@@ -562,13 +543,7 @@ exports.resetPassword = async (req, res, next) => {
   try {
     // Judged before the token is spent. A password the form should have caught must not cost somebody
     // their link, or one typo means waiting for another mail.
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({
-        success: false,
-        errors: errors.array()
-      });
-    }
+    if (refuseInvalid(req, res)) return;
 
     // Public and unauthenticated, for the reason `verifyEmail` gives: the link is opened wherever the
     // mail was read. The token is the credential, and it is the only one — whoever holds it has proven
@@ -629,10 +604,7 @@ exports.changePassword = async (req, res, next) => {
     }
 
     if (newPassword.length < PASSWORD_MIN_LENGTH) {
-      return res.status(400).json({
-        success: false,
-        error: PASSWORD_RULE
-      });
+      return sendCodedError(res, 400, NEW_PASSWORD_TOO_SHORT);
     }
 
     // Change password

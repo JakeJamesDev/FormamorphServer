@@ -5,7 +5,7 @@ const User = require('../models/User');
 const AuditLog = require('../models/AuditLog');
 const { flagDeletedTarget } = require('./reportController');
 const { recordSignal } = require('../utils/recordSignal');
-const { validationResult } = require('express-validator');
+const { refuseInvalid } = require('../utils/codedError');
 const { resolverFor } = require('../utils/feedbackTargets');
 
 /**
@@ -91,14 +91,7 @@ exports.getComment = async (req, res, next) => {
  */
 exports.createComment = async (req, res, next) => {
   try {
-    // Check for validation errors
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({
-        success: false,
-        errors: errors.array()
-      });
-    }
+    if (refuseInvalid(req, res)) return;
 
     // Check if world exists
     const world = World.findById(req.params.worldId);
@@ -163,14 +156,7 @@ exports.createComment = async (req, res, next) => {
  */
 exports.updateComment = async (req, res, next) => {
   try {
-    // Check for validation errors
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({
-        success: false,
-        errors: errors.array()
-      });
-    }
+    if (refuseInvalid(req, res)) return;
 
     // Get comment
     let comment = Comment.findById(req.params.id);
