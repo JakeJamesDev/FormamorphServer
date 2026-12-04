@@ -76,7 +76,7 @@ describe('the refusal alert level setting', () => {
   });
 
   it('is written by an admin only', async () => {
-    const mod = createUser({ username: `alert-mod-${(people += 1)}`, accountType: 'moderator' });
+    const mod = createUser({ username: `alert-mod-${(people += 1)}`, accountType: 'mod' });
 
     expect((await put(mod, { count: 5, windowMinutes: 10 })).status).toBe(403);
     expect((await put(admin(), { count: 5, windowMinutes: 10 })).status).toBe(200);
@@ -131,8 +131,9 @@ describe('the refusal alert', () => {
     expect(alertsOf(watcher)).toEqual([{ subject: SUBJECT, body }]);
     expect(mail.messages).toHaveLength(1);
     expect(mail.messages[0]).toMatchObject({ to: 'staff@example.test', subject: SUBJECT, text: body });
-    expect(body).not.toContain(address);
-    expect(body).not.toContain(networkHash(address));
+    const sent = JSON.stringify([alertsOf(watcher), mail.messages]);
+    expect(sent).not.toContain(address);
+    expect(sent).not.toContain(networkHash(address));
   });
 
   it('sends no mail when no staff address is set, and still the message', async () => {
