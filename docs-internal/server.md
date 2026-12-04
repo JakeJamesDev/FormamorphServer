@@ -546,6 +546,21 @@ the rows it measured for its day. The job never throws.
 
 The local backups directory is `BACKUPS_DIR` in `config/paths`.
 
+## Listing budgets
+
+Each budget is per account. Refused attempts count too. Over the budget, the route answers `429`.
+
+| Route | Budget | Config |
+|---|---|---|
+| 📤 Publish | 30 attempts per hour | `config/publishLimit` |
+| ✏️ Update | 30 attempts per hour, separate from publish | `config/publishLimit` |
+| 💬 Listing comment create | 20 per 10 minutes | `config/commentLimit` |
+
+- 🛡️ **Staff skip all three.** The feedback budgets still limit staff.
+- 💬 Feedback replies are not counted by the comment budget.
+- ✋ Each budget refuses before the body parse. The update route also refuses a caller who may not edit the
+  listing before the parse.
+
 ## Request log
 
 The API writes one line per request, in two classes:

@@ -6,6 +6,8 @@
  * would mean finding them again.
  */
 
+const User = require('../models/User');
+
 /** Every account type, weakest first. Not a rank — `dev` and `mod` are peers with different names. */
 const ROLES = ['normal', 'mod', 'dev', 'admin'];
 
@@ -51,6 +53,11 @@ const canModerate = (actor, target = null) => {
   return isAdmin(actor) && !isAdmin(target);
 };
 
+/** Whether `user` may edit `listing`: its author, or an account that can moderate its author. */
+const canEditListing = (user, listing) => (
+  listing.author_id === user.id || canModerate(user, User.findById(listing.author_id))
+);
+
 /**
  * The role to badge somebody with, or null for an ordinary account.
  *
@@ -75,4 +82,5 @@ module.exports = {
   isStaff,
   isAdmin,
   canModerate,
+  canEditListing,
 };

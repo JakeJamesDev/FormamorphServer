@@ -1,6 +1,6 @@
 const World = require('../models/World');
 const User = require('../models/User');
-const { STAFF_PROTECTED, canModerate, isAdmin, isStaff } = require('../config/roles');
+const { STAFF_PROTECTED, canModerate, canEditListing, isAdmin, isStaff } = require('../config/roles');
 const { refuseInvalid } = require('../utils/codedError');
 const { saveWorldContent, saveThumbnail, deleteWorldContent, deleteThumbnail, getThumbnailBase64 } = require('../utils/fileStorage');
 const { DEFAULT_KIND, rulesFor } = require('../config/kinds');
@@ -918,8 +918,7 @@ exports.updateWorld = async (req, res, next) => {
       });
     }
 
-    // Check if user is world owner or admin
-    if (world.author_id !== req.user.id && !canModerate(req.user, User.findById(world.author_id))) {
+    if (!canEditListing(req.user, world)) {
       return res.status(403).json({
         success: false,
         error: 'Not authorized to update this world'

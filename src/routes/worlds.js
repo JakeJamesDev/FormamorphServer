@@ -7,9 +7,11 @@ const { createEntry, updateEntry, deleteEntry } = require('../controllers/change
 const { getDependencies, getDependencyContent, setDependencies, setCompatibility, getAddons, setReviewState } = require('../controllers/relationshipController');
 const { protect, staff, admin, optionalAuth } = require('../middleware/auth');
 const { requireUploadTerms } = require('../middleware/policy');
+const { requireListingEditor } = require('../middleware/listingEditor');
 const { KINDS, DEFAULT_KIND, rulesFor } = require('../config/kinds');
 const { LIKE_WINDOW_MS, LIKE_LIMIT } = require('../config/likeLimit');
-const { PUBLISH_WINDOW_MS, PUBLISH_LIMIT } = require('../config/publishLimit');
+const { PUBLISH_WINDOW_MS, PUBLISH_LIMIT, UPDATE_WINDOW_MS, UPDATE_LIMIT } = require('../config/publishLimit');
+const { COMMENT_WINDOW_MS, COMMENT_LIMIT } = require('../config/commentLimit');
 const { clientIpKeyGenerator } = require('../utils/rateLimitKey');
 const { accountLimiter } = require('../utils/accountLimiter');
 
@@ -30,7 +32,9 @@ const likeLimiter = rateLimit({
 const largeJson = express.json({ limit: '120mb' });
 const smallJson = express.json({ limit: '100kb' });
 
-const publishLimiter = accountLimiter(PUBLISH_WINDOW_MS, PUBLISH_LIMIT, 'Too much published at once. Try again later.');
+const publishLimiter = accountLimiter(PUBLISH_WINDOW_MS, PUBLISH_LIMIT, 'Too much published at once. Try again later.', { skipStaff: true });
+const updateLimiter = accountLimiter(UPDATE_WINDOW_MS, UPDATE_LIMIT, 'Too many updates at once. Try again later.', { skipStaff: true });
+const commentLimiter = accountLimiter(COMMENT_WINDOW_MS, COMMENT_LIMIT, 'Too many comments at once. Try again later.', { skipStaff: true });
 
 // Get all worlds
 router.get('/', optionalAuth, getWorlds);
@@ -94,11 +98,13 @@ router.post(
   createWorld
 );
 
-// Update world
+// Update world. Sign-in, terms, the budget and the right to edit come before the parser.
 router.put(
   '/:id',
   protect,
   requireUploadTerms,
+  updateLimiter,
+  requireListingEditor,
   largeJson,
   [
     check('name', 'Name cannot exceed 100 characters').optional().isLength({ max: 100 })
@@ -157,9 +163,11 @@ router.delete('/:id', protect, deleteWorld);
 // Get all comments for a world
 router.get('/:worldId/comments', optionalAuth, getComments);
 
-// Create new comment for a world
+// Create new comment for a world. Sign-in and the budget come before the parser.
 router.post(
   '/:worldId/comments',
+  protect,
+  commentLimiter,
   smallJson,
   [
     // Trimmed before it is checked and before it is stored: without this a body of spaces passes
@@ -167,7 +175,6 @@ router.post(
     check('content', 'Content is required').trim().not().isEmpty(),
     check('content', 'Content cannot exceed 4000 characters').isLength({ max: 4000 })
   ],
-  protect,
   createComment
 );
 
