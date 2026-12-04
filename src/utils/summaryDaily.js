@@ -69,11 +69,12 @@ const dailySections = (endDay, now) => {
   const weekBefore = read(weekBeforeDay);
   const meanDays = daysEnding(endDay, MEAN_DAYS).map(read);
   const state = stateSections(now);
+  const topRefused = refusedRequests(endDay, now);
 
   return {
-    callouts: dailyCallouts(end, weekBefore, state),
+    callouts: dailyCallouts(end, weekBefore, state, topRefused),
     end,
-    refusedRequests: refusedRequests(endDay, now),
+    refusedRequests: topRefused,
     weekBefore,
     mean: {
       from: meanDays[0].day,

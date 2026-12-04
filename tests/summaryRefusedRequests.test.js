@@ -9,6 +9,7 @@ const RefusedRequest = require('../src/models/RefusedRequest');
 const HostedRefusal = require('../src/models/HostedRefusal');
 const Setting = require('../src/models/Setting');
 const { REFUSED_REQUESTS_SINCE } = require('../src/config/refusedRequests');
+const { REFUSAL_ALERT_LEVEL } = require('../src/config/refusalAlert');
 
 /**
  * `refusedRequests` in the daily Summary, from rows seeded for a past day.
@@ -27,6 +28,7 @@ const countingSince = (day) => Setting.set(REFUSED_REQUESTS_SINCE, day);
 
 beforeEach(() => {
   db.prepare('DELETE FROM hosted_refusals').run();
+  db.prepare('DELETE FROM settings WHERE key = ?').run(REFUSAL_ALERT_LEVEL);
 });
 
 describe('refusedRequests in the daily Summary', () => {
@@ -104,5 +106,48 @@ describe('refusedRequests in the daily Summary', () => {
     const order = [...tied].sort((a, b) => (a.hash < b.hash ? -1 : 1)).map(({ index }) => index);
 
     expect(daily().refusedRequests.map((entry) => entry.notFound)).toEqual(order);
+  });
+});
+
+describe('the refused_requests_high Callout', () => {
+  const high = (options) => daily(options).callouts.filter((entry) => entry.code === 'refused_requests_high');
+  const setLevel = (count) => Setting.set(REFUSAL_ALERT_LEVEL, { count, windowMinutes: 10 });
+
+  it('is listed with a null value while the level is not set', () => {
+    countingSince('2026-11-20');
+    seed(END, 1, { notFound: 500 });
+
+    expect(high()).toEqual([{ code: 'refused_requests_high', value: null, limit: null }]);
+  });
+
+  it('is raised when the highest total is more than the level count, not when under or equal', () => {
+    countingSince('2026-11-20');
+    setLevel(10);
+    seed(END, 1, { notFound: 4, forbidden: 5 });
+    seed(END, 2, { notFound: 3 });
+    expect(high()).toEqual([]);
+
+    seed(END, 1, { forbidden: 1 });
+    expect(high()).toEqual([]);
+
+    seed(END, 1, { tooMany: 1 });
+    expect(high()).toEqual([{ code: 'refused_requests_high', value: 11, limit: 10 }]);
+  });
+
+  it('is one Callout for the day, however many networks are over', () => {
+    countingSince('2026-11-20');
+    setLevel(10);
+    [1, 2, 3].forEach((index) => seed(END, index, { notFound: 20 + index }));
+
+    expect(high()).toEqual([{ code: 'refused_requests_high', value: 23, limit: 10 }]);
+  });
+
+  it('is not raised on a counted day with none refused, nor on a day not counted', () => {
+    setLevel(1);
+    seed('2026-12-02', 1, { notFound: 50 });
+    expect(high({ endDay: '2026-12-02' })).toEqual([]);
+
+    countingSince(END);
+    expect(high()).toEqual([]);
   });
 });

@@ -270,6 +270,7 @@ snapshot from the morning it ran, and the 14-day prune deleted it on 2026-09-18.
 | Minimum client version per route | `PUT /api/settings/client_minimums` as staff | nothing, the next request reads it |
 | Active installs on or off | `PUT /api/settings/active_installs` as staff, `{"value":true}`. Off by default; turn it on only after the privacy policy that names the Daily Send and its languages (version 6) is live | nothing, the next send reads it |
 | Tier history on or off | `PUT /api/settings/tier_history` as staff, `{"value":true}`. Off by default; turn it on only after the policy that states the recording is live. Turning it on stores the time; saving on again keeps it; turning it off clears it, and the weekly Tier change counts then read null | nothing, the next Tier write reads it |
+| Refusal alert level | `PUT /api/settings/refusal_alert_level` as an admin, `{"value":{"count":200,"windowMinutes":10}}`. `count` is 1 to 100000 and `windowMinutes` is 1 to 1440; both or neither. `{"value":null}` turns the **Refusal alert** off, which is the default. Set it from the `refusedRequests` figures | nothing, the next refused request reads it; a change clears the alert's memory |
 | Bundled world and Avatar list | `src/config/bundledFingerprints.json`, copied from the client repo by its release step | commit and deploy; the server reads it once at start |
 
 ### Requiring a newer client on one route
@@ -1018,6 +1019,7 @@ Each has a `code`, a `value`, and a `limit`. To change a limit or a minimum, edi
 | `pledge_unconfirmed_near` | A link with a Tier has gone 3 days or more unconfirmed | none | days / 3 |
 | `mail_rates` | A measured rate is at its alert level or above. One Callout per rate, named in `rate`. | the mail report's 200 mails | rate / alert limit |
 | `disk_level` | A disk is at or above the storage alert's first level. One Callout per disk, named in `disk`. | none | used fraction / 0.8 |
+| `refused_requests_high` | One network's refused requests on the end day are more than the `refusal_alert_level` count. One Callout, never one per network. A daily figure, so it can rise with no Refusal alert sent. | none | highest per-network total / the level's count. Value and limit null when no level is set. |
 
 The mail, disk, and reconcile limits are those of their own alerts, in `config/mail`, `config/storage`, and `utils/reconcilePatreon`.
 
@@ -1031,7 +1033,7 @@ The scheduled task in the Claude desktop app, daily at 06:00 local, before the w
 >
 > Write a short daily health report for the owner:
 > 1. When `callouts` is empty, answer in one line: all normal for `endDay`. Stop there.
-> 2. Otherwise, the Callouts first, one line each: what it means, its `value`, and its `limit`. A null `value` means the limit is not set on the server; say so.
+> 2. Otherwise, the Callouts first, one line each: what it means, its `value`, and its `limit`. A null `value` means the limit is not set on the server; say so. For a `refused_requests_high` Callout with a null value, also print the day's `refusedRequests` in one line.
 > 3. Then one line per section: installs, Formamorph AI (calls, spend, failures, provider spend), refusals, Pause, Patreon, mail, storage, queues, and bugs filed. Compare the end day with `weekBefore` and `mean` where they exist. A null figure is not measured; never read it as zero.
 >
 > If the command fails or prints no JSON, report the error text and stop. Do not retry with a different command.

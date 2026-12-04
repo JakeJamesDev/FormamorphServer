@@ -6,6 +6,7 @@ const Setting = require('../models/Setting');
 const { HOSTED_AI, MICROS_PER_DOLLAR } = require('../config/hostedAi');
 const { CALLOUT_LIMITS: LIMITS } = require('../config/summary');
 const { ALERT_LEVELS } = require('../config/storage');
+const { REFUSAL_ALERT_LEVEL } = require('../config/refusalAlert');
 const { ALERT_AFTER_FAILURES } = require('./reconcilePatreon');
 const { shiftDay } = require('./summaryPeriods');
 
@@ -101,15 +102,26 @@ const diskLevel = ({ storage }) => {
     ? [callout('disk_level', disk.usedFraction, limit, { disk: disk.id })] : []));
 };
 
+/** One Callout for the day's highest network, against the alert level's count. Unset, it is listed with a null value. */
+const refusedRequestsHigh = (refusedRequests) => {
+  const level = Setting.get(REFUSAL_ALERT_LEVEL);
+  if (!level) return [callout('refused_requests_high', null, null)];
+  if (refusedRequests === null) return [];
+  const value = refusedRequests[0]?.total ?? 0;
+
+  return value > level.count ? [callout('refused_requests_high', value, level.count)] : [];
+};
+
 /**
  * The Callouts of the `daily` Summary.
  *
  * @param {Object} end - The end day's figures
  * @param {Object} weekBefore - The same weekday one week before
  * @param {Object} state - The state sections
+ * @param {Object[]|null} refusedRequests - The end day's highest per-network refused-request totals
  * @returns {Object[]}
  */
-const dailyCallouts = (end, weekBefore, state) => [
+const dailyCallouts = (end, weekBefore, state, refusedRequests) => [
   ...installsDrop(end, weekBefore),
   ...spendNearCeiling(end),
   ...paused(end),
@@ -120,7 +132,8 @@ const dailyCallouts = (end, weekBefore, state) => [
   ...reconcileFailing(state),
   ...pledgeUnconfirmedNear(state),
   ...mailRateCallouts(state),
-  ...diskLevel(state)
+  ...diskLevel(state),
+  ...refusedRequestsHigh(refusedRequests)
 ];
 
 /** Only against an earlier week recorded from its first day: a few recorded days against seven would raise falsely. */

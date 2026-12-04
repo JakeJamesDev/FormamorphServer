@@ -5,8 +5,8 @@ const { staffAlertEmail } = require('../config/hostedAi');
 const { SYSTEM_STATUS } = require('../config/accountDeletion');
 
 /**
- * Tell the admins about a Formamorph AI event: an in-app message to each admin account, and a mail to the
- * staff address when the environment names one.
+ * Tell the admins about an event: an in-app message to each admin account, and a mail to the staff address
+ * when the environment names one.
  *
  * Never throws: an alert rides on a request or a timer that must not fail because of it.
  *
@@ -21,7 +21,7 @@ const alertAdmins = async ({ subject, body }) => {
       .map((row) => row.id);
     Message.createForRecipients(adminIds, { senderId: null, senderAs: 'team', subject, body, severity: 'urgent' });
   } catch (error) {
-    console.error('Hosted AI admin message failed:', error);
+    console.error('Admin alert message failed:', error);
   }
 
   const to = staffAlertEmail();
@@ -29,7 +29,7 @@ const alertAdmins = async ({ subject, body }) => {
   try {
     await sendMail({ to, subject, text: body, userId: null, kind: 'alert' });
   } catch (error) {
-    console.error('Hosted AI alert mail failed:', error);
+    console.error('Admin alert mail failed:', error);
   }
 };
 

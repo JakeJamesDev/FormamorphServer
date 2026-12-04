@@ -101,8 +101,8 @@ describe('the daily Summary', () => {
     expect(summary.mean.activeInstalls).toBe(1);
     expect(summary.mean.hostedAi).toMatchObject({ calls: 0, costMicros: 0, providerMicros: null });
     // `spend_gap` reads the day before the end day, which holds nothing here.
-    expect(summary.callouts.map((entry) => entry.code)).toEqual(['spend_near_ceiling']);
-    expect(summary.callouts[0].value).toBeNull();
+    expect(summary.callouts.map((entry) => entry.code)).toEqual(['spend_near_ceiling', 'refused_requests_high']);
+    expect(summary.callouts.map((entry) => entry.value)).toEqual([null, null]);
   });
 
   it('reads a day nobody called as zero, and counts it in the mean', () => {

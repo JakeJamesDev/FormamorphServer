@@ -9,6 +9,7 @@ const { MAIL_SES_ACCOUNT, MAIL_ALERTS } = require('./mail');
 const { STORAGE_ALERTS } = require('./storage');
 const { TIER_HISTORY, TIER_HISTORY_SINCE, validateTierHistory } = require('./tierHistory');
 const { REFUSED_REQUESTS_SINCE } = require('./refusedRequests');
+const { REFUSAL_ALERT_LEVEL, validateRefusalAlertLevel } = require('./refusalAlert');
 const {
   MIN_FLAGGED, FLAGGED_SHARE, BURST_SIZE, BURST_WINDOW_MINUTES,
   validateMinFlagged, validateFlaggedShare, validateBurstSize, validateBurstWindow
@@ -71,6 +72,8 @@ const SETTINGS = {
   [BURST_WINDOW_MINUTES]: { default: 15, validate: validateBurstWindow },
   // Models, prices and proxy limits. `adminRead` hides it from moderators too: it holds cost data.
   [HOSTED_AI]: { default: HOSTED_AI_DEFAULT, validate: validateHostedAi, adminOnly: true, adminRead: true },
+  // Null is off. Admin-only, so one mod cannot silence it. `config/refusalAlert` says what it means.
+  [REFUSAL_ALERT_LEVEL]: { default: null, validate: validateRefusalAlertLevel, adminOnly: true },
   // Written only by `utils/patreon`. Internal, so the staff routes never show or take a token.
   [PATREON_CREATOR_TOKENS]: { default: null, internal: true },
   // Written only by `utils/tierNames`. Internal: the prices come from Patreon, in cents.

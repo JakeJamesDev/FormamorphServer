@@ -7,13 +7,13 @@ const {
 const { utcDay } = require('../config/time');
 const { clientAddress } = require('./clientAddress');
 const { networkHash } = require('./recordSignal');
+const { noteRefusal, sweepRefusalAlert } = require('./refusalAlert');
 
 /** Counts not yet written, keyed by day and network hash. */
 let pending = new Map();
 
-const count = (address, status) => {
+const count = (hash, status) => {
   const day = utcDay(new Date());
-  const hash = networkHash(address);
   const key = `${day}\n${hash}`;
   let row = pending.get(key);
   if (!row) {
@@ -29,14 +29,18 @@ const countRefusedRequests = (req, res, next) => {
     res.on('finish', () => {
       if (!REFUSED_STATUSES[res.statusCode]) return;
       const address = clientAddress(req);
-      if (address) count(address, res.statusCode);
+      if (!address) return;
+      const hash = networkHash(address);
+      count(hash, res.statusCode);
+      noteRefusal(hash);
     });
   }
   next();
 };
 
-/** Write the pending counts. A failed write is logged and its counts dropped; this never throws. */
+/** Write the pending counts and sweep the alert's idle networks. Never throws; a failed write is logged and dropped. */
 const flushRefusedRequests = () => {
+  sweepRefusalAlert();
   const rows = [...pending.values()];
   pending = new Map();
   if (!rows.length) return;
