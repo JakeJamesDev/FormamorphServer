@@ -1,8 +1,9 @@
 # Spec: Sign-In Name Match (server)
 
-Status: ready-for-agent
+Status: done
+Status note: Closed 2026-12-03. Tickets 01 and 02 landed here (879fd49, cf025ab); the client spec holds the close record. The full suite was red on time under load (7 tests in 5 files); those files pass alone.
 
-Client side: the formamorph repo, `docs-internal/specs/sign-in-name-match/spec.md`. That spec holds the rulings (Q1–Q10), the evidence and the user stories. This spec holds the lookup contract, the unique index and the deploy check.
+Client side: the formamorph repo, `docs-internal/specs/sign-in-name-match/spec.md`. That spec holds the rulings (Q1–Q19), the evidence and the user stories. This spec holds the lookup contract, the unique index and the deploy check.
 
 Follows `docs-internal/specs/username-spaces/` (closed). Reopens its exclusion of sign-in and forgot-password lookup (client Q15), and narrows its exclusion of a unique index on the key.
 
@@ -40,10 +41,13 @@ Sign-in and forgot password by name pick the account through the folded key, wit
 - **Index step on live data (client Q10).** The step counts folded names held by two or more unflagged accounts before it builds the index. When the count is zero, it builds. When it is not, the step flags every member of those groups but the oldest (`created_at`, then `id`), then builds. The step logs how many accounts it flagged.
 - **Refusal mapping.** `register` already answers a unique-constraint error that does not name the email column with `USERNAME_TAKEN`; the key index falls into that branch. `renameUsername` gains the same catch around its write. The rename route has no gap of its own in one process, so this catch is a backstop.
 - **Registration order.** Unchanged. The index closes the race, so the hash does not move ahead of the check.
+- **As built.** The lookup is `findAllForSignIn` and the pick is `signInAccount`, shared by `login` and `requestPasswordReset`. The index step is `usernameTwins`. The placeholder is never flagged and keeps its name (client Q16). Errors other than twin data throw from the step (client Q15). The README's route notes state the new sign-in and reset rule.
+- **Reset trim limit (client Q14).** When a tidy account holds the trimmed form of an edge-spaced name, a reset by that name mails the tidy account's own address.
+- **Test seeding (client Q17, Q18).** The user test helper takes a `renameRequired` option that sets the flag at insert. Five older tests that seeded two unflagged twins seed the newer twin flagged.
 
 ## Testing Decisions
 
-- Tests call the routes and read HTTP replies and stored rows. No test reads a private helper. Prior art: the `usernameKey` and `usernameRename` test files.
+- Tests call the routes and read HTTP replies and stored rows. Prior art: the `usernameKey` and `usernameRename` test files. Two tests go below the routes, because no route can show what they check: one reads the query plan of the sign-in lookup, and one fakes the uniqueness check to reach the rename route's backstop, which one process cannot reach.
 - Sign-in table: one account "Jake James" signs in as "Jake James", "jake james", "Jake James " with an edge space, "Jake  James" with a double space, and "Jake_James". A wrong password with each spelling returns 401.
 - The existing test that refuses the underscore form at sign-in is rewritten to the new rule.
 - Twins: a flagged twin and an unflagged holder. The exact name of each reaches that account. An inexact spelling reaches the unflagged one.
@@ -71,7 +75,8 @@ Sign-in and forgot password by name pick the account through the folded key, wit
   cd /srv/formamorph/app && node -e "const d=new (require('better-sqlite3'))('/srv/formamorph/data/exotic-dangerous.db',{readonly:true});console.log(d.prepare('SELECT COUNT(*) AS n FROM (SELECT username_key FROM users WHERE username_rename_required = 0 GROUP BY username_key HAVING COUNT(*) > 1)').get())"
   ```
 
-  It returned 0 on 2026-12-03, and the index built on an in-memory copy of the live names.
+  It returned 0 on 2026-12-03, and the index built on an in-memory copy of the live names. The server notes also say that a rollback does not clear a flag the step set.
 - The server ticket deploys on its own. Released clients send the typed name unchanged, so they gain the tolerant match at once.
 - With the index in place, any statement that clears the rename flag on a twin is refused. Only `renameFlagged` clears a flag today.
 - Production runs one Node process. The index holds for more than one.
+- The `init-db` script looks up the admin name byte for byte. If an unflagged account holds another spelling of that name, the script fails on the index. The server boot does not run it.
