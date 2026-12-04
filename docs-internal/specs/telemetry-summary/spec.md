@@ -191,6 +191,7 @@ Rulings from the discussion:
 - **Per-Tier use.** A call counts under the Tier on its own row. A week with any day past the usage retention cutoff is null, never a partial sum.
 - **Funnel.** One count per step and source. A week before the first stored funnel day is null.
 - **Canceled supporters.** Each subject whose week nets to `canceled` gets an entry under a label such as `c1`. The entry has the Tier it left, a tenure range, and its Formamorph AI use in the 14 days before the change.
+- **Two Tiers.** The entry's Tier is the Tier of the week's net change, so the entries add up to the week's counts. The entry also has the Tier held at the cancel, which differs after a downgrade in the same week. The budget share uses the Tier held at the cancel.
 - **Tenure range.** Under 1 month, 1 to 3 months, 3 to 12 months, over 12 months, or unknown. It comes from the pledge start on the Tier change row.
 - **Use figures.** Active days, turns, calls, failed calls per cause, refusals per Refusal code, first-token median, spend as a share of two weeks of the Tier's budget at today's setting, last active day, and last client version.
 - **Limits of the figures.** A refusal stored with no Spend subject is not included; `pledge_unconfirmed` is one. Use under a Grant has the Grant's own subject and is not included; the entry says when the linked account holds a live Grant.
