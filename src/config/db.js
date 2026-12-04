@@ -14,8 +14,12 @@ if (mayCreate && DB_PATH !== ':memory:') {
   fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
 }
 
+// Set by the Summary script only. It also turns statement logging off, so the script prints JSON only.
+const readOnly = process.env.DB_READONLY === '1';
+
 const db = new Database(DB_PATH, {
-  verbose: process.env.NODE_ENV === 'development' ? console.log : null
+  readonly: readOnly,
+  verbose: process.env.NODE_ENV === 'development' && !readOnly ? console.log : null
 });
 
 db.pragma('foreign_keys = ON');

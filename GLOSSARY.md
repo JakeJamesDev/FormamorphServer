@@ -133,6 +133,13 @@ The words the code uses, so a reader and a reviewer mean the same thing by them.
 | **Month Key** | The random secret of one UTC calendar month, made on its first Daily Send. A Daily Send stores only the HMAC-SHA256 of the Install id under it, so a hash matches its Install only while the key exists. No route returns it. |
 | **Month Close** | The retention sweep's step that turns each past UTC month into totals: one count per day, and one per month that counts each hash once under its first row. In the same transaction it deletes the month's rows and every older Month Key. A month that has totals is never counted again; rows that reach it later are deleted. The admin route reads closed and live periods the same. |
 
+## Summaries
+
+| Term | Meaning |
+|---|---|
+| **Summary** | One JSON document of one kind (`daily`, `weekly`, `bugs`), built read-only by `npm run --silent summary`. Scheduled tasks on the owner's machine read it over SSH and write a report. It holds counts and bug report text, never an account id, Patreon user ID, Spend subject, username, or email. A value with no measurement is null, never zero. |
+| **Callout** | One entry in a Summary's `callouts` list: a code, the value, and the limit it passed. An empty list means nothing is outside its limits. A Callout whose limit is not set has a null value. |
+
 ## Settings
 
 | Term | Meaning |

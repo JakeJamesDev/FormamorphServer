@@ -78,6 +78,29 @@ export function seedLikes(worldId, users) {
 }
 
 /**
+ * Seed one Feedback thread straight into the table, at the times given, with `replies` comments.
+ *
+ * @param {Object} fields - Thread columns; `reporter` is a seeded user
+ * @returns {{ id: string, number: number }} The stored thread
+ */
+export function seedFeedback({
+  type = 'bug', reporter = null, title = 'A thread', body = 'What happened', category = 'other', status = 'open',
+  diagnostics = {}, createdAt = new Date().toISOString(), updatedAt = createdAt, replies = 0
+} = {}) {
+  const id = uuidv4();
+  const { number } = db.prepare('SELECT COALESCE(MAX(number), 0) + 1 AS number FROM feedback').get();
+  db.prepare(`
+    INSERT INTO feedback (id, number, type, reporter_id, title, category, body, status, diagnostics, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(id, number, type, reporter?.id ?? null, title, category, body, status, JSON.stringify(diagnostics), createdAt, updatedAt);
+  for (let index = 0; index < replies; index += 1) {
+    db.prepare('INSERT INTO feedback_comments (id, feedback_id, author_id, body, created_at) VALUES (?, ?, ?, ?, ?)')
+      .run(uuidv4(), id, reporter?.id ?? null, `Reply ${index + 1}`, updatedAt);
+  }
+  return { id, number };
+}
+
+/**
  * A bearer header for a seeded user, signed with the same secret `protect` verifies against.
  *
  * The session generation is read at call time rather than captured, because suspending or demoting an

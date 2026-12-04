@@ -252,6 +252,30 @@ const Feedback = {
   findById: (id) => db.prepare(`${FEEDBACK_SELECT} WHERE r.id = ?`).get(id),
 
   /**
+   * Bug reports in these statuses, oldest first, with no reporter. Of the diagnostics, only a text
+   * version and platform; the client sets them, so any other shape reads as null.
+   *
+   * @param {Object} filter
+   * @param {Array<string>} filter.statuses - Bug statuses to list whatever their age
+   * @param {Array<string>} filter.recentStatuses - Bug statuses to list only when updated at or after `updatedSince`
+   * @param {string} filter.updatedSince - An ISO time
+   * @returns {Array<Object>} `{ number, title, body, category, status, client_version, platform,
+   *   created_at, updated_at, replies }` rows
+   */
+  bugsByStatus: ({ statuses, recentStatuses, updatedSince }) => db.prepare(`
+    SELECT r.number, r.title, r.body, r.category, r.status,
+           CASE WHEN json_type(r.diagnostics, '$.version') = 'text' THEN json_extract(r.diagnostics, '$.version') END AS client_version,
+           CASE WHEN json_type(r.diagnostics, '$.platform') = 'text' THEN json_extract(r.diagnostics, '$.platform') END AS platform,
+           r.created_at, r.updated_at,
+           (SELECT COUNT(*) FROM feedback_comments c WHERE c.feedback_id = r.id) AS replies
+    FROM feedback r
+    WHERE r.type = 'bug'
+      AND (r.status IN (SELECT value FROM json_each(@statuses))
+           OR (r.status IN (SELECT value FROM json_each(@recentStatuses)) AND r.updated_at >= @updatedSince))
+    ORDER BY r.number ASC
+  `).all({ statuses: JSON.stringify(statuses), recentStatuses: JSON.stringify(recentStatuses), updatedSince }),
+
+  /**
    * Read one thread by its number.
    * @param {number} number - The thread number
    * @returns {Object|undefined} The row, or undefined when there is no such thread

@@ -23,6 +23,7 @@
     "live:hosted-ai": "node src/utils/runHostedLive.js",
     "read-leak":"node src/utils/runReadLeak.js",
     "publish-supporter": "node src/utils/runPublishSupporter.js",
+    "summary": "node src/utils/runSummary.js",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage"

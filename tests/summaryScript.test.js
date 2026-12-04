@@ -1,0 +1,106 @@
+import { describe, it, expect } from 'vitest';
+import { spawnSync } from 'child_process';
+import { fileURLToPath } from 'url';
+import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
+import { createRequire } from 'module';
+import { db, migrate, scratchDir } from './context.js';
+
+const require = createRequire(import.meta.url);
+const Database = require('better-sqlite3');
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+
+/** A migrated file database holding one open bug from a named reporter. */
+const liveDatabase = () => {
+  const dir = scratchDir('fms-summary-');
+  const file = path.join(dir, 'live.db');
+  const live = new Database(file);
+  migrate(live);
+  live.prepare("INSERT INTO users (id, username, password, account_type) VALUES ('reporter-id', 'reporter-name', 'x', 'normal')").run();
+  live.prepare(`
+    INSERT INTO feedback (id, number, type, reporter_id, title, category, body, status, diagnostics, created_at, updated_at)
+    VALUES ('bug-id', 1, 'bug', 'reporter-id', 'Crash on load', 'crash', 'It crashed', 'open',
+            '{"version":"2.8.0","platform":"desktop","system":"SecretOS"}', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z')
+  `).run();
+  live.close();
+  return { dir, file };
+};
+
+const hash = (file) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+
+/** Run the script as the scheduled task does, on a development shell, with no local `.env`. */
+const runSummary = (file, args) => {
+  const dir = path.dirname(file);
+  const env = { ...process.env, ENV_FILE: path.join(dir, 'missing.env'), DB_PATH: file, NODE_ENV: 'development' };
+  delete env.DB_READONLY;
+  const result = spawnSync(process.execPath, [path.join(ROOT, 'src/utils/runSummary.js'), ...args], {
+    cwd: dir, env, encoding: 'utf8', timeout: 15000
+  });
+  return { code: result.status, stdout: result.stdout, stderr: result.stderr };
+};
+
+describe('npm run summary', () => {
+  it('prints the bugs Summary as JSON only and leaves the database file unchanged', () => {
+    const { file } = liveDatabase();
+    const before = hash(file);
+
+    const { code, stdout, stderr } = runSummary(file, ['--kind', 'bugs']);
+
+    expect(code, stderr).toBe(0);
+    const summary = JSON.parse(stdout);
+    expect(summary.kind).toBe('bugs');
+    expect(summary.bugs.open.waitsOnUs).toMatchObject([{ number: 1, title: 'Crash on load', clientVersion: '2.8.0' }]);
+    for (const value of ['reporter-id', 'reporter-name', 'SecretOS']) expect(stdout).not.toContain(value);
+    expect(hash(file)).toBe(before);
+    expect(fs.readdirSync(path.dirname(file)).sort()).toEqual(['live.db']);
+  });
+
+  it('reads a WAL database while the app holds it open, and the app keeps writing', () => {
+    const { file } = liveDatabase();
+    const app = new Database(file);
+    app.pragma('journal_mode = WAL');
+    app.prepare("UPDATE feedback SET status = 'confirmed' WHERE id = 'bug-id'").run();
+
+    const { code, stdout, stderr } = runSummary(file, ['--kind', 'bugs']);
+    app.prepare("UPDATE feedback SET status = 'need_info' WHERE id = 'bug-id'").run();
+    app.close();
+
+    expect(code, stderr).toBe(0);
+    expect(JSON.parse(stdout).bugs.open.waitsOnUs).toMatchObject([{ status: 'confirmed' }]);
+  });
+
+  it.each([
+    ['an unknown kind', ['--kind', 'monthly']],
+    ['a missing kind', []],
+    ['a kind with no value', ['--kind']],
+    ['a flag it does not take', ['--kind', 'bugs', '--until', '2026-12-01']]
+  ])('prints the usage line and exits non-zero for %s, before it looks for a database', (_, args) => {
+    const file = path.join(scratchDir('fms-summary-'), 'missing.db');
+
+    const { code, stdout, stderr } = runSummary(file, args);
+
+    expect(code).not.toBe(0);
+    expect(stdout).toBe('');
+    expect(stderr.trim()).toBe('Usage: npm run --silent summary -- --kind <bugs>');
+  });
+});
+
+describe('the read-only switch', () => {
+  it('makes the database module refuse a write', () => {
+    const { dir, file } = liveDatabase();
+    const probe = `const db = require(${JSON.stringify(path.join(ROOT, 'src/config/db'))});
+      try { db.prepare("DELETE FROM feedback").run(); console.log('wrote'); } catch (error) { console.log(error.code); }`;
+
+    const result = spawnSync(process.execPath, ['-e', probe], {
+      cwd: dir, env: { ...process.env, DB_PATH: file, DB_READONLY: '1' }, encoding: 'utf8', timeout: 15000
+    });
+
+    expect(result.stdout.trim()).toBe('SQLITE_READONLY');
+  });
+
+  it('is off in the app', () => {
+    expect(db.readonly).toBe(false);
+  });
+});
