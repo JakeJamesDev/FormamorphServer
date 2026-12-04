@@ -180,6 +180,8 @@ Every check that can refuse runs before the body parser. The orders are:
 ### Request log
 
 - A logged URL keeps its path and its query keys, with every value removed: `?token=&page=`.
+- A key is the text before the first `=` of a segment. Keys are logged as sent: not decoded, in order, repeats kept (`?a=&a=`).
+- **A segment with no `=` is dropped.** Its text can be a secret, such as a bare token. A query that holds only such segments logs as a bare `?`, so the line still shows that a query was sent. (Ruling for ticket 04, 2026-12-04.)
 - This covers both log classes, the journal and the routine day files. Routine lines are classed by path, so nothing else changes.
 - The existing request-log tests assert query values. They change with this.
 
