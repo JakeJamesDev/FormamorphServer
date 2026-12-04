@@ -1,9 +1,15 @@
 const db = require('../config/db');
 const bcrypt = require('bcryptjs');
+const crypto = require('crypto');
 const { v4: uuidv4 } = require('uuid');
 const { PLACEHOLDER_ID } = require('../config/accountDeletion');
 const { foldedAddress } = require('../utils/emailAddress');
 const { collapseUsername, foldedUsernameSql } = require('../config/username');
+
+const PASSWORD_HASH_COST = 10;
+
+// A real hash that no password matches. Same cost as a stored one, so comparing against it takes as long.
+const UNMATCHED_HASH = bcrypt.hashSync(crypto.randomBytes(32).toString('hex'), PASSWORD_HASH_COST);
 
 /**
  * User model
@@ -258,7 +264,7 @@ const User = {
       const userId = uuidv4();
       
       // Hash password
-      const salt = await bcrypt.genSalt(10);
+      const salt = await bcrypt.genSalt(PASSWORD_HASH_COST);
       const hashedPassword = await bcrypt.hash(userData.password, salt);
       
       // Insert user into database
@@ -357,7 +363,7 @@ const User = {
    * @returns {Promise<boolean>} Whether a row was written
    */
   setPassword: async (id, newPassword) => {
-    const salt = await bcrypt.genSalt(10);
+    const salt = await bcrypt.genSalt(PASSWORD_HASH_COST);
     const hashedPassword = await bcrypt.hash(newPassword, salt);
 
     return db.prepare(`
@@ -608,6 +614,16 @@ const User = {
    */
   matchPassword: async (enteredPassword, hashedPassword) => {
     return await bcrypt.compare(enteredPassword, hashedPassword);
+  },
+
+  /**
+   * Spend one compare for a sign-in that has no account, so it takes as long as a wrong password.
+   * @param {string} enteredPassword - Plain text password
+   * @returns {Promise<boolean>} Always false
+   */
+  matchNoPassword: async (enteredPassword) => {
+    await bcrypt.compare(enteredPassword, UNMATCHED_HASH);
+    return false;
   }
 };
 

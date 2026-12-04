@@ -4,9 +4,10 @@ const { check } = require('express-validator');
 const { register, login, getMe, renameUsername, changePassword, requestAccountDeletion, verifyEmail, setEmail, resendVerification, requestPasswordReset, resetPassword } = require('../controllers/authController');
 const { protect, protectBeforePolicy, protectDeletionRequest, protectRename } = require('../middleware/auth');
 const { refuseBlockedAddress } = require('../middleware/addressBlock');
-const { clientIpKeyGenerator, resetAccountKeyGenerator } = require('../utils/rateLimitKey');
+const { clientIpKeyGenerator, resetAccountKeyGenerator, signInAddressKeyGenerator, signInTypedAddress } = require('../utils/rateLimitKey');
 const { MAIL_LIMIT, MAIL_WINDOW_MS, RESET_LIMIT, RESET_WINDOW_MS } = require('../config/mail');
 const { PASSWORD_MIN_LENGTH, PASSWORD_RULE } = require('../config/password');
+const { SIGN_IN_ADDRESS_LIMIT, SIGN_IN_ADDRESS_WINDOW_MS } = require('../config/signIn');
 
 const router = express.Router();
 
@@ -47,6 +48,19 @@ const resetRequestLimiter = rateLimit({
   skipFailedRequests: true,
   keyGenerator: resetAccountKeyGenerator,
   message: { success: false, error: 'Too many reset requests. Try again later.' }
+});
+
+// The second budget on sign-in, for a typed email address only. See `config/signIn`. A sign-in that
+// succeeds is refunded, so only wrong passwords spend it.
+const signInAddressLimiter = rateLimit({
+  windowMs: SIGN_IN_ADDRESS_WINDOW_MS,
+  limit: SIGN_IN_ADDRESS_LIMIT,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skipSuccessfulRequests: true,
+  skip: (req) => !signInTypedAddress(req),
+  keyGenerator: signInAddressKeyGenerator,
+  message: { success: false, error: 'Too many attempts, please try again later' }
 });
 
 // Register user
@@ -104,16 +118,9 @@ router.post(
   resetPassword
 );
 
-// Login user
-router.post(
-  '/login',
-  authLimiter,
-  [
-    check('username', 'Username is required').not().isEmpty(),
-    check('password', 'Password is required').exists()
-  ],
-  login
-);
+// Sign in with a username or an email address. The controller answers a missing field as it answers a
+// wrong one, so the route validates nothing.
+router.post('/login', authLimiter, signInAddressLimiter, login);
 
 // Get current user
 router.get('/me', protect, getMe);

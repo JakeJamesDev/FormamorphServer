@@ -9,12 +9,19 @@ const { foldedUsername } = require('../config/username');
 // dodge a limit; that normalization is a bucketing rule and belongs here rather than in the shared resolver.
 const clientIpKeyGenerator = (req) => ipKeyGenerator(clientAddress(req));
 
-// Bucket a reset request by the typed name, so every spelling that reaches one account shares one budget.
-// The fold changes an address only by its case. Hashed, so the limiter's memory holds no readable addresses.
-const resetAccountKeyGenerator = (req) => {
-  const folded = foldedUsername(addressGiven(req.body && req.body.account) || '');
+// Bucket by a typed name, so every spelling that reaches one account shares one budget. The fold changes
+// an address only by its case. Hashed, so the limiter's memory holds no readable addresses.
+const typedNameKey = (bucket, typed) => {
+  const folded = foldedUsername(addressGiven(typed) || '');
 
-  return `reset:${crypto.createHash('sha256').update(folded).digest('hex')}`;
+  return `${bucket}:${crypto.createHash('sha256').update(folded).digest('hex')}`;
 };
 
-module.exports = { clientIpKeyGenerator, resetAccountKeyGenerator };
+const resetAccountKeyGenerator = (req) => typedNameKey('reset', req.body && req.body.account);
+
+const signInAddressKeyGenerator = (req) => typedNameKey('sign-in', req.body && req.body.username);
+
+/** Whether a sign-in typed an email address and not a username. */
+const signInTypedAddress = (req) => (addressGiven(req.body && req.body.username) || '').includes('@');
+
+module.exports = { clientIpKeyGenerator, resetAccountKeyGenerator, signInAddressKeyGenerator, signInTypedAddress };

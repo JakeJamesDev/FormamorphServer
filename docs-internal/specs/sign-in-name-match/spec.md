@@ -63,7 +63,7 @@ Sign-in and forgot password by name pick the account through the folded key, wit
 ## Out of Scope
 
 - A unique index over all accounts.
-- Sign-in by email address.
+- Sign-in by email address. Reopened 2026-12-04 at the user's request, after a player reported typing an address at sign-in; built as a quick change, see the README's "Password reset" section.
 - Moving the password hash ahead of the uniqueness check.
 - Any change to the username rule, the fold or the rename gate setting.
 

@@ -186,27 +186,20 @@ exports.login = async (req, res, next) => {
   try {
     const { username, password } = req.body;
 
-    // Check if user exists
-    const user = signInAccount(username);
-    if (!user) {
-      return res.status(401).json({
-        success: false,
-        error: 'Invalid credentials'
-      });
-    }
+    // A username or an email address. The name wins, because a flagged name from before the username
+    // rule can read as an address another account holds, and that account must not take its sign-in.
+    // Both lookups run whichever one hits, so the two cost the same.
+    const byName = signInAccount(username);
+    const byAddress = User.findByEmail(username);
+    const found = byName || byAddress;
 
-    // The reserved `[deleted user]` row is an owner for other people's work, never a session. Refused
-    // before the password is compared, and with the same wording as a wrong one, so nobody can tell the
-    // reserved name from a name nobody has taken.
-    if (user.status === SYSTEM_STATUS) {
-      return res.status(401).json({
-        success: false,
-        error: 'Invalid credentials'
-      });
-    }
+    // The reserved `[deleted user]` row is an owner for other people's work, never a session.
+    const user = found && found.status !== SYSTEM_STATUS ? found : null;
 
-    // Check if password matches
-    const isMatch = await User.matchPassword(password, user.password);
+    // Every refusal costs one compare and reads the same, so neither the wording nor the time tells a
+    // wrong password from a name or address nobody holds.
+    const isMatch = typeof password === 'string'
+      && (user ? await User.matchPassword(password, user.password) : await User.matchNoPassword(password));
     if (!isMatch) {
       return res.status(401).json({
         success: false,
@@ -536,8 +529,7 @@ exports.requestPasswordReset = async (req, res, next) => {
     }
 
     // Either kind of name, because the player has forgotten a password and may well have forgotten which
-    // address they used. A name that is somebody's username and somebody else's address cannot happen:
-    // the address column holds addresses, and no username is one.
+    // address they used. The address wins, so the mail goes to the account that holds the address typed.
     const typed = addressGiven(req.body.account);
 
     // Both lookups run whichever one hits, so the two branches cost the same. Skipping the second on a

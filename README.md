@@ -173,7 +173,7 @@ server/
 
 ### Authentication
 - `POST /api/auth/register` - Register a new user. `email` is optional; a taken one is refused with `EMAIL_TAKEN`, one sure to bounce with `EMAIL_INVALID`. `username` is trimmed and its space runs collapsed, then must be 3–20 letters, numbers, spaces, `_` or `-` and unused under the folded key (see "Username rule"); refusals carry `USERNAME_INVALID` or `USERNAME_TAKEN` (see "Refusals a client acts on")
-- `POST /api/auth/login` - Login and get JWT token
+- `POST /api/auth/login` - Login and get JWT token. Body: `username`, which takes a username or an email address, and `password`
 - `POST /api/auth/change-password` - Change password
 - `POST /api/auth/delete-account` - Ask for this account to be erased after a seven-day Grace Period. Body: `password` and `deleteContent` (no default). Answers `deletionScheduledFor`
 - `POST /api/auth/verify-email` - Prove an email address. Body: the `token` out of the mailed link
@@ -223,6 +223,13 @@ their address or their username.
 
 Sign-in and this route accept a username in any capitals, with extra spaces or with `_` for a space. The
 exact stored name wins.
+
+Sign-in accepts an email address in the same field, verified or not. A username wins over an address,
+because a flagged name from before the username rule can read as an address another account holds. Every
+refused sign-in answers `401 Invalid credentials` after one password compare, whether or not an account
+matched. A typed address has a second budget under the per-IP one: **ten refused sign-ins per address per
+15 minutes** (`config/signIn.js`). A typed username has none, because usernames are public and a budget on
+one would let anybody keep its owner out.
 
 **Every request answers `200 {"success": true}`** — a verified account, an account that never proved its
 address, and a name nobody has all get the same body, and the answer goes out before any mail is attempted
