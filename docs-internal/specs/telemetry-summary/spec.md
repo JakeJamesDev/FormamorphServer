@@ -241,7 +241,7 @@ Two seams:
    - A canceled entry covers 14 days and no more. Its tenure is a range.
    - The baseline excludes canceled subjects and subjects with no call.
    - The bugs Summary sorts each status into its group, leaves out the reporter, and lists an ended bug only inside 7 days.
-   - Supporter sections are null before the first closed day.
+   - The sections built from Tier changes are null before the first recorded or closed day. Supporter counts show from the first read while recording is on, because a count is a snapshot of one read.
 2. **The Patreon reconcile and webhook, driven with an injected member list and observed through the Summary.** Prior art: the Patreon reconcile and webhook tests.
    - A member who leaves the list is one `canceled`.
    - An hourly reconcile with no change adds nothing.
