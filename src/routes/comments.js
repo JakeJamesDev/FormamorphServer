@@ -1,12 +1,12 @@
 const express = require('express');
 const { check } = require('express-validator');
 const { getComment, updateComment, deleteComment } = require('../controllers/commentController');
-const { protect } = require('../middleware/auth');
+const { protect, optionalAuth } = require('../middleware/auth');
 
 const router = express.Router();
 
 // Get single comment
-router.get('/:id', getComment);
+router.get('/:id', optionalAuth, getComment);
 
 // Update comment
 router.put(

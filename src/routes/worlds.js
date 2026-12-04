@@ -9,7 +9,9 @@ const { protect, staff, admin, optionalAuth } = require('../middleware/auth');
 const { requireUploadTerms } = require('../middleware/policy');
 const { KINDS, DEFAULT_KIND, rulesFor } = require('../config/kinds');
 const { LIKE_WINDOW_MS, LIKE_LIMIT } = require('../config/likeLimit');
+const { PUBLISH_WINDOW_MS, PUBLISH_LIMIT } = require('../config/publishLimit');
 const { clientIpKeyGenerator } = require('../utils/rateLimitKey');
+const { accountLimiter } = require('../utils/accountLimiter');
 
 const router = express.Router();
 
@@ -27,6 +29,8 @@ const likeLimiter = rateLimit({
 // envelope around a world at the limit are never refused by the parser first.
 const largeJson = express.json({ limit: '120mb' });
 const smallJson = express.json({ limit: '100kb' });
+
+const publishLimiter = accountLimiter(PUBLISH_WINDOW_MS, PUBLISH_LIMIT, 'Too much published at once. Try again later.');
 
 // Get all worlds
 router.get('/', optionalAuth, getWorlds);
@@ -56,9 +60,13 @@ router.put('/:id/compatibility', smallJson, protect, setCompatibility);
 router.get('/:id/addons', optionalAuth, getAddons);
 router.put('/:id/addons/:componentId/review', smallJson, protect, setReviewState);
 
-// Create new world
+// Create new world. Sign-in, terms and the budget come before the parser, so a refused request never
+// costs a large parse.
 router.post(
   '/',
+  protect,
+  requireUploadTerms,
+  publishLimiter,
   largeJson,
   [
     check('name', 'Name is required').not().isEmpty(),
@@ -83,20 +91,18 @@ router.post(
       return true;
     })
   ],
-  protect,
-  requireUploadTerms,
   createWorld
 );
 
 // Update world
 router.put(
   '/:id',
+  protect,
+  requireUploadTerms,
   largeJson,
   [
     check('name', 'Name cannot exceed 100 characters').optional().isLength({ max: 100 })
   ],
-  protect,
-  requireUploadTerms,
   updateWorld
 );
 

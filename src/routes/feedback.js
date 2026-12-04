@@ -1,5 +1,4 @@
 const express = require('express');
-const rateLimit = require('express-rate-limit');
 const {
   createThread,
   getThreads,
@@ -20,22 +19,10 @@ const {
   resolveLinks
 } = require('../controllers/feedbackController');
 const { protect, protectWhenSent, staff } = require('../middleware/auth');
-const { clientIpKeyGenerator } = require('../utils/rateLimitKey');
+const { accountLimiter } = require('../utils/accountLimiter');
 const { refuseBlockedAddress } = require('../middleware/addressBlock');
 
 const router = express.Router();
-
-// Keyed on the account, not the address: these routes need a sign-in, so the account is the meaningful unit,
-// and an IP key would throttle a whole household or campus as one. The IP is only the fallback for a
-// request that somehow reaches here unauthenticated, which `protect` should already have refused.
-const accountLimiter = (windowMs, limit, error) => rateLimit({
-  windowMs,
-  limit,
-  standardHeaders: true,
-  legacyHeaders: false,
-  keyGenerator: (req) => (req.user ? `user:${req.user.id}` : clientIpKeyGenerator(req)),
-  message: { success: false, error }
-});
 
 // Filing is the one route here a user can spam, and everything filed costs someone's attention to read.
 // Reading, voting and commenting are left to the global limit — those are normal traffic on a thread.

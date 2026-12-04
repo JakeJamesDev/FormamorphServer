@@ -67,7 +67,8 @@ exports.getComment = async (req, res, next) => {
   try {
     const comment = Comment.findByIdWithAuthor(req.params.id);
 
-    if (!comment) {
+    // A comment follows its listing: the same 404 as the thread, so an id is no side door.
+    if (!comment || !World.isVisibleTo(World.findById(comment.world_id), req.user)) {
       return res.status(404).json({
         success: false,
         error: 'Comment not found'

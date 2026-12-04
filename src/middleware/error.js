@@ -6,7 +6,13 @@
  * @param {Function} next - Express next function
  */
 const errorHandler = (err, req, res, next) => {
-  console.error(err);
+  const clientStatus = err.status || err.statusCode;
+  // A refused request logs its kind only: a parser error carries the raw body, which can hold a password.
+  if (clientStatus >= 400 && clientStatus < 500) {
+    console.error(`${err.type || err.name} ${clientStatus} ${req.method} ${req.path}`);
+  } else {
+    console.error(err);
+  }
 
   // Default error message and status code
   let message = 'Server Error';
