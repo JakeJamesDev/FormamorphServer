@@ -15,7 +15,9 @@ const CALLOUT_LIMITS = {
   spendNearCeiling: { limit: 0.8 },
   spendGap: { limit: 0.1, minRecordedMicros: MICROS_PER_DOLLAR },
   failureRate: { limit: 0.05, minCalls: 50 },
-  refusalsRise: { multiple: 2, minRefusals: 20 }
+  refusalsRise: { multiple: 2, minRefusals: 20 },
+  pledgeUnconfirmedNear: { limitDays: 3 },
+  crashReports: { limit: 2 }
 };
 
 /** Each open bug status, by who the bug waits on. */

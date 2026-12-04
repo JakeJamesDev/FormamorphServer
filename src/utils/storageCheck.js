@@ -338,6 +338,31 @@ const daysUntilFull = (rows, disk, now) => {
 };
 
 /**
+ * Each disk as the last storage check stored it, with its forecast. Reads no filesystem and no R2.
+ *
+ * @param {Date} now - The clock
+ * @returns {{ measuredAt: string, disks: { id: string, usedFraction: number, daysUntilFull: (number|null) }[] }|null}
+ *   Null when no disk was ever measured
+ */
+const storedDisks = (now) => {
+  const latest = StorageDay.latestDisks();
+  if (!latest.length) return null;
+
+  const byId = new Map();
+  for (const { name, bytes } of latest) {
+    const [, id, part] = name.match(/^disk:(.+):(total|used)$/) || [];
+    if (id) byId.set(id, { ...byId.get(id), [part]: bytes });
+  }
+
+  const rows = StorageDay.since(dayOffset(now, FORECAST_WINDOW_DAYS - 1));
+  const disks = [...byId]
+    .filter(([, { total, used }]) => total > 0 && used !== undefined)
+    .map(([id, { total, used }]) => ({ id, usedFraction: used / total, daysUntilFull: daysUntilFull(rows, { id, total }, now) }));
+
+  return { measuredAt: latest.reduce((newest, row) => (row.measuredAt > newest ? row.measuredAt : newest), ''), disks };
+};
+
+/**
  * The admin storage report: the disks now, each part as the last run measured it, whether a vacuum fits,
  * the stored history per UTC day with downloads, and the days until each disk is full.
  *
@@ -358,4 +383,4 @@ const buildStorageReport = async (days = REPORT_DEFAULT_DAYS, now = new Date()) 
   return { disks, parts, vacuumFits: await vacuumFits(), r2: buildR2Report(stored), days: historyDays(rows, days, now), forecast };
 };
 
-module.exports = { checkStorage, startStorageMonitor, buildStorageReport, setProbe, resetProbe };
+module.exports = { checkStorage, startStorageMonitor, buildStorageReport, storedDisks, setProbe, resetProbe };

@@ -128,6 +128,15 @@ const PatreonLink = {
   },
 
   /**
+   * The oldest confirmation among links with a tier: `checked_at`, or `created_at` for a link never checked.
+   *
+   * @returns {string|null} An ISO time, or null with no tiered link
+   */
+  oldestTieredCheck: () => db.prepare(`
+    SELECT MIN(COALESCE(checked_at, created_at)) FROM patreon_links WHERE tier IS NOT NULL
+  `).pluck().get() ?? null,
+
+  /**
    * Set the tier of every link in one transaction.
    *
    * @param {Function} stateOf - Patreon user ID to `{ tier, pledgeStart }`

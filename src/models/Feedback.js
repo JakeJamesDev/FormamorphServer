@@ -276,6 +276,20 @@ const Feedback = {
   `).all({ statuses: JSON.stringify(statuses), recentStatuses: JSON.stringify(recentStatuses), updatedSince }),
 
   /**
+   * Bug reports and crash bug reports filed per UTC day from `since` up to `before`. A day with none has no row.
+   *
+   * @param {string} since - An ISO time, inclusive
+   * @param {string} before - An ISO time, exclusive
+   * @returns {Array<{ day: string, bugs: number, crashes: number }>}
+   */
+  bugsFiledDays: (since, before) => db.prepare(`
+    SELECT substr(created_at, 1, 10) AS day, COUNT(*) AS bugs, COALESCE(SUM(category = 'crash'), 0) AS crashes
+    FROM feedback
+    WHERE type = 'bug' AND created_at >= ? AND created_at < ?
+    GROUP BY day
+  `).all(since, before),
+
+  /**
    * Read one thread by its number.
    * @param {number} number - The thread number
    * @returns {Object|undefined} The row, or undefined when there is no such thread

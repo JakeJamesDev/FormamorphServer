@@ -30,6 +30,16 @@ const StorageDay = {
   since: (firstDay) => db.prepare('SELECT day, name, bytes, files FROM storage_days WHERE day >= ?').all(firstDay),
 
   /**
+   * The disk rows of the newest day that has any, so every disk comes from one run's day.
+   *
+   * @returns {{ name: string, bytes: number, measuredAt: string }[]} The rows, empty with no disk measured
+   */
+  latestDisks: () => db.prepare(`
+    SELECT name, bytes, measured_at AS measuredAt FROM storage_days
+    WHERE name LIKE 'disk:%' AND day = (SELECT MAX(day) FROM storage_days WHERE name LIKE 'disk:%')
+  `).all(),
+
+  /**
    * The newest row of each name, from any day.
    *
    * @returns {Map<string, { bytes: number, files: (number|null), measuredAt: string }>} By name

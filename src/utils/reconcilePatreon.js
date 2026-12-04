@@ -111,5 +111,5 @@ const reconcilePatreon = async () => {
 const startPatreonReconciler = () => hourly(reconcilePatreon);
 
 module.exports = {
-  READ_WAIT_MS, reconcilePatreon, refreshLinksFromMembers, requestMemberRead, startPatreonReconciler
+  ALERT_AFTER_FAILURES, READ_WAIT_MS, reconcilePatreon, refreshLinksFromMembers, requestMemberRead, startPatreonReconciler
 };

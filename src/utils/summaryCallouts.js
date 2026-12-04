@@ -5,6 +5,8 @@ const HostedProviderSpend = require('../models/HostedProviderSpend');
 const Setting = require('../models/Setting');
 const { HOSTED_AI, MICROS_PER_DOLLAR } = require('../config/hostedAi');
 const { CALLOUT_LIMITS: LIMITS } = require('../config/summary');
+const { ALERT_LEVELS } = require('../config/storage');
+const { ALERT_AFTER_FAILURES } = require('./reconcilePatreon');
 const { shiftDay } = require('./summaryPeriods');
 
 const callout = (code, value, limit, extra = {}) => ({ code, value, limit, ...extra });
@@ -68,20 +70,57 @@ const refusalsRise = (end, weekBefore) => {
   });
 };
 
+const crashReports = (end) => {
+  const { limit } = LIMITS.crashReports;
+  return end.bugsFiled.crashes >= limit ? [callout('crash_reports', end.bugsFiled.crashes, limit)] : [];
+};
+
+/** Raised at the failure count that sends the admin alert. */
+const reconcileFailing = ({ patreon }) =>
+  (patreon && patreon.reconcileFailures >= ALERT_AFTER_FAILURES
+    ? [callout('reconcile_failing', patreon.reconcileFailures, ALERT_AFTER_FAILURES)] : []);
+
+const pledgeUnconfirmedNear = ({ patreon }) => {
+  const { limitDays } = LIMITS.pledgeUnconfirmedNear;
+  const days = patreon?.oldestUnconfirmedDays ?? null;
+
+  return days !== null && days >= limitDays ? [callout('pledge_unconfirmed_near', days, limitDays)] : [];
+};
+
+/** One Callout per rate at its alert limit or above, named in `rate`. A rate has a level only when measured. */
+const mailRateCallouts = ({ mail }) => {
+  if (!mail) return [];
+  return ['bounce', 'complaint'].flatMap((name) => (mail[name].level
+    ? [callout('mail_rates', mail[name].rate, mail[name].limits.alert, { rate: name })] : []));
+};
+
+/** One Callout per disk at the storage alert's first level or above, named in `disk`. */
+const diskLevel = ({ storage }) => {
+  const [limit] = ALERT_LEVELS;
+  return (storage?.disks || []).flatMap((disk) => (disk.usedFraction >= limit
+    ? [callout('disk_level', disk.usedFraction, limit, { disk: disk.id })] : []));
+};
+
 /**
- * The Callouts on the period figures of the `daily` Summary.
+ * The Callouts of the `daily` Summary.
  *
  * @param {Object} end - The end day's figures
  * @param {Object} weekBefore - The same weekday one week before
+ * @param {Object} state - The state sections
  * @returns {Object[]}
  */
-const dailyCallouts = (end, weekBefore) => [
+const dailyCallouts = (end, weekBefore, state) => [
   ...installsDrop(end, weekBefore),
   ...spendNearCeiling(end),
   ...paused(end),
   ...spendGap(end),
   ...failureRate(end),
-  ...refusalsRise(end, weekBefore)
+  ...refusalsRise(end, weekBefore),
+  ...crashReports(end),
+  ...reconcileFailing(state),
+  ...pledgeUnconfirmedNear(state),
+  ...mailRateCallouts(state),
+  ...diskLevel(state)
 ];
 
 module.exports = { dailyCallouts };

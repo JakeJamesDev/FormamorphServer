@@ -122,6 +122,35 @@ const fraction = (count, volume) => (volume > 0 ? count / volume : null);
 
 const limitsOf = ({ alert, review, pause }) => ({ alert: alert / PARTS, review: review / PARTS, pause: pause / PARTS });
 
+/** The highest limit a measured rate reaches: `alert`, `review`, or `pause`. Null under `alert`. */
+const levelOf = (count, volume, limits) =>
+  ['pause', 'review', 'alert'].find((level) => reaches(count, volume, limits[level])) ?? null;
+
+/**
+ * The 7-day rates with the level each reaches, read now. Null when no mail was sent in the window.
+ *
+ * @param {Date} now - The instant to measure back from
+ * @returns {Object|null} `{ windowDays, volume, measured, bounce, complaint }`; each rate `{ count, rate, level, limits }`
+ */
+const mailRates = (now) => {
+  const recent = rateWindow(now);
+  if (!recent.volume) return null;
+  const rate = (count, limits) => ({
+    count,
+    rate: fraction(count, recent.volume),
+    level: recent.measured ? levelOf(count, recent.volume, limits) : null,
+    limits: limitsOf(limits)
+  });
+
+  return {
+    windowDays: RATE_WINDOW_DAYS,
+    volume: recent.volume,
+    measured: recent.measured,
+    bounce: rate(recent.hardBounces, RATE_LIMITS.bounce),
+    complaint: rate(recent.complaints, RATE_LIMITS.complaint)
+  };
+};
+
 /**
  * The admin mail report: per-day counts, newest first, the 7-day rates beside Amazon's limits, and the last
  * SES account read.
@@ -161,4 +190,4 @@ const buildMailReport = (days, now = new Date()) => {
   };
 };
 
-module.exports = { checkMailHealth, startMailHealthMonitor, buildMailReport };
+module.exports = { checkMailHealth, startMailHealthMonitor, buildMailReport, mailRates };

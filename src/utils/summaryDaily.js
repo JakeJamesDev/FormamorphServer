@@ -1,4 +1,5 @@
 const ActiveInstall = require('../models/ActiveInstall');
+const Feedback = require('../models/Feedback');
 const HostedPause = require('../models/HostedPause');
 const HostedProviderSpend = require('../models/HostedProviderSpend');
 const HostedRefusal = require('../models/HostedRefusal');
@@ -8,6 +9,7 @@ const { HOSTED_AI, usageRetentionCutoff } = require('../config/hostedAi');
 const { MEAN_DAYS } = require('../config/summary');
 const { shiftDay, dayStart, daysEnding, meanOf } = require('./summaryPeriods');
 const { dailyCallouts } = require('./summaryCallouts');
+const { stateSections } = require('./summaryState');
 
 /** The hosted AI figures that take a mean. */
 const MEAN_FIELDS = ['calls', 'turns', 'accounts', 'costMicros', 'providerMicros', 'failed'];
@@ -39,6 +41,7 @@ const dayReader = (from, to, now) => {
   const refusals = HostedRefusal.days(from, to);
   const installs = installReader(from, to);
   const pastRetention = retentionReader(now);
+  const bugsFiled = new Map(Feedback.bugsFiledDays(since, before).map((row) => [row.day, row]));
 
   const usageFigures = (day) => {
     if (pastRetention(day)) return { calls: null, turns: null, accounts: null, costMicros: null, failed: null, failures: null };
@@ -53,17 +56,19 @@ const dayReader = (from, to, now) => {
     activeInstalls: installs(day),
     hostedAi: { ...usageFigures(day), providerMicros: provider.get(day) ?? null },
     refusals: pastRetention(day) ? null : refusals.filter((row) => row.day === day).map(({ code, count, accounts }) => ({ code, count, accounts })),
-    paused: Boolean(HostedPause.forDay(day))
+    paused: Boolean(HostedPause.forDay(day)),
+    bugsFiled: { bugs: bugsFiled.get(day)?.bugs ?? 0, crashes: bugsFiled.get(day)?.crashes ?? 0 }
   });
 };
 
 /**
- * The period sections of the `daily` Summary: the end day, the same weekday one week before, and the mean of
- * the 7 days that end on the end day, with the Callouts on them.
+ * The `daily` Summary: the end day, the same weekday one week before, and the mean of the 7 days that end on
+ * the end day; then the state sections, read at the clock; and the Callouts on both.
  *
  * @param {string} endDay - 'YYYY-MM-DD', a past UTC day
  * @param {Date} now - The clock
- * @returns {{ callouts: Object[], end: Object, weekBefore: Object, mean: Object }}
+ * @returns {{ callouts: Object[], end: Object, weekBefore: Object, mean: Object, patreon: Object|null,
+ *   mail: Object|null, storage: Object|null, queues: Object }}
  */
 const dailySections = (endDay, now) => {
   const weekBeforeDay = shiftDay(endDay, -7);
@@ -71,9 +76,10 @@ const dailySections = (endDay, now) => {
   const end = read(endDay);
   const weekBefore = read(weekBeforeDay);
   const meanDays = daysEnding(endDay, MEAN_DAYS).map(read);
+  const state = stateSections(now);
 
   return {
-    callouts: dailyCallouts(end, weekBefore),
+    callouts: dailyCallouts(end, weekBefore, state),
     end,
     weekBefore,
     mean: {
@@ -81,7 +87,8 @@ const dailySections = (endDay, now) => {
       to: endDay,
       activeInstalls: meanOf(meanDays.map((figures) => figures.activeInstalls)),
       hostedAi: Object.fromEntries(MEAN_FIELDS.map((field) => [field, meanOf(meanDays.map((figures) => figures.hostedAi[field]))]))
-    }
+    },
+    ...state
   };
 };
 
