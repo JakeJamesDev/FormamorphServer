@@ -152,6 +152,8 @@ Every check that can refuse runs before the body parser. The orders are:
 
 - Every budget counts refused attempts too.
 - **Staff skip all three.** This changes the publish budget that is live, which limits staff today.
+- The skip is an option of the account limiter, set on these three budgets only. The feedback budgets keep limiting staff. (Ruling for ticket 01, 2026-12-04.)
+- Sign-in comes before the parser on comment create, so a signed-out request with a bad body gets `401`, not `400`.
 - The comment budget covers listing comments only. Feedback replies keep their own rules.
 - Production's busiest account posted 7 comments in 10 minutes, so 20 is safe.
 
@@ -159,7 +161,7 @@ Every check that can refuse runs before the body parser. The orders are:
 
 - The update route looks the listing up and refuses a caller who may not edit it, before the large parser runs.
 - The rule is the controller's own: the author, or an account that can moderate that author. It moves into one shared helper that both places call, so the two cannot drift.
-- A listing that does not exist answers as it does today.
+- A listing that does not exist gets today's `404` and body from the pre-parse check, so its body is never parsed. One effect: a missing id with an invalid body gets `404`, not the validator's `400`. (Ruling for ticket 01, 2026-12-04.)
 
 ### Address pause
 
