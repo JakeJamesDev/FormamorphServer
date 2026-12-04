@@ -1,6 +1,7 @@
 const TierChange = require('../models/TierChange');
+const SupporterTotal = require('../models/SupporterTotal');
 const { utcDay } = require('../config/time');
-const { WEEK_DAYS } = require('../config/summary');
+const { WEEK_DAYS, HISTORY_WEEKS } = require('../config/summary');
 const { CHANGE_KINDS } = require('../config/tierHistory');
 const { shiftDay, dayStart, recordedFromIn, weeksEnding } = require('./summaryPeriods');
 const { netChanges } = require('./tierChanges');
@@ -23,27 +24,41 @@ const firstRecordedDay = (now) => {
   return kept > turnedOn ? kept : turnedOn;
 };
 
-/** The week's net Tier changes per kind and per Tier, or null with no recorded day in it. */
-const tierChangesOf = ({ from, to }, firstDay) => {
-  const recordedFrom = recordedFromIn({ from, to }, firstDay);
-  if (!recordedFrom) return null;
-
-  const changes = netChanges(TierChange.between(dayStart(recordedFrom), dayStart(shiftDay(to, 1))));
+/** Counts per kind and per kind and Tier pair, from `{ kind, tierBefore, tierAfter, count }` entries. */
+const tally = (entries) => {
   const counts = Object.fromEntries(CHANGE_KINDS.map((kind) => [kind, 0]));
   const byPair = new Map();
 
-  for (const { kind, tierBefore, tierAfter } of changes) {
-    counts[kind] += 1;
+  for (const { kind, tierBefore, tierAfter, count } of entries) {
+    counts[kind] += count;
     const key = `${kind}:${tierBefore}:${tierAfter}`;
     const entry = byPair.get(key) || { kind, tierBefore, tierAfter, count: 0 };
-    entry.count += 1;
+    entry.count += count;
     byPair.set(key, entry);
   }
 
   const byTier = [...byPair.values()].sort((a, b) => CHANGE_KINDS.indexOf(a.kind) - CHANGE_KINDS.indexOf(b.kind)
     || String(a.tierBefore).localeCompare(String(b.tierBefore)) || String(a.tierAfter).localeCompare(String(b.tierAfter)));
 
-  return { from, to, recordedFrom, counts, byTier };
+  return { counts, byTier };
+};
+
+/** The week's net Tier changes per kind and per Tier, or null with no recorded day in it. */
+const tierChangesOf = ({ from, to }, firstDay) => {
+  const recordedFrom = recordedFromIn({ from, to }, firstDay);
+  if (!recordedFrom) return null;
+
+  const changes = netChanges(TierChange.between(dayStart(recordedFrom), dayStart(shiftDay(to, 1))));
+
+  return { from, to, recordedFrom, ...tally(changes.map((change) => ({ ...change, count: 1 }))) };
+};
+
+/** A week of Day Close totals and its last supporter counts, or null with no closed day in it. */
+const historyWeekOf = ({ from, to }) => {
+  const { closedDays, changes } = SupporterTotal.closedBetween(from, to);
+  if (!closedDays) return null;
+
+  return { from, to, closedDays, ...tally(changes), supporters: SupporterTotal.lastCountsBetween(from, to) };
 };
 
 /**
@@ -52,16 +67,24 @@ const tierChangesOf = ({ from, to }, firstDay) => {
  * @param {string} endDay - 'YYYY-MM-DD', a past UTC day
  * @param {Date} now - The clock
  * @returns {{ callouts: Object[], tierChanges: { week: Object|null, weekBefore: Object|null },
+ *   supporters: { week: Object|null, weekBefore: Object|null }, history: Array<Object|null>,
  *   activeInstalls: Object, builds: Object, funnel: Object, hostedAi: Object }}
  */
 const weeklySections = (endDay, now) => {
   const weeks = weeksEnding(endDay, WEEK_DAYS);
   const firstDay = firstRecordedDay(now);
   const tierChanges = { week: tierChangesOf(weeks.week, firstDay), weekBefore: tierChangesOf(weeks.weekBefore, firstDay) };
+  const history = Array.from({ length: HISTORY_WEEKS }, (_, index) =>
+    historyWeekOf(weeksEnding(shiftDay(endDay, -WEEK_DAYS * (index + 2)), WEEK_DAYS).week));
 
   return {
     callouts: weeklyCallouts(tierChanges),
     tierChanges,
+    supporters: {
+      week: SupporterTotal.lastCountsBetween(weeks.week.from, weeks.week.to),
+      weekBefore: SupporterTotal.lastCountsBetween(weeks.weekBefore.from, weeks.weekBefore.to)
+    },
+    history,
     ...trendSections(weeks, now)
   };
 };

@@ -918,6 +918,29 @@ The 7 days that end on the end day (`week`) against the 7 before (`weekBefore`).
 - 🔗 **Causes.** `linked` is a link with a Tier, or a link whose first read failed and the reconcile later set. A free member who links and then pledges is `new`. `unlinked` is an unlink, an erasure, or an account that links another Patreon user. A relink of one Patreon user to another account nets to nothing inside one week. A merge stores nothing.
 - 🧹 **Retention.** The retention sweep deletes Tier change rows older than 30 days (`TIER_CHANGE_RETENTION_DAYS` in `config/tierHistory`) and returns the count as `tierChanges`.
 
+`supporters.week` and `supporters.weekBefore` each hold the supporter counts of the last day in that week that has them, or null:
+
+| Part | Content |
+|---|---|
+| `day` | The day the counts are from. Earlier than the week's last day when that day's reads failed. |
+| `members` | Patreon members per Tier in the campaign member list. A member whose Tier IDs map to none of ours is left out. |
+| `linked` | Linked accounts per Tier. `members` minus `linked` is roughly the patrons who never linked. |
+
+- 📥 **Where they come from.** Each member read that sets the links, the hourly reconcile or a webhook's read, stores both counts for its UTC day, all three Tiers, zero included. The last read of a day is its value. A failed read, or one that a later delivery voids, stores nothing. A failed count write logs and keeps the read's link writes. Nothing is stored while `tier_history` is off; the turn-on day's reads are stored.
+
+`history` lists the 12 weeks before the two weeks, newest first, on the same 7-day windows. Each entry is null when none of its days is closed, or holds:
+
+| Part | Content |
+|---|---|
+| `from`, `to` | The week's first and last day |
+| `closedDays` | How many of its days Day Close has closed |
+| `counts`, `byTier` | The sum of the closed days' Tier change counts, shaped as in `tierChanges` |
+| `supporters` | The week's last supporter counts, as above, or null |
+
+- 🔒 **Day Close.** The retention sweep closes each past UTC day once, in order, before it deletes old Tier change rows, and returns the count as `days`. It starts on the first full day after `tier_history` was turned on and catches up on every day missed while the server was down. A day older than the 30-day Tier change retention is never closed and reads null. A failed close does not hold back the delete. A day nets each Spend subject's changes, with the cause of its last change. A closed day with no change is zero; a day never closed is not counted.
+- ⚖️ **Day against week.** A pledge that ends before midnight and returns after it is one `canceled` and one `new` in the day totals, but nothing in a week's net count. The two report weeks state the net count; `history` is for trends.
+- 🗄️ **Storage.** `supporter_totals`, one row per day and name (`members:<tier>`, `linked:<tier>`, `change:<kind>:<before>:<after>`, `closed`). Kept forever, with no id. `HISTORY_WEEKS` in `config/summary` sets the history length.
+
 ### Weekly trends task prompt
 
 The scheduled task in the Claude desktop app, weekly on Monday at 09:00 local by default. Make it again from this prompt:

@@ -2,7 +2,9 @@ const { hourly } = require('./hourly');
 const { listMembers } = require('./patreon');
 const { refreshTierNames } = require('./tierNames');
 const { alertAdmins } = require('./hostedAlerts');
+const db = require('../config/db');
 const PatreonLink = require('../models/PatreonLink');
+const SupporterTotal = require('../models/SupporterTotal');
 const Setting = require('../models/Setting');
 const { patreonConfigured, tierStateOf } = require('../config/patreon');
 const { PLEDGE_CONFIRMED_DAYS } = require('../config/hostedAi');
@@ -18,13 +20,23 @@ let readInFlight = null;
 let readTimer = null;
 let readAgain = false;
 
+/** Set every link from the list and store the day's supporter counts; a failed count keeps the links. */
+const setLinksAndCounts = db.transaction((members, readAt) => {
+  const set = PatreonLink.setAllTiers((id) => tierStateOf(members.get(id) || null), readAt);
+  try {
+    SupporterTotal.storeCounts([...members.values()].map((member) => tierStateOf(member).tier), readAt);
+  } catch (error) {
+    console.error('Supporter count write failed:', error);
+  }
+  return set;
+});
+
 const applyMemberList = async () => {
   const list = await listMembers();
   // A delivery landed during the fetch, so this list may be older than it: the read that follows decides.
   if (readAgain) return null;
 
-  const members = new Map(list.map((member) => [member.patreonUserId, member]));
-  return PatreonLink.setAllTiers((id) => tierStateOf(members.get(id) || null), new Date().toISOString());
+  return setLinksAndCounts(new Map(list.map((member) => [member.patreonUserId, member])), new Date().toISOString());
 };
 
 /**

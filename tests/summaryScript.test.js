@@ -103,6 +103,8 @@ describe('npm run summary', () => {
     expect(JSON.parse(stdout)).toEqual({
       kind: 'weekly', generatedAt: expect.any(String), endDay: '2026-11-20', callouts: [],
       tierChanges: { week: null, weekBefore: null },
+      supporters: { week: null, weekBefore: null },
+      history: Array(12).fill(null),
       activeInstalls: {
         week: emptyInstalls('2026-11-14', '2026-11-20'),
         weekBefore: emptyInstalls('2026-11-07', '2026-11-13'),

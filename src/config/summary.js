@@ -15,6 +15,9 @@ const WEEK_DAYS = 7;
 /** The most calendar months of active installs in a `weekly` Summary. */
 const SUMMARY_MONTHS = 12;
 
+/** The weeks of Day Close totals a `weekly` Summary lists before its two weeks. */
+const HISTORY_WEEKS = 12;
+
 /** Each Callout's limit and the fewest events behind it. Starting values; tune them here. */
 const CALLOUT_LIMITS = {
   installsDrop: { limit: 0.2, minInstalls: 100 },
@@ -38,4 +41,7 @@ const BUG_GROUPS = {
 const ENDED_BUG_STATUSES = ['resolved', 'wontfix', 'duplicate'];
 const ENDED_BUG_DAYS = 7;
 
-module.exports = { SUMMARY_KINDS, PERIOD_KINDS, MEAN_DAYS, WEEK_DAYS, SUMMARY_MONTHS, CALLOUT_LIMITS, BUG_GROUPS, ENDED_BUG_STATUSES, ENDED_BUG_DAYS };
+module.exports = {
+  SUMMARY_KINDS, PERIOD_KINDS, MEAN_DAYS, WEEK_DAYS, SUMMARY_MONTHS, HISTORY_WEEKS, CALLOUT_LIMITS, BUG_GROUPS,
+  ENDED_BUG_STATUSES, ENDED_BUG_DAYS
+};
