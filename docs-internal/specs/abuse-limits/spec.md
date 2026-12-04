@@ -212,6 +212,12 @@ Every check that can refuse runs before the body parser. The orders are:
 - Rows live **30 days**. The retention sweep removes them.
 - The daily **Summary** gains `refusedRequests`: the five highest per-network totals of the end day, each with its four status figures, as numbers only. It holds no network hash, no comparison day and no mean. The existing `refusals` key is a different thing and keeps its name.
 - **Null or empty.** A day before counting began, or past retention, is null. A counted day with no refused request is an empty list, a real zero.
+- Rulings for ticket 07, 2026-12-04:
+  - `refusedRequests` sits at the top level of the daily Summary, beside `end`, because `end` is also built for the comparison day.
+  - Each entry is `{ total, unauthorized, forbidden, notFound, tooMany }`, highest total first.
+  - Every response with one of the four statuses counts, the server's own `404` for an unknown path included. A request with no client address is not counted: it has no network.
+  - A row is past retention when its day is before today (UTC) minus 30 days. The Summary is null for the same days.
+  - The first counting day is written at boot, when the minute timer starts, only when absent.
 - Rows alone cannot tell "not counted" from "none refused". So an internal setting stores the first counting day, written once when the counter first runs.
 
 ### Refusal alert
