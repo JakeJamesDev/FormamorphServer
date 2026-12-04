@@ -276,6 +276,13 @@ The Telemetry Summary spec owns the Summary contract. Its session agreed to this
 - **The policy states what the log holds,** and ticket 09 must keep the log to that: the network address, the time, the request path without its query values, the browser it named, and how the server answered. No password, no session token, no account. A field outside that list is filtered out. (Ruling for ticket 05, 2026-12-04.)
 - The policy also says that staff can match a log line to an account by the time of a request, for abuse only, and that the log and the counts are not removed early when an account is deleted.
 - **The logged address must be the real client's.** If a proxy sits in front of Caddy, the log would hold the proxy's address unless Caddy is told to trust it. The implementer finds out what sits in front, and matches how the app itself reads the client address.
+- Rulings for ticket 09, 2026-12-04:
+  - Caddy can filter only named query keys, so the log drops the whole query string and holds the path alone.
+  - Method and host are not in the policy's list, so both are dropped. The app's own request log holds the method, and a line there matches by time.
+  - Caddy's fixed fields (time, level, logger name, message) stay. None holds data about the requester.
+  - Files are kept **28 days**, not 30. Caddy removes whole files by roll date, so a line can outlive the setting by up to two days; 28 keeps every line inside the policy's 30.
+  - Nothing sits in front of Caddy on this server, so the logged address is the client's.
+  - Caddy's error log in the journal writes the full request, query included, when the proxy fails. That is a follow-up, outside this ticket.
 - The log must hold no `Authorization` value and no query values. The implementer confirms how the installed Caddy version does both, from its current documentation, before the change.
 - The backup script does not copy this log.
 
