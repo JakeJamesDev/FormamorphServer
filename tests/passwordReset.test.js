@@ -29,14 +29,12 @@ let named = 0;
 const freshName = (prefix) => `${prefix}-${(named += 1)}`;
 
 /** An account whose address is proven, which is the only kind that gets reset mail. */
-const verifiedUser = ({ username = freshName('player'), email = `${username}@example.test` } = {}) => {
-  const user = createUser({ username, email });
+const verifiedUser = ({ username = freshName('player'), email = `${username}@example.test`, renameRequired = false } = {}) => {
+  const user = createUser({ username, email, renameRequired });
   db.prepare('UPDATE users SET email_verified_at = ? WHERE id = ?').run(new Date().toISOString(), user.id);
 
   return { ...user, email };
 };
-
-const setFlagged = (user) => db.prepare('UPDATE users SET username_rename_required = 1 WHERE id = ?').run(user.id);
 
 /** An account that gave an address and never proved it. */
 const unprovenUser = () => {
@@ -116,7 +114,7 @@ describe('asking for a reset', () => {
   });
 
   it('mails each twin by its exact name and the unflagged holder by any other', async () => {
-    setFlagged(verifiedUser({ username: 'twin reset', email: 'twin-flagged@example.test' }));
+    verifiedUser({ username: 'twin reset', email: 'twin-flagged@example.test', renameRequired: true });
     verifiedUser({ username: 'Twin Reset', email: 'twin-holder@example.test' });
 
     for (const typed of ['twin reset', 'Twin Reset', 'TWIN_RESET']) await requestReset(typed);
@@ -126,8 +124,8 @@ describe('asking for a reset', () => {
   });
 
   it('mails nobody for a spelling that could mean two flagged accounts', async () => {
-    setFlagged(verifiedUser({ username: 'both flagged', email: 'both-lower@example.test' }));
-    setFlagged(verifiedUser({ username: 'Both Flagged', email: 'both-upper@example.test' }));
+    verifiedUser({ username: 'both flagged', email: 'both-lower@example.test', renameRequired: true });
+    verifiedUser({ username: 'Both Flagged', email: 'both-upper@example.test', renameRequired: true });
 
     expect((await requestReset('BOTH FLAGGED')).body).toEqual({ success: true });
     expect(mail.messages).toEqual([]);

@@ -27,11 +27,6 @@ const login = (username, password) => fromItsOwnAddress(
   request(app).post('/api/auth/login').send({ username, password })
 );
 
-const setFlagged = (user) => {
-  db.prepare('UPDATE users SET username_rename_required = 1 WHERE id = ?').run(user.id);
-  return user;
-};
-
 const profile = (path) => request(app).get(`/api/users/by-username/${path}/profile`);
 
 const names = (res) => res.body.data.map((entry) => entry.username);
@@ -305,7 +300,7 @@ describe('uniqueness and sign-in', () => {
   });
 
   it('reaches each twin by its exact name, and the unflagged holder by any other spelling', async () => {
-    const twin = setFlagged(createUser({ username: 'jake james', password: 'twin-password' }));
+    const twin = createUser({ username: 'jake james', password: 'twin-password', renameRequired: true });
     const holder = createUser({ username: 'Jake James', password: 'holder-password' });
 
     expect((await login('jake james', twin.password)).body.user?.id).toBe(twin.id);
@@ -319,8 +314,8 @@ describe('uniqueness and sign-in', () => {
   });
 
   it('refuses an inexact spelling when every twin is flagged', async () => {
-    const lower = setFlagged(createUser({ username: 'jake james' }));
-    const upper = setFlagged(createUser({ username: 'Jake James' }));
+    const lower = createUser({ username: 'jake james', renameRequired: true });
+    const upper = createUser({ username: 'Jake James', renameRequired: true });
 
     expect((await login('jake james', lower.password)).body.user?.id).toBe(lower.id);
     expect((await login('Jake James', upper.password)).body.user?.id).toBe(upper.id);
@@ -330,13 +325,13 @@ describe('uniqueness and sign-in', () => {
   });
 
   it('reaches a lone flagged account by an inexact spelling', async () => {
-    const lone = setFlagged(createUser({ username: 'Jake James' }));
+    const lone = createUser({ username: 'Jake James', renameRequired: true });
 
     expect((await login('jake_james', lone.password)).body.user?.id).toBe(lone.id);
   });
 
   it.each(['Wren  Hal', ' Wren Hal '])('signs in a flagged account stored as "%s" by that name', async (stored) => {
-    const odd = setFlagged(createUser({ username: stored, password: 'odd-password' }));
+    const odd = createUser({ username: stored, password: 'odd-password', renameRequired: true });
     const tidy = createUser({ username: 'Wren Hal', password: 'tidy-password' });
 
     expect((await login(stored, odd.password)).body.user?.id).toBe(odd.id);
