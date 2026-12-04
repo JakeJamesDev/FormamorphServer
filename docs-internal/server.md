@@ -1044,6 +1044,14 @@ The scheduled task in the Claude desktop app, weekly on Monday at 09:00 local by
 
 ## Deploy log
 
+- **2026-12-04** — deployed `c7921d1`: the account-language paragraph in the privacy policy, and the Abuse
+  Limits spec and tickets. All 4,411 tests passed in 65.4 s (69 s wall). No backup: no schema change. No new
+  env key. Published the privacy policy with `--reaccept`: `acceptance_version=9`. The publish also carried
+  the tier-change records, the staff AI assistant, and their retention line, which the `8148c7b` deploy left
+  unpublished. The dry run's only `-` line was the old date. Service active with zero restarts, boot logged
+  `Server running on port` with no stack trace, public route 200, and the policy route serves the
+  4 December date line.
+
 - **2026-12-04** — deployed `8148c7b`: sign-in before the body parse on publish and update, a publish
   budget per account, no request bodies in the error log, and a visibility check on a comment read by its
   id. It also carries the Telemetry Summary commits. All 4,411 tests passed in 55.5 s (57 s wall). Backup
