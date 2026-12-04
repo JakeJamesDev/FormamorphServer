@@ -159,7 +159,10 @@ Rulings from the discussion:
 - **Tier change.** One row each time a Patreon link's Tier becomes a different value. It holds the Spend subject (the Patreon user ID), the Tier before, the Tier after, the pledge start before the change, a cause, and the time. It holds no account.
 - **Causes.** `patreon` for a change the reconcile or a webhook made. `link` for a new link. `unlink` for a removed link.
 - **One writer.** The Patreon link model writes the row in the same transaction as the Tier write. A write that leaves the Tier the same stores no row; the reconcile sets every link every hour.
-- **Late first read.** A link can be stored with no Tier when Patreon's read fails at link time. A first Tier that arrives within 24 hours of the link's creation gets the cause `link`.
+- **Late first read.** A link can be stored with no Tier when Patreon's read fails at link time. A change from no Tier to a Tier gets the cause `link` when the link never had a successful read before that write. No time limit applies. A free member who links and pledges later is `new`.
+- **Relink across weeks.** A member who unlinks on one account and links on another nets to nothing inside one week. Across a week boundary the weeks show `unlinked` and then `linked`.
+- **Old days.** A day older than the 30-day cutoff counts as not recorded, so its figures are null.
+- **Setting value.** `tier_history` is true or false. The time it was turned on is kept apart, and saving true again does not move it.
 - **Relink to another Patreon user.** The model removes the old link inside the link write. That removal stores an `unlink` change for the old subject.
 - **Erasure.** Erasure removes the link through the model inside its transaction, before it deletes the account. The change has the cause `unlink`. Today the link goes by cascade and the model never sees it.
 - **Merge.** An account merge moves the link and changes no Tier, so it stores nothing. The row holds no account, so merge needs no rule for the new table.
@@ -203,7 +206,8 @@ Rulings from the discussion:
 Two policy changes, each published before the data it covers is stored or sent. A ticket edits the authored policy text only. Publishing and the version number belong to the deploy, after the owner has read the text.
 
 - **With part 1.** The recipients section names an AI assistant that helps staff. It receives bug report titles and text, and operational totals. It receives no account, no Patreon user id, and no username.
-- **With part 2.** The Patreon section says that the server records each change of a linked Tier, with the Patreon user id and the pledge start, for 30 days. It says the row stays for those 30 days after an unlink or an account deletion. It says that daily counts with no id are kept. The retention list gets the same line. The recipient line gains the per-supporter usage entries with no id.
+- **With part 2.** The Patreon section says that the server records each change of a linked Tier, with the Patreon user id and the pledge start, for 30 days. It says the row stays for those 30 days after an unlink or an account deletion. It says that daily counts with no id are kept. The retention list gets the same line.
+- **With the canceled supporter entries (ticket 06).** The recipient line gains the per-supporter usage entries with no id.
 
 ### Glossary
 

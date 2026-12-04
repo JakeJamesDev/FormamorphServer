@@ -28,5 +28,7 @@ See "Canceled supporters", "Tenure range", "Use figures", "Limits of the figures
 - [ ] No account id, Patreon user ID, Spend subject, turn id, username, or date of a pledge appears anywhere in the JSON. A test searches the whole JSON for each seeded value.
 - [ ] The tests drive the reconcile with an injected member list, seed usage through the test helpers, and check the weekly Summary.
 - [ ] The internal server doc describes the entries, the baseline, and their limits.
+- [ ] The privacy policy's AI assistant paragraph says that it also receives usage entries for single supporters, with no account, Patreon user id, or username. The ticket edits the text only and does not publish it.
 
+For you: read the changed privacy policy paragraph before it is published.
 For you: after the first real weekly report, judge whether an entry could point at a person you know. If it can, the tenure ranges or the Tier need to be wider.
