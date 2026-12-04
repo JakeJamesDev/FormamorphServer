@@ -183,6 +183,8 @@ Rulings from the discussion:
 ### The weekly Summary
 
 - **Tier changes in the week** are counted from the Tier change rows, as the net change per Spend subject over the full 7 days. A pledge that ends before midnight and returns after it counts as nothing. Both weeks are inside the 30-day retention.
+- **Supporters at a week's end** are the counts of the last day in that week that has stored counts, with that day named. A week with no stored count is null.
+- **History range.** The 12 weeks before the two weeks, newest first, on the same 7-day windows. Each week has the sum of its Day Close counts, the number of its days that are closed, and its supporter counts. A week with no closed day is null.
 - **History** beyond the two weeks comes from the Day Close totals. A flap across midnight can make a day's total differ from the week's net count. The week's count is the one the report states.
 - **MAU.** The end day's month and every stored earlier month, newest first, at most 12. The live month is cut at the end day and says through which day. A closed month that holds days after the end day is null.
 - **Builds.** Mean daily active installs per platform and version over the week's measured days. Closed days hold no weekly count of distinct installs.
@@ -193,6 +195,11 @@ Rulings from the discussion:
 - **Use figures.** Active days, turns, calls, failed calls per cause, refusals per Refusal code, first-token median, spend as a share of two weeks of the Tier's budget at today's setting, last active day, and last client version.
 - **Limits of the figures.** A refusal stored with no Spend subject is not included; `pledge_unconfirmed` is one. Use under a Grant has the Grant's own subject and is not included; the entry says when the linked account holds a live Grant.
 - **Baseline.** The same figures as medians over the subjects that kept a Tier through the week and made at least one call in their 14 days, with the count of those subjects and the count that made no call.
+- **The 14 days** are the 14 times 24 hours before the Tier change row's time. Refusal totals are stored per UTC day, so they cover the UTC days that the 14 days touch. An entry carries days and never a time of day.
+- **Kept a Tier** means a Tier at the week's first and last instant with no change to no Tier between. Upgraded and downgraded subjects count. The baseline's 14 days end at the week's end.
+- **Baseline shape.** Per-cause and per-code medians count subjects with zero. Last active day becomes the median of days since it. Client version becomes the count of subjects per version.
+- **Refusals with no subject** are given as a count for the week, beside the entries.
+- **Retention.** Use figures are null when their 14 days start before the usage retention cutoff.
 - With fewer than 5 canceled supporters, the weekly report says that the entries are case notes and not statistics.
 
 ### Scheduled tasks
