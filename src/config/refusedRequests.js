@@ -5,8 +5,8 @@
 /** The statuses that count, and the figure each adds to. */
 const REFUSED_STATUSES = Object.freeze({ 401: 'unauthorized', 403: 'forbidden', 404: 'notFound', 429: 'tooMany' });
 
-/** How long a row lives. Its own period, apart from the Signal's and the usage retention. */
-const REFUSED_REQUEST_RETENTION_DAYS = 30;
+/** How many past days of rows are kept. A row holds a whole day and goes a day after its last one, so 28 keeps every count under the policy's 30 days. */
+const REFUSED_REQUEST_RETENTION_DAYS = 28;
 
 /** How often the in-memory counts are written. */
 const REFUSED_REQUEST_FLUSH_MS = 60 * 1000;

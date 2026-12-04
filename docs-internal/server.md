@@ -1118,8 +1118,9 @@ Each day:
 
 - 🗄️ **Table.** `refused_requests`: one row per `day` and `network_hash`, with the four figures. The server
   counts in memory and writes once a minute, and on shutdown. A failed write is logged and dropped.
-- 🧹 **Retention.** The retention sweep deletes rows older than 30 days (`REFUSED_REQUEST_RETENTION_DAYS` in
-  `config/refusedRequests`) and returns the count as `refusedRequests`.
+- 🧹 **Retention.** The retention sweep deletes the rows of days more than 28 back
+  (`REFUSED_REQUEST_RETENTION_DAYS` in `config/refusedRequests`) and returns the count as `refusedRequests`.
+  28 is on purpose: a row holds a whole day, so 28 keeps every count under the policy's 30 days.
 - ∅ **Null or empty.** Null for a day before the internal `refused_requests_since` setting (the first boot that
   counted) or past retention. An empty list for a counted day with no refused request.
 - Not the `refusals` key, which is Formamorph AI's **Refusal totals**.

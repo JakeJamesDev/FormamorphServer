@@ -69,11 +69,11 @@ describe('refusedRequests in the daily Summary', () => {
 
   it('is null for a day past retention, the days the sweep deletes', () => {
     countingSince('2026-10-01');
-    seed('2026-11-03', 1, { notFound: 3 });
-    seed('2026-11-04', 1, { notFound: 5 });
+    seed('2026-11-05', 1, { notFound: 3 });
+    seed('2026-11-06', 1, { notFound: 5 });
 
-    expect(daily({ endDay: '2026-11-03' }).refusedRequests).toBeNull();
-    expect(daily({ endDay: '2026-11-04' }).refusedRequests).toEqual([
+    expect(daily({ endDay: '2026-11-05' }).refusedRequests).toBeNull();
+    expect(daily({ endDay: '2026-11-06' }).refusedRequests).toEqual([
       { total: 5, unauthorized: 0, forbidden: 0, notFound: 5, tooMany: 0 }
     ]);
   });

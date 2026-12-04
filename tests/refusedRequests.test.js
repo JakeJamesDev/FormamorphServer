@@ -118,11 +118,17 @@ describe('refused-request counts', () => {
     expect(Setting.get(REFUSED_REQUESTS_SINCE)).toBe('2026-11-01');
   });
 
-  it('sweeps rows older than 30 days and returns the count', () => {
+  it('sweeps the rows of days more than 28 back and returns the count, so no count is 30 days old', () => {
     const row = (day) => ({ day, networkHash: networkHash(CALLER), unauthorized: 0, forbidden: 0, notFound: 1, tooMany: 0 });
-    RefusedRequest.add([row('2026-11-03'), row('2026-11-04'), row('2026-12-03')]);
+    RefusedRequest.add([row('2026-11-05'), row('2026-11-06'), row('2026-12-03')]);
+    const sweptAt = '2026-12-04T23:59:59.000Z';
 
-    expect(sweepRetention('2026-12-04T09:00:00.000Z').refusedRequests).toBe(1);
-    expect(rowsOf(CALLER).map((kept) => kept.day)).toEqual(['2026-11-04', '2026-12-03']);
+    expect(sweepRetention(sweptAt).refusedRequests).toBe(1);
+
+    const kept = rowsOf(CALLER).map((left) => left.day);
+    expect(kept).toEqual(['2026-11-06', '2026-12-03']);
+    // The oldest request a kept row can hold was counted at the start of its day.
+    const oldestDays = (Date.parse(sweptAt) - Date.parse(`${kept[0]}T00:00:00.000Z`)) / 86400000;
+    expect(oldestDays).toBeLessThan(30);
   });
 });
