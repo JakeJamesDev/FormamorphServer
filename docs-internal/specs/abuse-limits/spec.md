@@ -1,8 +1,8 @@
 # Spec: Abuse Limits
 
-Status: ready-for-agent
+Status: done
+Status note: Closed 2026-12-04. Tickets 01 to 10, last landing 0ed3f04. Review: spec text corrected; 1 gap deferred, see Open Items. Gates green on 2026-12-04.
 Spec session: abuse-limits — spec
-Status note: Written on 2026-12-04 from a grill with the owner, then revised the same day after an agent review against the code. Not started.
 
 ## Problem Statement
 
@@ -23,8 +23,8 @@ Staff can attribute a run, hear about it, and stop its writes. One account has a
 
 | Area | What changes |
 |---|---|
-| 🕵️ Attribution | The proxy keeps an access log with addresses for 30 days. The privacy policy names it. |
-| 🔔 Signal | The server counts refused requests per network, kept 30 days. The daily Summary reports the highest counts. After a week of numbers the owner sets a level, and staff get an alert when one network passes it. |
+| 🕵️ Attribution | The proxy keeps an access log with addresses, each line gone within 30 days. The privacy policy names it. |
+| 🔔 Signal | The server counts refused requests per network, each count gone within 30 days. The daily Summary reports the highest counts. After a week of numbers the owner sets a level, and staff get an alert when one network passes it. |
 | 💾 Review storage | One account can hold at most 500 MB in review, new listings and pending updates together. |
 | 🐘 Updates | The update route checks ownership before it parses, and has a budget of 30 attempts per account per hour. |
 | 💬 Comments | 20 comments per account per 10 minutes. |
@@ -45,7 +45,7 @@ The work ships in three parts, in this order:
 **Attribution**
 
 1. As an admin, I want the proxy to log each request with its address, so that I can link a run to where it came from.
-2. As an admin, I want that log kept 30 days, so that a run I find late still has its addresses.
+2. As an admin, I want that log kept about a month, so that a run I find late still has its addresses.
 3. As an admin, I want that log removed after 30 days without action from me, so that the server holds no address longer than the policy says.
 4. As a player, I want the privacy policy to name the address log and its 30 days, so that I know what the server keeps.
 5. As an admin, I want the proxy log to hold no query values and no session token, so that the log is not a new place for secrets.
@@ -128,7 +128,7 @@ Every check that can refuse runs before the body parser. The orders are:
 | Publish | Sign-in, terms, pause, budget, review cap, parser |
 | Update | Sign-in, terms, pause, budget, ownership, review cap, parser |
 | Comment create | Sign-in, pause, budget, parser, validators |
-| Like, both routes | Parser (100 kb), then the pause |
+| Like, both routes | Parser (100 kb), the like budget, sign-in on the account route, then the pause |
 
 ### Review cap
 
@@ -138,7 +138,7 @@ Every check that can refuse runs before the body parser. The orders are:
 - A request that **replaces** held files subtracts what its target already holds: an edit to a Pending listing, or an edit that joins a Pending update.
 - It applies to every submission that will **wait for review**, from any non-staff account. That includes a **Trusted author**'s **Resubmission** and a Trusted author's edit that joins a waiting update. A submission that is approved at once is never counted or refused.
 - Whether a submission will wait is decided without the body: from the account for a publish, and from the listing row for an update.
-- Over the cap, the server answers `429` with `code: "REVIEW_FULL"` and writes nothing.
+- Over the cap, the server answers `429` with `code: "REVIEW_FULL"` and `params: { capMb }`, and writes nothing.
 - A rejected listing does not count until a Resubmission.
 - Rulings for ticket 02, 2026-12-04:
   - **A Resubmission** is checked as held bytes plus the declared length. The rejected listing's own files are the request's target: they become held and the request replaces them, so they cancel out. A Resubmission that changes only names can so bring back its old files unchecked, once per rejection. That is accepted: only a mod's reject can start it, and the other rule could refuse an author's fix to their own work.
@@ -209,14 +209,14 @@ Every check that can refuse runs before the body parser. The orders are:
 - The counter sits ahead of the global rate limit, so that limit's `429` answers count.
 - The Formamorph AI path is not counted. Its refusals are already recorded as **Refusal totals**.
 - Counts are kept **in memory and written once a minute**, never one write per request. A failed write is logged and dropped. The counter has a flush for tests and for shutdown, as the daily request log does.
-- Rows live **30 days**. The retention sweep removes them.
+- Rows are kept for **28 past days**. The retention sweep removes them. A row holds a whole day, so 28 keeps every count under the 30 days the policy states. The close review found the first build kept a count up to 31 days; the period was 30 then.
 - The daily **Summary** gains `refusedRequests`: the five highest per-network totals of the end day, each with its four status figures, as numbers only. It holds no network hash, no comparison day and no mean. The existing `refusals` key is a different thing and keeps its name.
 - **Null or empty.** A day before counting began, or past retention, is null. A counted day with no refused request is an empty list, a real zero.
 - Rulings for ticket 07, 2026-12-04:
   - `refusedRequests` sits at the top level of the daily Summary, beside `end`, because `end` is also built for the comparison day.
   - Each entry is `{ total, unauthorized, forbidden, notFound, tooMany }`, highest total first.
   - Every response with one of the four statuses counts, the server's own `404` for an unknown path included. A request with no client address is not counted: it has no network.
-  - A row is past retention when its day is before today (UTC) minus 30 days. The Summary is null for the same days.
+  - A row is past retention when its day is before today (UTC) minus the retention period. The Summary is null for the same days.
   - The first counting day is written at boot, when the minute timer starts, only when absent.
 - Rows alone cannot tell "not counted" from "none refused". So an internal setting stores the first counting day, written once when the counter first runs.
 
@@ -268,11 +268,11 @@ The Telemetry Summary spec owns the Summary contract. Its session agreed to this
 
 - The daily health task prompt in the server doc gains one rule: for a `refused_requests_high` Callout with a null value, print the day's `refusedRequests` in one line.
 - That scheduled task does not exist on the owner's machine yet. The Telemetry Summary spec session makes the three tasks, on the owner's word. Until then, the figures are read from the Summary on request.
-- When the counts ticket lands, tell the Telemetry Summary spec session. It adds the key, the Callout row and the prompt rule to its spec, so the contract stays in one place.
+- The plan was that the Telemetry Summary spec session adds the key, the Callout row and the prompt rule to its spec. That spec closed, and its session ended, before the counts ticket landed. So the server doc and this spec hold the contract for `refusedRequests` and `refused_requests_high`.
 
 ### Proxy log
 
-- Caddy gets a `log` directive that writes an access log with the client address, kept **30 days**, then removed by Caddy's own rotation.
+- Caddy gets a `log` directive that writes an access log with the client address, kept **28 days** of files so that no line passes 30 days, then removed by Caddy's own rotation.
 - **The policy states what the log holds,** and ticket 09 must keep the log to that: the network address, the time, the request path without its query values, the browser it named, and how the server answered. No password, no session token, no account. A field outside that list is filtered out. (Ruling for ticket 05, 2026-12-04.)
 - The policy also says that staff can match a log line to an account by the time of a request, for abuse only, and that the log and the counts are not removed early when an account is deleted.
 - **The logged address must be the real client's.** If a proxy sits in front of Caddy, the log would hold the proxy's address unless Caddy is told to trust it. The implementer finds out what sits in front, and matches how the app itself reads the client address.
@@ -288,14 +288,15 @@ The Telemetry Summary spec owns the Summary contract. Its session agreed to this
 
 ### Privacy policy
 
-One version carries four edits:
+The policy text carries three edits:
 
-1. The Tier history text that already waits unpublished.
-2. A security log: the address of each request, kept 30 days.
-3. Refused-request counts: a count per network hash and day, for guests too, kept 30 days.
-4. The pause sentence, which now names publish, update, comment and new likes.
+1. A security log: the address of each request, kept 30 days.
+2. Refused-request counts: a count per network hash and day, for guests too, kept 30 days.
+3. The pause sentence, which now names publish, update, comment and new likes.
 
 Whether the version needs a re-accept is the owner's call at publish time.
+
+**What happened, 2026-12-04.** The plan was one version with the Tier history text. Another deploy published the Tier history text first, with a re-accept, as acceptance version 9. The three edits here were published later the same day, without a re-accept by the owner's choice, so the acceptance version stayed 9.
 
 ### Deploy order
 
@@ -307,6 +308,8 @@ The policy publish reads the policy file from the deployed checkout. So the text
 4. **Part 3**, one week later: the owner writes the alert setting.
 
 The alert's code (ticket 08) deploys with part 2, or in any later deploy before step 4. The alert stays off while the setting is null. The settings row (ticket 10) ships with a client release; until then the owner writes the setting through the settings route. (Ruling for ticket 05, 2026-12-04.)
+
+**What happened, 2026-12-04.** Tickets land on `main` as they finish, and a deploy pulls all of `main`, so parts 1 and 2 could not deploy apart without a branch. The owner chose one deploy of tickets 01 to 08 with the publish right after. The server counted refusals for about 30 seconds before the publish. The Caddy block was applied the same day, after the publish. Only step 4 is left.
 
 ### Glossary
 
@@ -348,7 +351,11 @@ A good test here sends a request and reads the answer or the stored row. It does
 ## Open Items
 
 - 📏 **The alert level.** Set in part 3 from the measured counts.
-- 🔁 **Polling clients.** Old clients get a steady `403` on a route they poll. The per-status figures show it. If it fills the highest counts, exclude that route before the level is set.
+- 🔁 **Polling clients.** Old clients get a steady `403` on a route they poll. The per-status figures show it. If it fills the highest counts, exclude that route before the level is set. In the first minute after the deploy, 14 of 16 refusals were `403`.
+- 📓 **Caddy's error log.** When the proxy fails, Caddy writes the full request, query included, to the journal. The access log block does not change that.
+- ⚙️ **Alert cost.** The alert reads the level setting once per refused request, and holds up to the count plus one request times per network seen in the last window. Neither was measured under load.
+- 🗜️ **Compressed bodies and the review cap.** The cap counts the declared length, and the parser inflates a compressed body. A small declared length can so write up to about 105 MB, and one account can pass the cap by about one body. Found by the close review; deferred.
+- 🧹 **Inline edit-rights checks.** Five controller paths still write the owner-or-moderator rule inline and could call the shared helper.
 
 ## Further Notes
 

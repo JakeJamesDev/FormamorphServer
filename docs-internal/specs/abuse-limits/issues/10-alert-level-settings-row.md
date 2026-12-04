@@ -1,6 +1,6 @@
 # 10: Alert level settings row
 
-Status: ready-for-human
+Status: done
 Base: 3640ef7c2
 Blocked by: 08
 Recommended model: Claude Sonnet 5.5 (`claude-sonnet-5-5`)
