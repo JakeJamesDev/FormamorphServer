@@ -71,11 +71,34 @@ describe('npm run summary', () => {
     expect(JSON.parse(stdout).bugs.open.waitsOnUs).toMatchObject([{ status: 'confirmed' }]);
   });
 
+  const day = (offset) => new Date(Date.now() + offset * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+  it.each([
+    ['yesterday by default', [], day(-1)],
+    ['the day --until names', ['--until', '2026-11-20'], '2026-11-20']
+  ])('prints the daily Summary for %s and leaves the database file unchanged', (_, flags, endDay) => {
+    const { file } = liveDatabase();
+    const before = hash(file);
+
+    const { code, stdout, stderr } = runSummary(file, ['--kind', 'daily', ...flags]);
+
+    expect(code, stderr).toBe(0);
+    expect(JSON.parse(stdout)).toMatchObject({ kind: 'daily', endDay, end: { day: endDay, paused: false } });
+    expect(hash(file)).toBe(before);
+  });
+
   it.each([
     ['an unknown kind', ['--kind', 'monthly']],
+    ['today as the end day', ['--kind', 'daily', '--until', day(0)]],
+    ['a future end day', ['--kind', 'daily', '--until', day(2)]],
+    ['a day no month has', ['--kind', 'daily', '--until', '2026-02-30']],
+    ['an end day that is not a UTC day', ['--kind', 'daily', '--until', '2026-11-20T00:00:00Z']],
+    ['a word for an end day', ['--kind', 'daily', '--until', 'yesterday']],
+    ['--until with no value', ['--kind', 'daily', '--until']],
+    ['a flag it does not know', ['--kind', 'daily', '--since', '2026-11-20']],
     ['a missing kind', []],
     ['a kind with no value', ['--kind']],
-    ['a flag it does not take', ['--kind', 'bugs', '--until', '2026-12-01']]
+    ['--until on the bugs kind', ['--kind', 'bugs', '--until', '2026-11-20']]
   ])('prints the usage line and exits non-zero for %s, before it looks for a database', (_, args) => {
     const file = path.join(scratchDir('fms-summary-'), 'missing.db');
 
@@ -83,7 +106,7 @@ describe('npm run summary', () => {
 
     expect(code).not.toBe(0);
     expect(stdout).toBe('');
-    expect(stderr.trim()).toBe('Usage: npm run --silent summary -- --kind <bugs>');
+    expect(stderr.trim()).toBe('Usage: npm run --silent summary -- --kind <daily|bugs> [--until <day>]');
   });
 });
 

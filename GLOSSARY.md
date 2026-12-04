@@ -138,7 +138,7 @@ The words the code uses, so a reader and a reviewer mean the same thing by them.
 | Term | Meaning |
 |---|---|
 | **Summary** | One JSON document of one kind (`daily`, `weekly`, `bugs`), built read-only by `npm run --silent summary`. Scheduled tasks on the owner's machine read it over SSH and write a report. It holds counts and bug report text, never an account id, Patreon user ID, Spend subject, username, or email. A value with no measurement is null, never zero. |
-| **Callout** | One entry in a Summary's `callouts` list: a code, the value, and the limit it passed. An empty list means nothing is outside its limits. A Callout whose limit is not set has a null value. |
+| **Callout** | One entry in a Summary's `callouts` list: a code, the value, and the limit. A `paused` Callout has the Pause's start time and no limit. An empty list means nothing is outside its limits. A Callout whose limit is not set has a null value. |
 
 ## Settings
 

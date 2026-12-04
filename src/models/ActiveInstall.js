@@ -33,10 +33,13 @@ const rankedInMonth = (where) => `
   FROM active_install_days ${where}
 `;
 
-/** Closed periods of one kind from `since` on, inclusive, grouped by period. */
-const closedSince = (kind, since) => groupRows(db.prepare(`
-  SELECT period, platform, version, count FROM active_install_totals WHERE kind = ? AND period >= ?
-`).all(kind, since), 'period');
+/** Past every stored day and month, for a read with no end. */
+const NO_END = '9999-12-31';
+
+/** Closed periods of one kind from `since` to `to`, inclusive, grouped by period. */
+const closedSince = (kind, since, to = NO_END) => groupRows(db.prepare(`
+  SELECT period, platform, version, count FROM active_install_totals WHERE kind = ? AND period >= ? AND period <= ?
+`).all(kind, since, to), 'period');
 
 /** Each language column, under the name the admin route gives it. */
 const LANGUAGE_COLUMNS = [['device', 'device_language'], ['ai', 'ai_language']];
@@ -97,14 +100,15 @@ const ActiveInstall = {
    * Each day's distinct installs since a day, inclusive, by platform and version. A closed day reads its totals.
    *
    * @param {string} since - 'YYYY-MM-DD', UTC
+   * @param {string} [to] - 'YYYY-MM-DD', inclusive; no end by default
    * @returns {Map<string, Array<{ platform: string, version: string, count: number }>>} Day to breakdown
    */
-  daysSince: (since) => new Map([
+  daysSince: (since, to = NO_END) => new Map([
     ...groupRows(db.prepare(`
       SELECT day, platform, version, COUNT(*) AS count FROM active_install_days
-      WHERE day >= ? GROUP BY day, platform, version
-    `).all(since), 'day'),
-    ...closedSince('day', since)
+      WHERE day >= ? AND day <= ? GROUP BY day, platform, version
+    `).all(since, to), 'day'),
+    ...closedSince('day', since, to)
   ]),
 
   /**

@@ -20,15 +20,16 @@ const HostedRefusal = {
   },
 
   /**
-   * Refusals per UTC day and code since a day, with the distinct accounts. An erased total counts, its account does not.
+   * Refusals per UTC day and code from a day, with the distinct accounts. An erased total counts, its account does not.
    *
    * @param {string} sinceDay - 'YYYY-MM-DD', inclusive
+   * @param {string} [toDay] - 'YYYY-MM-DD', inclusive; no end by default
    * @returns {{ day: string, code: string, count: number, accounts: number }[]}
    */
-  days: (sinceDay) => db.prepare(`
+  days: (sinceDay, toDay = '9999-12-31') => db.prepare(`
     SELECT day, code, SUM(count) AS count, COUNT(DISTINCT user_id) AS accounts
-    FROM hosted_refusals WHERE day >= ? GROUP BY day, code ORDER BY day, code
-  `).all(sinceDay),
+    FROM hosted_refusals WHERE day >= ? AND day <= ? GROUP BY day, code ORDER BY day, code
+  `).all(sinceDay, toDay),
 
   /**
    * Refusals per tier and code since a day. A refusal with no tier reports a null tier.

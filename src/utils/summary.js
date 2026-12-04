@@ -1,6 +1,8 @@
 const Feedback = require('../models/Feedback');
 const { DAY_MS } = require('../config/time');
-const { SUMMARY_KINDS, BUG_GROUPS, ENDED_BUG_STATUSES, ENDED_BUG_DAYS } = require('../config/summary');
+const { SUMMARY_KINDS, PERIOD_KINDS, BUG_GROUPS, ENDED_BUG_STATUSES, ENDED_BUG_DAYS } = require('../config/summary');
+const { lastFullDay } = require('./summaryPeriods');
+const { dailySections } = require('./summaryDaily');
 
 const bugEntry = (row) => ({
   number: row.number,
@@ -32,25 +34,28 @@ const bugsSection = (now) => {
   };
 };
 
+/** Each kind's Callouts and sections. */
+const KINDS = {
+  daily: dailySections,
+  bugs: (_endDay, now) => ({ callouts: [], bugs: bugsSection(now) })
+};
+
 /**
  * Build one Summary. Reads the database and writes nothing.
  *
  * @param {string} kind - One of `SUMMARY_KINDS`
  * @param {Object} [options]
- * @param {string} [options.endDay] - The last full UTC day of a period kind; `bugs` has no period
+ * @param {string} [options.endDay] - The last full UTC day of a period kind, yesterday by default; `bugs` has no period
  * @param {Date} [options.now] - The clock
  * @returns {Object} The Summary, ready for `JSON.stringify`
  */
 const buildSummary = (kind, { endDay = null, now = new Date() } = {}) => {
   if (!SUMMARY_KINDS.includes(kind)) throw new Error(`Unknown Summary kind: ${kind}`);
 
-  return {
-    kind,
-    generatedAt: now.toISOString(),
-    endDay: null,
-    callouts: [],
-    bugs: bugsSection(now)
-  };
+  const day = PERIOD_KINDS.includes(kind) ? endDay || lastFullDay(now) : null;
+  const { callouts, ...sections } = KINDS[kind](day, now);
+
+  return { kind, generatedAt: now.toISOString(), endDay: day, callouts, ...sections };
 };
 
 module.exports = { buildSummary };

@@ -101,6 +101,34 @@ export function seedFeedback({
 }
 
 /**
+ * Seed `count` settled Formamorph AI calls. Name `turn_id` to put them on one turn; each is its own by default.
+ *
+ * @param {Object} [fields] - `hosted_usage` columns
+ */
+export function seedHostedCalls(fields = {}, count = 1) {
+  const insert = db.prepare(`
+    INSERT INTO hosted_usage (subject, user_id, turn_id, tier, estimated_prompt_tokens, cost_micros, started_at, status, failure)
+    VALUES (@subject, @user_id, @turn_id, @tier, 1, @cost_micros, @started_at, @status, @failure)
+  `);
+  db.transaction(() => {
+    for (let index = 0; index < count; index += 1) {
+      insert.run({
+        subject: 'subject-a', user_id: null, turn_id: uuidv4(), tier: 'supporter', cost_micros: 100,
+        started_at: new Date().toISOString(), status: 'ok', failure: null, ...fields
+      });
+    }
+  })();
+}
+
+/** Seed `count` active Installs on one UTC day. */
+export function seedInstalls(day, count) {
+  const insert = db.prepare("INSERT INTO active_install_days (day, hash, platform, version) VALUES (?, ?, 'windows', '3.10.0')");
+  db.transaction(() => {
+    for (let index = 0; index < count; index += 1) insert.run(day, uuidv4());
+  })();
+}
+
+/**
  * A bearer header for a seeded user, signed with the same secret `protect` verifies against.
  *
  * The session generation is read at call time rather than captured, because suspending or demoting an

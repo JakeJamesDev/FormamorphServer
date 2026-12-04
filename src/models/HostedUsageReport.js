@@ -9,17 +9,28 @@ const LATEST_TIER = `(
 /** The first row that recorded a client version. Null before any did, which leaves the client reads empty. */
 const TRACKED_FROM = '(SELECT MIN(started_at) FROM hosted_usage WHERE client_version IS NOT NULL)';
 
+/** Past every stored instant, for a read with no end. */
+const NO_END = '9999';
+
 /**
- * Whole-service sums over the Formamorph AI usage rows, for the admin report.
+ * Whole-service sums over the Formamorph AI usage rows, for the admin report and the Summary.
  *
- * Every read counts every row since an instant, so its cost matches the day's spend and the provider's bill.
+ * Every read counts every row in its range, so its cost matches the day's spend and the provider's bill.
  */
 const HostedUsageReport = {
-  days: (since) => db.prepare(`
+  /** Sums per UTC day from `since`, inclusive, to `before`, exclusive. */
+  days: (since, before = NO_END) => db.prepare(`
     SELECT substr(started_at, 1, 10) AS day, COUNT(*) AS calls, COUNT(DISTINCT turn_id) AS turns,
       COUNT(DISTINCT subject) AS accounts, SUM(cost_micros) AS costMicros
-    FROM hosted_usage WHERE started_at >= ? GROUP BY day ORDER BY day
-  `).all(since),
+    FROM hosted_usage WHERE started_at >= ? AND started_at < ? GROUP BY day ORDER BY day
+  `).all(since, before),
+
+  /** Failed calls per UTC day and cause in the same range. A failed call with no recorded cause has a null one. */
+  failureDays: (since, before) => db.prepare(`
+    SELECT substr(started_at, 1, 10) AS day, failure, COUNT(*) AS calls
+    FROM hosted_usage WHERE started_at >= ? AND started_at < ? AND status = 'error'
+    GROUP BY day, failure ORDER BY day, calls DESC, failure
+  `).all(since, before),
 
   totals: (since) => db.prepare(`
     SELECT COUNT(*) AS calls, COUNT(DISTINCT turn_id) AS turns, COUNT(DISTINCT subject) AS accounts,

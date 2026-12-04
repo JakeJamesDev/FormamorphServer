@@ -2,8 +2,7 @@ const { hourly } = require('./hourly');
 const HostedUsage = require('../models/HostedUsage');
 const HostedRefusal = require('../models/HostedRefusal');
 const Setting = require('../models/Setting');
-const { HOSTED_AI } = require('../config/hostedAi');
-const { DAY_MS } = require('../config/time');
+const { HOSTED_AI, usageRetentionCutoff } = require('../config/hostedAi');
 
 /**
  * Settle Formamorph AI rows left open past the turn time limit, and delete rows and refusal totals past retention.
@@ -36,7 +35,7 @@ const sweepHostedUsage = (now = new Date()) => {
   }
 
   if (settings.retentionDays) {
-    const cutoff = new Date(now.getTime() - settings.retentionDays * DAY_MS).toISOString();
+    const cutoff = usageRetentionCutoff(now, settings.retentionDays);
     try {
       swept.deleted = HostedUsage.deleteBefore(cutoff);
     } catch (error) {

@@ -802,11 +802,47 @@ ssh formamorph-api -i /c/Users/<you>/.ssh/id_ed25519_formamorph -o IdentitiesOnl
 - 🔇 **`--silent` is required.** Without it, npm writes its own banner to standard output and the JSON no longer parses.
 - 🔒 **Read-only.** The script sets `DB_READONLY`, so `config/db` opens the file read-only and logs no statements. The app never sets it.
 - 📄 **Env file.** The script loads `.env` like the other tools.
-- ⛔ **Usage.** A missing or unknown kind, or any other flag, prints the usage line on standard error and exits 1. It opens no database.
-- 🧩 **Kinds today:** `bugs`. The builder is `utils/summary`; the kinds and bug groups are in `config/summary`.
+- 📅 **End day.** `--until <day>` after `--kind daily` picks an earlier day (`YYYY-MM-DD`, UTC). The default is yesterday.
+- ⛔ **Usage.** A missing or unknown kind, any other flag, or an `--until` day that has not fully passed prints the usage line on standard error and exits 1. So does `--until` with `bugs`. It opens no database.
+- 🧩 **Kinds today:** `daily` and `bugs`. The builder is `utils/summary`; the kinds, bug groups, and Callout limits are in `config/summary`.
 - 🗄️ **WAL.** A read-only open works on a WAL database while the app runs, and the app keeps writing. With the app stopped, the open leaves empty `-wal` and `-shm` files beside the database.
 
-Every Summary has the keys `kind`, `generatedAt`, `endDay`, `callouts`, and its sections. `callouts` is empty today.
+Every Summary has the keys `kind`, `generatedAt`, `endDay`, `callouts`, and its sections.
+
+### The `daily` kind
+
+| Section | Content |
+|---|---|
+| `end` | The end day |
+| `weekBefore` | The same weekday one week before |
+| `mean` | The mean of the 7 days that end on the end day (`from`, `to`) |
+
+Each day:
+
+| Part | Content |
+|---|---|
+| `activeInstalls` | Distinct installs. Null before counting began. |
+| `hostedAi.calls`, `turns`, `accounts`, `costMicros` | Formamorph AI usage and recorded spend, retries included |
+| `hostedAi.providerMicros` | The provider's spend. Null when not stored. |
+| `hostedAi.failed`, `failures` | Failed calls, and their count per cause |
+| `refusals` | Count and accounts per Refusal code |
+| `paused` | Whether a Pause started |
+
+- 0️⃣ **A day nobody called is zero.** Usage and refusals are null only for a day older than the usage retention cutoff (`retentionDays` of the `hosted_ai` setting).
+- ➗ **The mean** covers measured days only. It has installs and the numeric `hostedAi` figures.
+
+### Callouts
+
+Each has a `code`, a `value`, and a `limit`. To change a limit or a minimum, edit `CALLOUT_LIMITS` in `src/config/summary.js` and deploy.
+
+| Code | Raised when | Minimum | `value` / `limit` |
+|---|---|---|---|
+| `installs_drop` | Installs are more than 20% under last week | 100 installs last week | share lost / 0.2 |
+| `spend_near_ceiling` | Spend reached 80% of today's `dailyCeiling` | none | share of ceiling / 0.8. Value null when no ceiling is set. |
+| `paused` | A Pause started on the day | none | start time / null |
+| `spend_gap` | Provider and recorded spend differ by more than 10% on the day before the end day | $1 recorded | share of recorded / 0.1 |
+| `failure_rate` | More than 5% of calls failed | 50 calls | share failed / 0.05 |
+| `refusals_rise` | A Refusal code is more than twice last week. One Callout per code, named in `refusal`. | 20 refusals | count / twice last week's |
 
 ### The `bugs` kind
 

@@ -6,6 +6,7 @@
  */
 
 const { SUPPORTER, SUPPORTER_PLUS, SUPPORTER_TOP } = require('./patreon');
+const { DAY_MS } = require('./time');
 
 /** Where the proxy is mounted. Clients append `/chat/completions`, as with any compatible endpoint. */
 const HOSTED_AI_PATH = '/api/hosted-ai';
@@ -115,6 +116,8 @@ const INTEGER_LIMITS = [
 ];
 /** Usage rows must outlive the week that sums them. */
 const MIN_RETENTION_DAYS = 7;
+/** The instant before which the retention sweep deletes usage rows and refusal totals. */
+const usageRetentionCutoff = (now, retentionDays) => new Date(now.getTime() - retentionDays * DAY_MS).toISOString();
 /** Dollar amounts: the daily ceiling over all spend, and the provider balance that raises an alert. */
 const DOLLAR_LIMITS = ['dailyCeiling', 'balanceThreshold'];
 
@@ -277,6 +280,7 @@ module.exports = {
   DEFAULT_BREAKDOWN_THRESHOLD,
   breakdownThresholdOf,
   MICROS_PER_DOLLAR,
+  usageRetentionCutoff,
   TIER_KEYS,
   TURN_HEADER,
   USAGE_HEADER,
