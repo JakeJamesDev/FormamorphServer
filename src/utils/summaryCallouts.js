@@ -123,4 +123,22 @@ const dailyCallouts = (end, weekBefore, state) => [
   ...diskLevel(state)
 ];
 
-module.exports = { dailyCallouts };
+/** Only against an earlier week recorded from its first day: a few recorded days against seven would raise falsely. */
+const cancellationsRise = ({ week, weekBefore }) => {
+  const { multiple, minCancellations } = LIMITS.cancellationsRise;
+  if (!week || !weekBefore || weekBefore.recordedFrom !== weekBefore.from) return [];
+  const { canceled } = week.counts;
+  const limit = multiple * weekBefore.counts.canceled;
+
+  return canceled >= minCancellations && canceled > limit ? [callout('cancellations_rise', canceled, limit)] : [];
+};
+
+/**
+ * The Callouts of the `weekly` Summary.
+ *
+ * @param {Object} tierChanges - Both weeks' Tier changes, each null with no recorded day
+ * @returns {Object[]}
+ */
+const weeklyCallouts = (tierChanges) => cancellationsRise(tierChanges);
+
+module.exports = { dailyCallouts, weeklyCallouts };

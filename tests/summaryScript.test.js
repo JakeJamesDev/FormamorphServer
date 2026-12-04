@@ -94,9 +94,23 @@ describe('npm run summary', () => {
     const { code, stdout, stderr } = runSummary(file, ['--kind', 'weekly', '--until', '2026-11-20']);
 
     expect(code, stderr).toBe(0);
+    const emptyInstalls = (from, to) => ({
+      from, to, days: Array.from({ length: 7 }, () => ({ day: expect.any(String), activeInstalls: null })), meanDaily: null
+    });
+    const noCalls = (from, to) => ({
+      from, to, tiers: ['supporter', 'supporter_plus', 'supporter_top'].map((tier) => ({ tier, costMicros: 0, turns: 0, accounts: 0 }))
+    });
     expect(JSON.parse(stdout)).toEqual({
       kind: 'weekly', generatedAt: expect.any(String), endDay: '2026-11-20', callouts: [],
-      tierChanges: { week: null, weekBefore: null }
+      tierChanges: { week: null, weekBefore: null },
+      activeInstalls: {
+        week: emptyInstalls('2026-11-14', '2026-11-20'),
+        weekBefore: emptyInstalls('2026-11-07', '2026-11-13'),
+        months: [{ month: '2026-11', through: '2026-11-20', activeInstalls: null }]
+      },
+      builds: { week: null, weekBefore: null },
+      funnel: { week: null, weekBefore: null },
+      hostedAi: { week: noCalls('2026-11-14', '2026-11-20'), weekBefore: noCalls('2026-11-07', '2026-11-13') }
     });
     expect(hash(file)).toBe(before);
   });

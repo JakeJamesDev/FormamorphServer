@@ -1,35 +1,16 @@
-const ActiveInstall = require('../models/ActiveInstall');
 const Feedback = require('../models/Feedback');
 const HostedPause = require('../models/HostedPause');
 const HostedProviderSpend = require('../models/HostedProviderSpend');
 const HostedRefusal = require('../models/HostedRefusal');
 const HostedUsageReport = require('../models/HostedUsageReport');
-const Setting = require('../models/Setting');
-const { HOSTED_AI, usageRetentionCutoff } = require('../config/hostedAi');
 const { MEAN_DAYS } = require('../config/summary');
 const { shiftDay, dayStart, daysEnding, meanOf } = require('./summaryPeriods');
 const { dailyCallouts } = require('./summaryCallouts');
 const { stateSections } = require('./summaryState');
+const { installReader, retentionReader } = require('./summaryReaders');
 
 /** The hosted AI figures that take a mean. */
 const MEAN_FIELDS = ['calls', 'turns', 'accounts', 'costMicros', 'providerMicros', 'failed'];
-
-/** Each day's active installs, null for a day before counting began. */
-const installReader = (from, to) => {
-  const days = ActiveInstall.daysSince(from, to);
-  const first = ActiveInstall.firstDay();
-
-  return (day) => (first && day >= first ? (days.get(day) || []).reduce((sum, row) => sum + row.count, 0) : null);
-};
-
-/** Whether the retention sweep can have deleted rows of a day, which leaves its sums unknown. */
-const retentionReader = (now) => {
-  const retentionDays = Setting.get(HOSTED_AI)?.retentionDays;
-  if (!retentionDays) return () => false;
-  const cutoff = usageRetentionCutoff(now, retentionDays);
-
-  return (day) => dayStart(day) < cutoff;
-};
 
 /** The figures of each day from `from` to `to`, inclusive. A day with no rows is a real zero. */
 const dayReader = (from, to, now) => {

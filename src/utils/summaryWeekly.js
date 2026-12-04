@@ -2,8 +2,10 @@ const TierChange = require('../models/TierChange');
 const { utcDay } = require('../config/time');
 const { WEEK_DAYS } = require('../config/summary');
 const { CHANGE_KINDS } = require('../config/tierHistory');
-const { shiftDay, dayStart, weeksEnding } = require('./summaryPeriods');
+const { shiftDay, dayStart, recordedFromIn, weeksEnding } = require('./summaryPeriods');
 const { netChanges } = require('./tierChanges');
+const { trendSections } = require('./summaryTrends');
+const { weeklyCallouts } = require('./summaryCallouts');
 
 /**
  * The first day whose Tier changes are all on record: the first full UTC day after recording was turned on,
@@ -23,9 +25,9 @@ const firstRecordedDay = (now) => {
 
 /** The week's net Tier changes per kind and per Tier, or null with no recorded day in it. */
 const tierChangesOf = ({ from, to }, firstDay) => {
-  if (!firstDay || firstDay > to) return null;
+  const recordedFrom = recordedFromIn({ from, to }, firstDay);
+  if (!recordedFrom) return null;
 
-  const recordedFrom = firstDay > from ? firstDay : from;
   const changes = netChanges(TierChange.between(dayStart(recordedFrom), dayStart(shiftDay(to, 1))));
   const counts = Object.fromEntries(CHANGE_KINDS.map((kind) => [kind, 0]));
   const byPair = new Map();
@@ -49,15 +51,18 @@ const tierChangesOf = ({ from, to }, firstDay) => {
  *
  * @param {string} endDay - 'YYYY-MM-DD', a past UTC day
  * @param {Date} now - The clock
- * @returns {{ callouts: Object[], tierChanges: { week: Object|null, weekBefore: Object|null } }}
+ * @returns {{ callouts: Object[], tierChanges: { week: Object|null, weekBefore: Object|null },
+ *   activeInstalls: Object, builds: Object, funnel: Object, hostedAi: Object }}
  */
 const weeklySections = (endDay, now) => {
-  const { week, weekBefore } = weeksEnding(endDay, WEEK_DAYS);
+  const weeks = weeksEnding(endDay, WEEK_DAYS);
   const firstDay = firstRecordedDay(now);
+  const tierChanges = { week: tierChangesOf(weeks.week, firstDay), weekBefore: tierChangesOf(weeks.weekBefore, firstDay) };
 
   return {
-    callouts: [],
-    tierChanges: { week: tierChangesOf(week, firstDay), weekBefore: tierChangesOf(weekBefore, firstDay) }
+    callouts: weeklyCallouts(tierChanges),
+    tierChanges,
+    ...trendSections(weeks, now)
   };
 };
 

@@ -63,10 +63,11 @@ const HostedUsageReport = {
     WHERE started_at >= ? AND failure IS NOT NULL GROUP BY failure ORDER BY calls DESC
   `).all(since),
 
-  tiers: (since) => db.prepare(`
+  /** Sums per the tier on each row, from `since`, inclusive, to `before`, exclusive. */
+  tiers: (since, before = NO_END) => db.prepare(`
     SELECT tier, COUNT(DISTINCT subject) AS active, COUNT(DISTINCT turn_id) AS turns, SUM(cost_micros) AS costMicros
-    FROM hosted_usage WHERE started_at >= ? GROUP BY tier
-  `).all(since),
+    FROM hosted_usage WHERE started_at >= ? AND started_at < ? GROUP BY tier
+  `).all(since, before),
 
   /** One row per spend subject, costliest first, with its latest tier. The caller keeps `subject` out of its reply. */
   subjects: (since) => db.prepare(`

@@ -31,7 +31,25 @@ const FunnelTotal = {
    * @returns {Map<string, number>} Step to count
    */
   sumsSince: (day) => new Map(db.prepare('SELECT step, SUM(count) AS count FROM funnel_totals WHERE day >= ? GROUP BY step').all(day)
-    .map((row) => [row.step, row.count]))
+    .map((row) => [row.step, row.count])),
+
+  /**
+   * Each step's total from one day to another, both inclusive.
+   *
+   * @param {string} from - 'YYYY-MM-DD', UTC
+   * @param {string} to - 'YYYY-MM-DD', UTC
+   * @returns {Map<string, number>} Step to count
+   */
+  sumsBetween: (from, to) => new Map(db.prepare(`
+    SELECT step, SUM(count) AS count FROM funnel_totals WHERE day >= ? AND day <= ? GROUP BY step
+  `).all(from, to).map((row) => [row.step, row.count])),
+
+  /**
+   * The earliest day with a stored total.
+   *
+   * @returns {string|null} 'YYYY-MM-DD', UTC, or null with none
+   */
+  firstDay: () => db.prepare('SELECT MIN(day) AS day FROM funnel_totals').get().day
 };
 
 module.exports = FunnelTotal;

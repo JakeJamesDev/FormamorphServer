@@ -11,11 +11,24 @@ const dayStart = (day) => `${day}T00:00:00.000Z`;
 /** The `count` days that end on `endDay`, oldest first. */
 const daysEnding = (endDay, count) => Array.from({ length: count }, (_, index) => shiftDay(endDay, index - count + 1));
 
+/** Every day from `from` to `to`, inclusive, oldest first. */
+const daysIn = ({ from, to }) => daysEnding(to, (Date.parse(to) - Date.parse(from)) / DAY_MS + 1);
+
+/** The first recorded day inside a range, or null when recording began after it or never. */
+const recordedFromIn = ({ from, to }, firstDay) => {
+  if (!firstDay || firstDay > to) return null;
+
+  return firstDay > from ? firstDay : from;
+};
+
 /** The `length` days that end on `endDay`, and the `length` days before them, each as `{ from, to }`. */
 const weeksEnding = (endDay, length) => ({
   week: { from: shiftDay(endDay, 1 - length), to: endDay },
   weekBefore: { from: shiftDay(endDay, 1 - 2 * length), to: shiftDay(endDay, -length) }
 });
+
+/** The last day of a `YYYY-MM` month. */
+const monthEnd = (month) => utcDay(new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)));
 
 /** The last full UTC day before `now`. */
 const lastFullDay = (now) => shiftDay(utcDay(now), -1);
@@ -30,4 +43,4 @@ const meanOf = (values) => {
   return measured.length ? measured.reduce((sum, value) => sum + value, 0) / measured.length : null;
 };
 
-module.exports = { shiftDay, dayStart, daysEnding, weeksEnding, lastFullDay, isPastDay, meanOf };
+module.exports = { shiftDay, dayStart, daysEnding, daysIn, recordedFromIn, weeksEnding, monthEnd, lastFullDay, isPastDay, meanOf };

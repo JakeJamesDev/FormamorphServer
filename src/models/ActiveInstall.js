@@ -126,6 +126,26 @@ const ActiveInstall = {
   ]),
 
   /**
+   * Distinct installs in a day's month, up to that day. A closed month holds one total, so it is null when it
+   * counted a day after this one.
+   *
+   * @param {string} day - 'YYYY-MM-DD', UTC
+   * @returns {number|null} The count
+   */
+  monthThrough: (day) => {
+    const month = day.slice(0, 7);
+    const closed = db.prepare("SELECT SUM(count) AS count FROM active_install_totals WHERE kind = 'month' AND period = ?").get(month).count;
+    if (closed === null) {
+      return db.prepare('SELECT COUNT(DISTINCT hash) AS count FROM active_install_days WHERE day >= ? AND day <= ?')
+        .get(`${month}-01`, day).count;
+    }
+    const later = db.prepare("SELECT 1 FROM active_install_totals WHERE kind = 'day' AND period > ? AND period <= ?")
+      .get(day, `${month}-31`);
+
+    return later ? null : closed;
+  },
+
+  /**
    * Each day's distinct installs since a day, inclusive, by Device Language and by AI Language.
    * A closed day reads its totals.
    *

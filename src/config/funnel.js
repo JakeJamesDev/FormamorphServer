@@ -21,12 +21,16 @@ const SOURCE_STEPS = {
 // Names that v3.6.2 clients send, with no source.
 const LEGACY_FUNNEL_STEPS = ['offer_shown', 'see_levels', 'patreon_click', 'checklist_finished'];
 
-const FUNNEL_STEPS = [
-  ...LEGACY_FUNNEL_STEPS,
-  ...Object.entries(SOURCE_STEPS).flatMap(([source, steps]) => steps.map((step) => `${source}_${step}`))
+/** Each step name with its source and step apart. A legacy name has no source. */
+const FUNNEL_STEP_PARTS = [
+  ...LEGACY_FUNNEL_STEPS.map((step) => ({ name: step, source: null, step })),
+  ...Object.entries(SOURCE_STEPS)
+    .flatMap(([source, steps]) => steps.map((step) => ({ name: `${source}_${step}`, source, step })))
 ];
+
+const FUNNEL_STEPS = FUNNEL_STEP_PARTS.map(({ name }) => name);
 
 const FUNNEL_WINDOW_MS = MINUTE_MS;
 const FUNNEL_LIMIT = 30;
 
-module.exports = { FUNNEL_STEPS, LEGACY_FUNNEL_STEPS, SOURCE_STEPS, FUNNEL_WINDOW_MS, FUNNEL_LIMIT };
+module.exports = { FUNNEL_STEPS, FUNNEL_STEP_PARTS, LEGACY_FUNNEL_STEPS, SOURCE_STEPS, FUNNEL_WINDOW_MS, FUNNEL_LIMIT };
