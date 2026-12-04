@@ -14,4 +14,19 @@ const PUBLISH_LIMIT = 30;
 const UPDATE_WINDOW_MS = 60 * 60 * 1000;
 const UPDATE_LIMIT = 30;
 
-module.exports = { PUBLISH_WINDOW_MS, PUBLISH_LIMIT, UPDATE_WINDOW_MS, UPDATE_LIMIT };
+// The largest body the publish and update parser accepts. A request that declares no length counts as this.
+const LARGE_BODY_BYTES = 120 * 1024 * 1024;
+
+// How much one account can hold in review: its Pending listings and Pending updates together.
+const REVIEW_CAP_MB = 500;
+const REVIEW_CAP_BYTES = REVIEW_CAP_MB * 1024 * 1024;
+
+module.exports = {
+  PUBLISH_WINDOW_MS,
+  PUBLISH_LIMIT,
+  UPDATE_WINDOW_MS,
+  UPDATE_LIMIT,
+  LARGE_BODY_BYTES,
+  REVIEW_CAP_MB,
+  REVIEW_CAP_BYTES
+};

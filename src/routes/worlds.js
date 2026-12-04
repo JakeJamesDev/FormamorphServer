@@ -9,9 +9,10 @@ const { protect, staff, admin, optionalAuth } = require('../middleware/auth');
 const { requireUploadTerms } = require('../middleware/policy');
 const { requireListingEditor } = require('../middleware/listingEditor');
 const { refuseBlockedAddress, refuseBlockedNewLike } = require('../middleware/addressBlock');
+const { reviewCapOnPublish, reviewCapOnUpdate } = require('../middleware/reviewCap');
 const { KINDS, DEFAULT_KIND, rulesFor } = require('../config/kinds');
 const { LIKE_WINDOW_MS, LIKE_LIMIT } = require('../config/likeLimit');
-const { PUBLISH_WINDOW_MS, PUBLISH_LIMIT, UPDATE_WINDOW_MS, UPDATE_LIMIT } = require('../config/publishLimit');
+const { PUBLISH_WINDOW_MS, PUBLISH_LIMIT, UPDATE_WINDOW_MS, UPDATE_LIMIT, LARGE_BODY_BYTES } = require('../config/publishLimit');
 const { COMMENT_WINDOW_MS, COMMENT_LIMIT } = require('../config/commentLimit');
 const { clientIpKeyGenerator } = require('../utils/rateLimitKey');
 const { accountLimiter } = require('../utils/accountLimiter');
@@ -30,7 +31,7 @@ const likeLimiter = rateLimit({
 
 // World content can be large (up to 100MB); the parser cap sits above that so the thumbnail and
 // envelope around a world at the limit are never refused by the parser first.
-const largeJson = express.json({ limit: '120mb' });
+const largeJson = express.json({ limit: LARGE_BODY_BYTES });
 const smallJson = express.json({ limit: '100kb' });
 
 const publishLimiter = accountLimiter(PUBLISH_WINDOW_MS, PUBLISH_LIMIT, 'Too much published at once. Try again later.', { skipStaff: true });
@@ -65,14 +66,15 @@ router.put('/:id/compatibility', smallJson, protect, setCompatibility);
 router.get('/:id/addons', optionalAuth, getAddons);
 router.put('/:id/addons/:componentId/review', smallJson, protect, setReviewState);
 
-// Create new world. Sign-in, terms, the address pause and the budget come before the parser, so a
-// refused request never costs a large parse.
+// Create new world. Sign-in, terms, the address pause, the budget and the review cap come before the parser,
+// so a refused request never costs a large parse.
 router.post(
   '/',
   protect,
   requireUploadTerms,
   refuseBlockedAddress,
   publishLimiter,
+  reviewCapOnPublish,
   largeJson,
   [
     check('name', 'Name is required').not().isEmpty(),
@@ -100,7 +102,8 @@ router.post(
   createWorld
 );
 
-// Update world. Sign-in, terms, the address pause, the budget and the right to edit come before the parser.
+// Update world. Sign-in, terms, the address pause, the budget, the right to edit and the review cap come
+// before the parser.
 router.put(
   '/:id',
   protect,
@@ -108,6 +111,7 @@ router.put(
   refuseBlockedAddress,
   updateLimiter,
   requireListingEditor,
+  reviewCapOnUpdate,
   largeJson,
   [
     check('name', 'Name cannot exceed 100 characters').optional().isLength({ max: 100 })

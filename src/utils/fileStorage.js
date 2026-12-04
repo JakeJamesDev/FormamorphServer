@@ -396,6 +396,35 @@ const pendingFilesExist = (update) => [update.content_file, update.thumbnail_fil
   .filter(Boolean)
   .every((fileName) => fs.existsSync(path.join(pendingStorageDir, path.basename(fileName))));
 
+// A stored file's size on disk; a missing file holds nothing.
+const sizeOf = (filePath) => {
+  try {
+    return fs.statSync(filePath).size;
+  } catch (error) {
+    if (error.code === 'ENOENT') return 0;
+    throw error;
+  }
+};
+
+/**
+ * Bytes a listing's own files hold on disk.
+ *
+ * @param {Object} world - A row carrying `content_file` and `thumbnail_file`
+ * @returns {number} Bytes
+ */
+const listingFileBytes = (world) => (world.content_file ? sizeOf(liveContentPath(world.content_file)) : 0)
+  + (world.thumbnail_file ? sizeOf(storedPath(thumbnailsStorageDir, world.thumbnail_file)) : 0);
+
+/**
+ * Bytes a pending update's files hold on disk.
+ *
+ * @param {Object} update - A row carrying `content_file` and `thumbnail_file`
+ * @returns {number} Bytes
+ */
+const pendingFileBytes = (update) => [update.content_file, update.thumbnail_file]
+  .filter(Boolean)
+  .reduce((sum, fileName) => sum + sizeOf(storedPath(pendingStorageDir, fileName)), 0);
+
 /**
  * Move an approved update's files over the live ones. Synchronous, so no request reads the listing
  * between the row change and the file change.
@@ -534,6 +563,8 @@ module.exports = {
   savePendingThumbnail,
   deletePendingFile,
   pendingFilesExist,
+  listingFileBytes,
+  pendingFileBytes,
   promotePendingFiles,
   pendingStorageDir,
   saveWorldContent,

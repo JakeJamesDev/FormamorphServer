@@ -3,6 +3,7 @@ const { canEditListing } = require('../config/roles');
 
 /**
  * Refuse an update by a caller who may not edit the listing, before the body parse. Mount after `protect`.
+ * Leaves the row on `req.listing`.
  *
  * @param {Object} req - Express request object
  * @param {Object} res - Express response object
@@ -19,5 +20,6 @@ exports.requireListingEditor = (req, res, next) => {
     return res.status(403).json({ success: false, error: 'Not authorized to update this world' });
   }
 
+  req.listing = world;
   return next();
 };

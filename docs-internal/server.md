@@ -607,6 +607,26 @@ Each budget is per account. Refused attempts count too. Over the budget, the rou
 - ✋ Each budget refuses before the body parse. The update route also refuses a caller who may not edit the
   listing before the parse.
 
+## Review cap
+
+One account can hold at most **500 MB** in review (`REVIEW_CAP_MB` in `config/publishLimit`). The check is
+`src/middleware/reviewCap.js`. It runs after the budget on publish, and after the edit-rights check on update,
+before the body parse.
+
+| Part | Rule |
+|---|---|
+| 💾 Held bytes | Sizes on disk of the content and thumbnail files of each **Pending listing** and **Pending update** of the account. No size is stored. A missing file counts 0. |
+| 📏 Request | Its `Content-Length`. No declared length counts as the parser limit, 120 MB (`LARGE_BODY_BYTES`). |
+| ♻️ Replace | An edit to a Pending listing, or an edit that joins a Pending update, subtracts what that target holds. |
+| 🔁 Resubmission | The rejected listing is the target: its files come back and are replaced, so the check is held + request. A rejected listing does not count until then. |
+| ⏳ Waits? | Publish: review is on and the account does not skip it. Update: read from the row (the author on a Pending or rejected listing, or an edit that joins a Pending update), not from the setting. |
+| 🛡️ Never refused | Staff, and every submission approved at once, such as a **Trusted author**'s publish. |
+
+Over the cap, the route answers `429` with `code: "REVIEW_FULL"` and `params: { capMb }`, and writes nothing.
+
+> ⚠️ A names-only Resubmission brings back its old files without a check, once per rejection. Only a mod's
+> reject can start it.
+
 ## Request log
 
 The API writes one line per request, in two classes:

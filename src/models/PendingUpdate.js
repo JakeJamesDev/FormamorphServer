@@ -266,6 +266,18 @@ const PendingUpdate = {
   },
 
   /**
+   * The held files of every pending update on an author's listings.
+   *
+   * @param {string} authorId - User ID
+   * @returns {Array<Object>} `{ content_file, thumbnail_file }` per update
+   */
+  filesOfAuthor: (authorId) => db.prepare(`
+    SELECT pu.content_file, pu.thumbnail_file FROM pending_updates pu
+    JOIN worlds w ON w.id = pu.world_id
+    WHERE w.author_id = ?
+  `).all(authorId),
+
+  /**
    * Updates waiting for a mod: contest entries first, then the longest-waiting.
    *
    * @returns {Array<Object>} Rows with the listing's, the author's and the contest's columns joined in

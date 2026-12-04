@@ -136,6 +136,15 @@ const World = {
   `).all(JSON.stringify(ids)),
 
   /**
+   * The files of an author's listings in the review queue.
+   * @param {string} authorId - User ID
+   * @returns {Array<Object>} `{ content_file, thumbnail_file }` rows
+   */
+  pendingFilesOfAuthor: (authorId) => db.prepare(`
+    SELECT content_file, thumbnail_file FROM worlds w WHERE w.author_id = ? AND ${pendingListingClause('w')}
+  `).all(authorId),
+
+  /**
    * Find a world by ID
    * @param {string} id - World ID
    * @returns {Object|null} World object or null if not found
