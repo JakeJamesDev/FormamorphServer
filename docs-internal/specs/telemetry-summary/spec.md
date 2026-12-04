@@ -101,6 +101,9 @@ Rulings from the discussion:
 - **Three kinds:** `daily`, `weekly`, `bugs`.
 - **Period sections** cover full UTC days only. `daily` is the end day against the same weekday one week before, with the 7-day mean. `weekly` is the 7 days up to the end day against the 7 before. The end day defaults to yesterday.
 - **State sections** are read at run time and say so with a time: disk fullness, the reconcile failure count, the oldest unconfirmed pledge, mail rates, queue sizes, and open bugs. They ignore the end day.
+- **Storage** comes from the newest stored rows of the hourly storage check, with their measured time, and not from a live disk read. The builder stays synchronous, and a stopped storage check shows as an old time.
+- **Unconfirmed pledge age** is the time since the oldest check among links with a Tier. A link never checked uses its creation time.
+- **Bugs filed** on a day is a period figure. It is in the end day and in the comparison day.
 - **Bounded reads.** The existing usage report includes today and has no end date, so the Summary does not call it. The Summary reads the models with a start and an end. These reads exist and are reused: calls, turns, accounts, cost, and provider spend per day; refusals per day and code; active installs per day and Build; months; mail per day; storage. These reads are new: failed calls and failure causes per day; spend, turns, and active accounts per Tier for a period; funnel counts per step and source for a period; usage per Spend subject for a period.
 - **Empty values.** A value with no measurement is null, never zero.
 - **Formamorph AI days.** A day with no usage row is a real zero: the service ran and nobody called, and an outage must show as zero. The same holds for refusals. The figures are null only for a day older than the usage retention cutoff, where the rows are deleted. Active installs are null before counting began. Provider spend is null when no row holds it.
@@ -114,7 +117,7 @@ Rulings from the discussion:
 - The limits are constants in one config module. They are starting values; the owner tunes them after the first weeks of reports.
 - The table's wording governs each limit. "More than" raises nothing at the exact limit. "Reached" raises at it. A minimum is met at its exact value.
 - A minimum applies to the day or week the table names. For `installs_drop` it is the comparison day last week, so a large drop is never hidden by the low count it caused. For the other daily Callouts it is the end day.
-- `refusals_rise` gives one Callout per Refusal code. `spend_gap` compares the two figures of one stored provider-spend row, in either direction.
+- `refusals_rise` gives one Callout per Refusal code. `mail_rates` gives one per rate, bounce or complaint. `spend_gap` compares the two figures of one stored provider-spend row, in either direction.
 - A Callout that needs a limit the server does not have is listed with a null value. One example is a daily ceiling that is not set.
 
 | Code | Raised when | Minimum |
