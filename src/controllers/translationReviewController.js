@@ -5,7 +5,7 @@ const { isStaff } = require('../config/roles');
 const { sendCodedError } = require('../utils/codedError');
 const { normalized, readProposed, sameValue } = require('../utils/translationText');
 const {
-  languageUnknown, stringUnknown, correctionNotFound, notPending, duplicate, unchanged
+  languageUnknown, stringUnknown, correctionNotFound, notPending, duplicate, unchanged, accountUnknown
 } = require('../utils/translationErrors');
 
 const REASON_MAX = 500;
@@ -296,9 +296,7 @@ exports.giveReviewer = async (req, res, next) => {
   try {
     const { language, userId } = req.params;
     if (!Translation.hasLanguage(language)) return languageUnknown(res, language);
-    if (!User.findById(userId)) {
-      return sendCodedError(res, 404, { code: 'REVIEWER_ACCOUNT_UNKNOWN', error: 'No account with that id.', params: { userId } });
-    }
+    if (!User.findById(userId)) return accountUnknown(res, 'REVIEWER_ACCOUNT_UNKNOWN', userId);
     res.status(200).json({ success: true, data: Review.give(userId, language, req.user.id) });
   } catch (error) {
     next(error);

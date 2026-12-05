@@ -7,6 +7,7 @@ const AuditLog = require('../models/AuditLog');
 const { PLACEHOLDER_ID } = require('../config/accountDeletion');
 const { deleteAvatar } = require('./fileStorage');
 const { clearAccountCache } = require('./supporterProcessing');
+const TranslationModeration = require('../models/TranslationModeration');
 
 /**
  * What happens to each column that points at the old account. Every foreign key to `users` must be named
@@ -48,6 +49,11 @@ const RULES = {
   'translation_votes.user_id': 'move',
   'translation_reviewers.user_id': 'move',
   'translation_reviewers.granted_by': 'move',
+  'translation_flags.user_id': 'move',
+  'translation_flags.flagged_by': 'move',
+  'translation_blocks.user_id': 'move',
+  'translation_blocks.blocked_by': 'move',
+  'translation_credits.user_id': 'move',
   'address_blocks.source_user_id': 'move',
   'address_blocks.created_by': 'move',
   'address_blocks.lifted_by': 'move',
@@ -129,6 +135,9 @@ const mergeRows = db.transaction((from, into, dryRun) => {
     DELETE FROM translation_votes
     WHERE user_id = @into AND correction_id IN (SELECT id FROM translation_corrections WHERE user_id = @into)
   `).run({ into: into.id }).changes;
+  // The flag route refuses a flag on yourself, and a blocked account holds no pending correction.
+  const selfFlags = db.prepare('DELETE FROM translation_flags WHERE user_id = ? AND flagged_by = ?').run(into.id, into.id).changes;
+  const blockClosed = TranslationModeration.closeBlockedPending(into.id);
 
   // A podium stores the name rather than joining it.
   const placements = db.prepare('UPDATE event_placements SET author_name = ? WHERE author_name = ?')
@@ -140,7 +149,7 @@ const mergeRows = db.transaction((from, into, dryRun) => {
   const broken = db.prepare('PRAGMA foreign_key_check').all().length - brokenBefore;
   if (broken > 0) throw new Error(`Merge left ${broken} broken references`);
 
-  const result = { moved, dropped, selfFollows, selfLikes, selfVotes, placements };
+  const result = { moved, dropped, selfFollows, selfLikes, selfVotes, selfFlags, blockClosed, placements };
   if (dryRun) throw Object.assign(new DryRun(), { result });
   return result;
 });
@@ -156,7 +165,7 @@ const mergeRows = db.transaction((from, into, dryRun) => {
  * @param {string} intoName - The account that stays
  * @param {Object} [options]
  *   `dryRun` — report the merge and change nothing (default true)
- * @returns {Promise<Object>} `{ from, into, dryRun, moved, dropped, selfFollows, selfLikes, selfVotes, placements }`
+ * @returns {Promise<Object>} `{ from, into, dryRun, moved, dropped, selfFollows, selfLikes, selfVotes, selfFlags, blockClosed, placements }`
  * @throws {Error} When either account is missing, reserved, the same, or a rule refuses the merge
  */
 const mergeUsers = async (fromName, intoName, { dryRun = true } = {}) => {

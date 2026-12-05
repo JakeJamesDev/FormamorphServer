@@ -1,4 +1,5 @@
 const Translation = require('../models/Translation');
+const Review = require('../models/TranslationReview');
 const { sendCodedError } = require('../utils/codedError');
 const { readSnapshot } = require('../utils/translationSnapshot');
 const { normalized, readProposed, readNote, sameValue, textsOf } = require('../utils/translationText');
@@ -32,7 +33,7 @@ exports.uploadSnapshot = async (req, res, next) => {
         code: 'TRANSLATION_SNAPSHOT_INVALID', error: `The snapshot is invalid at "${read.path}".`, params: { path: read.path }
       });
     }
-    res.status(200).json({ success: true, data: Translation.replaceSnapshot(read.value, req.user.id) });
+    res.status(200).json({ success: true, data: Review.applySnapshot(read.value, req.user.id) });
   } catch (error) {
     next(error);
   }

@@ -514,6 +514,7 @@ describe('shipped', () => {
     await accept(staff, 'qaa', 'loadGame.title', { correctionId: id });
     expect((await accepted()).body.data).toEqual([{
       id, language: 'qaa', namespace: 'game', key: 'loadGame.title', accepted: { text: '[Load a Game]' },
+      english: { text: 'Load Game' },
       author: expect.objectContaining({ id: expect.any(String) }), decidedBy: { id: staff.id, username: staff.username },
       decidedAt: expect.any(String), decisionId: expect.any(String)
     }]);

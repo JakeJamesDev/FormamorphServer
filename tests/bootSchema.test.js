@@ -273,7 +273,7 @@ describe('the schema step', () => {
   it('applies the tables, the seeded rows and the indexes to a fresh database, and nothing to it twice', () => {
     const fresh = openDatabase();
 
-    expect(migrate(fresh)).toEqual(['tables', 'ageGate', 'privacyPolicy', 'placeholderUser', 'usernameTwins', 'hostedGrants', 'hiddenGems', 'hostedRefusals', 'activeInstalls', 'activeInstallTotals', 'mailLog', 'storageDays', 'corefContributions', 'supporterSchedule', 'markPicks', 'installLanguages', 'activeInstallLanguageTotals', 'signalNetworkHash', 'addressBlocks', 'listingFormat', 'tierHistory', 'refusedRequests', 'translationCorrections', 'contributorAgreement', 'translationReview', 'indexes']);
+    expect(migrate(fresh)).toEqual(['tables', 'ageGate', 'privacyPolicy', 'placeholderUser', 'usernameTwins', 'hostedGrants', 'hiddenGems', 'hostedRefusals', 'activeInstalls', 'activeInstallTotals', 'mailLog', 'storageDays', 'corefContributions', 'supporterSchedule', 'markPicks', 'installLanguages', 'activeInstallLanguageTotals', 'signalNetworkHash', 'addressBlocks', 'listingFormat', 'tierHistory', 'refusedRequests', 'translationCorrections', 'contributorAgreement', 'translationReview', 'translationModeration', 'indexes']);
     expect(migrate(fresh)).toEqual([]);
 
     fresh.close();
@@ -302,8 +302,9 @@ describe('the schema step', () => {
     const seeded = fresh.prepare("SELECT * FROM policies WHERE id = 'privacy_policy'").get();
     expect(seeded.enabled).toBe(0);
     expect(seeded.acceptance_version).toBe(2);
-    expect(seeded.body).toContain('**Last updated: 4 December 2026**');
+    expect(seeded.body).toContain('**Last updated: 5 December 2026**');
     expect(seeded.body).toContain('**Your email address is optional.**');
+    expect(seeded.body).toContain('**Your text corrections.**');
     expect(seeded.body).toContain('Once verified, it can also receive password-reset links.');
     expect(seeded.body).toContain('**Amazon SES** (Amazon Web Services, in the United States) delivers verification and password-reset email.');
 

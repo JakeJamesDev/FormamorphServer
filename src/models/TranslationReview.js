@@ -1,6 +1,8 @@
 const { v4: uuidv4 } = require('uuid');
 const db = require('../config/db');
 const Translation = require('./Translation');
+const Moderation = require('./TranslationModeration');
+const { sameValue } = require('../utils/translationText');
 
 const VOTES = '(SELECT COUNT(*) FROM translation_votes v WHERE v.correction_id = c.id)';
 
@@ -136,7 +138,8 @@ const TranslationReview = {
       WHERE s.language = ? AND s.state = 'needs-review' AND NOT EXISTS (
         SELECT 1 FROM translation_corrections c
         WHERE c.language = s.language AND c.namespace = s.namespace AND c.key = s.key
-          AND c.status = 'accepted' AND c.english_hash = e.english_hash
+          AND c.status = 'accepted'
+          AND (c.decision_english = e.value OR (c.decision_english IS NULL AND c.english_hash = e.english_hash))
       )
     `).all(Translation.SOURCE, language);
     for (const row of stale) entry(row);
@@ -174,16 +177,19 @@ const TranslationReview = {
     if (row) {
       db.prepare(`
         UPDATE translation_corrections
-        SET status = 'accepted', value = ?, edited_from = ?, reason = NULL, decided_by = ?, decided_at = ?, decision_id = ?
+        SET status = 'accepted', value = ?, edited_from = ?, reason = NULL, decided_by = ?, decided_at = ?, decision_id = ?,
+          decision_english = ?
         WHERE id = ?
-      `).run(JSON.stringify(value), edited ? row.value : null, by, now, decisionId, id);
+      `).run(JSON.stringify(value), edited ? row.value : null, by, now, decisionId, JSON.stringify(english.value), id);
     } else {
       id = uuidv4();
       db.prepare(`
         INSERT INTO translation_corrections
-          (id, language, namespace, key, value, user_id, english_hash, english, status, decided_by, decided_at, decision_id, from_review, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'accepted', ?, ?, ?, 1, ?)
-      `).run(id, language, namespace, key, JSON.stringify(value), authorId, english.hash, JSON.stringify(english.value), by, now, decisionId, now);
+          (id, language, namespace, key, value, user_id, english_hash, english, decision_english, status, decided_by, decided_at,
+           decision_id, from_review, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'accepted', ?, ?, ?, 1, ?)
+      `).run(id, language, namespace, key, JSON.stringify(value), authorId, english.hash, JSON.stringify(english.value),
+        JSON.stringify(english.value), by, now, decisionId, now);
     }
     const declined = declinePending(language, namespace, key, { except: id, reason, by, now, decisionId });
     return { decisionId, corrections: rowsByIds([id, ...declined]) };
@@ -213,7 +219,8 @@ const TranslationReview = {
    */
   undo: db.transaction((decisionId, rows) => {
     const set = (id, fields) => db.prepare(`
-      UPDATE translation_corrections SET ${fields}, decided_by = NULL, decided_at = NULL, decision_id = NULL WHERE id = ?
+      UPDATE translation_corrections SET ${fields}, decided_by = NULL, decided_at = NULL, decision_id = NULL, decision_english = NULL
+      WHERE id = ?
     `).run(id);
     const restored = 'reason = NULL, value = COALESCE(edited_from, value), edited_from = NULL';
     for (const row of rows) {
@@ -223,16 +230,42 @@ const TranslationReview = {
         // Closed as a snapshot closes it: stamped, with no decider.
         db.prepare(`
           UPDATE translation_corrections SET status = 'closed', closed_reason = 'text-removed', ${restored},
-            decided_by = NULL, decided_at = ?, decision_id = NULL WHERE id = ?
+            decided_by = NULL, decided_at = ?, decision_id = NULL, decision_english = NULL WHERE id = ?
         `).run(new Date().toISOString(), row.id);
       } else if (otherPending(row)) {
         if (row.status === 'accepted') set(row.id, `status = 'withdrawn', ${restored}`);
-        else db.prepare('UPDATE translation_corrections SET decision_id = NULL WHERE id = ?').run(row.id);
+        else db.prepare('UPDATE translation_corrections SET decision_id = NULL, decision_english = NULL WHERE id = ?').run(row.id);
       } else {
         set(row.id, `status = 'pending', ${restored}`);
       }
     }
+    for (const userId of new Set(rows.map((row) => row.user_id).filter(Boolean))) Moderation.closeBlockedPending(userId);
     return { decisionId, corrections: rowsByIds(rows.map((row) => row.id)) };
+  }),
+
+  /**
+   * Replace the stored strings, then return to the queue each accepted, not shipped decision whose English
+   * changed, through the undo rules.
+   *
+   * @returns {Object} `replaceSnapshot`'s counts, with `returned` (corrections back to pending) and `olderEnglish`
+   */
+  applySnapshot: db.transaction((snapshot, userId) => {
+    const counts = Translation.replaceSnapshot(snapshot, userId);
+    const changed = new Map();
+    const rows = db.prepare(`
+      SELECT c.decision_id, c.language, c.decision_english, s.value AS english FROM translation_corrections c
+      LEFT JOIN translation_strings s ON s.language = ? AND s.namespace = c.namespace AND s.key = c.key
+      WHERE c.status = 'accepted' AND c.decision_english IS NOT NULL
+    `).all(Translation.SOURCE);
+    for (const row of rows) {
+      if (!row.english || !sameValue(JSON.parse(row.decision_english), JSON.parse(row.english))) changed.set(row.decision_id, row.language);
+    }
+    let returned = 0;
+    for (const [decisionId, language] of changed) {
+      const undone = TranslationReview.undo(decisionId, TranslationReview.decisionRows(decisionId, language));
+      returned += undone.corrections.filter((correction) => correction.status === 'pending').length;
+    }
+    return { ...counts, returned, olderEnglish: Translation.olderEnglishCount() };
   }),
 
   /** @returns {Object[]} Every accepted correction not yet in a release: what the export reads */
@@ -243,6 +276,7 @@ const TranslationReview = {
       namespace: row.namespace,
       key: row.key,
       accepted: JSON.parse(row.value),
+      english: parsed(row.decision_english),
       author: account(row.user_id, row.author_name),
       decidedBy: account(row.decided_by, row.decider_name),
       decidedAt: row.decided_at,

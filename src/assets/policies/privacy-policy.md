@@ -1,4 +1,4 @@
-**Last updated: 4 December 2026**
+**Last updated: 5 December 2026**
 
 This policy says what Formamorph stores about you, why, for how long, and who else handles it. It covers the community server: accounts, published worlds, comments, likes, follows, and feedback. It also covers a daily send that counts active installs, and Formamorph AI, if you choose to use it. The game runs on your device. Unless you use Formamorph AI, nothing about a playthrough reaches us.
 
@@ -21,6 +21,8 @@ You must be **at least 18 years old**, and of legal age to view adult content wh
 **What you publish.** Every world you upload, with its description, tags, thumbnail, content file, and update history. Your comments. The listings you like. The accounts you follow. Your contest entries and their placements.
 
 **Your feedback.** Bug reports and suggestions, your replies in those threads, and your votes. A bug report also carries the diagnostics the app shows you before you send it: the app version, whether you run the browser or the desktop build, and a coarse summary such as `Windows · Chrome`. Reports you file about other people's content are stored with them.
+
+**Your text corrections.** When you send a correction for a text in Formamorph, we store your text, your note if you add one, the text it corrects, your account, and when you sent it. We also store your votes on other people's corrections, and when you accepted the contributor agreement. Anyone can read the text of a correction and its vote count. Only reviewers and staff see who sent it and the note. If a reviewer flags your account, we store the flag and its note, and only staff can read them. Your name is in the credits of a language only if you turn on that choice, and it is off until you do. If you delete your account, we delete your corrections that were not accepted, your votes, your agreement record, and your credits choice. Accepted text stays in Formamorph with no name on it.
 
 **Your answers and your notices.** When you accept or decline a policy, we record which policy it was, which version you saw, when you answered, and which way you answered. When staff send you a notice inside the app, we record it and when you read or dismissed it.
 

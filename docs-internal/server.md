@@ -1145,6 +1145,31 @@ language, English included.
   also mark the string `reviewed`, which only the export does.
 - The full contract is in Translation Corrections ticket 04, under "Landed".
 
+### Flags, blocks and credits
+
+| Route | Who | What |
+|---|---|---|
+| `POST /api/translations/:language/flags` | reviewer, staff | `{ userId, note? }`; the person needs a correction in that language; a repeat flag replaces the note |
+| `GET /api/translations/flags` | staff | each flagged person with their flags, block and every correction |
+| `DELETE /api/translations/flags/:userId` | staff | clears the person's flags |
+| `GET /api/translations/blocks` | staff | every blocked account |
+| `PUT` / `DELETE /api/translations/blocks/:userId` | staff | block or unblock |
+| `GET` / `PUT /api/translations/credits/choice` | signed in | `{ show }`, off until set |
+| `GET /api/translations/:language/credits` | anyone | usernames with the choice on and an accepted or shipped correction there |
+
+- 🚫 **A block** (`translation_blocks`, `src/middleware/translationBlock.js`) refuses sends, votes and an accept
+  with own or edited text, all with `CORRECTION_BLOCKED`. It closes the person's pending corrections as
+  `closedReason: "blocked"`. An unblock leaves them closed. A blocked reviewer keeps the role. An undo, a
+  snapshot return or a merge never makes a blocked person's correction pending; it closes as `blocked`.
+- 🏅 **Credit** comes from any accepted or shipped correction with an author, a reviewer's own text included.
+  "Shown text is right" and the text of a deleted account have no author.
+- 🧭 **Decision English.** An accept stores the English it was made against (`decision_english`). A snapshot
+  whose English for that string differs undoes the decision by the undo rules (`returned` in its counts).
+- 🗑️ **Erasure** (`TranslationModeration.forgetUser`): every correction that is not accepted or shipped goes,
+  with the votes, the credit choice, the flags on the account and its block. Accepted and shipped text stays
+  with no author and no note. Flags the account made stay with no flagger.
+- The full contract is in Translation Corrections ticket 05, under "Landed".
+
 ## Telemetry Summary
 
 `npm run --silent summary -- --kind <kind>` prints one **Summary** as JSON on standard output and exits. Scheduled tasks on the owner's machine run it over SSH and write a report from it.

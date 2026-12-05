@@ -85,7 +85,7 @@ const Translation = {
    *
    * @param {Object} snapshot - From `readSnapshot`
    * @param {string} userId - The staff account
-   * @returns {{release: string, languages: number, strings: number, closed: number, olderEnglish: number}}
+   * @returns {{release: string, languages: number, strings: number, closed: number, shipped: number}}
    */
   replaceSnapshot: db.transaction(({ release, languages }, userId) => {
     const now = new Date().toISOString();
@@ -132,14 +132,15 @@ const Translation = {
       if (sameValue(JSON.parse(row.accepted), JSON.parse(row.released))) shipped += ship.run(release, row.id).changes;
     }
 
-    const { olderEnglish } = db.prepare(`
-      SELECT COUNT(*) AS olderEnglish FROM translation_corrections c
-      JOIN translation_strings s ON s.language = ? AND s.namespace = c.namespace AND s.key = c.key
-      WHERE c.status = 'pending' AND s.english_hash <> c.english_hash
-    `).get(SOURCE);
-
-    return { release, languages: Object.keys(languages).length, strings, closed, olderEnglish, shipped };
+    return { release, languages: Object.keys(languages).length, strings, closed, shipped };
   }),
+
+  /** @returns {number} The pending corrections written against older English */
+  olderEnglishCount: () => db.prepare(`
+    SELECT COUNT(*) AS n FROM translation_corrections c
+    JOIN translation_strings s ON s.language = ? AND s.namespace = c.namespace AND s.key = c.key
+    WHERE c.status = 'pending' AND s.english_hash <> c.english_hash
+  `).get(SOURCE).n,
 
   /** @returns {{release: string, uploadedAt: string}|null} The latest snapshot */
   latestSnapshot: () => db.prepare('SELECT release, uploaded_at AS uploadedAt FROM translation_snapshots ORDER BY id DESC LIMIT 1').get() || null,

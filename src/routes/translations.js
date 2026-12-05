@@ -29,6 +29,18 @@ const { requireAgreement, requireAgreementWhen } = require('../middleware/agreem
 const { requireReviewer } = require('../middleware/reviewer');
 const { accountLimiter } = require('../utils/accountLimiter');
 const { refuseBlockedAddress } = require('../middleware/addressBlock');
+const { refuseTranslationBlocked, refuseTranslationBlockedWhen } = require('../middleware/translationBlock');
+const {
+  flag,
+  getFlags,
+  clearFlags,
+  getBlocks,
+  block,
+  unblock,
+  getCreditChoice,
+  setCreditChoice,
+  getCredits
+} = require('../controllers/translationModerationController');
 
 const router = express.Router();
 
@@ -57,21 +69,33 @@ router.get('/reviewers/mine', protect, getMyReview);
 router.put('/reviewers/:language/:userId', protect, staff, giveReviewer);
 router.delete('/reviewers/:language/:userId', protect, staff, removeReviewer);
 
+router.get('/flags', protect, staff, getFlags);
+router.delete('/flags/:userId', protect, staff, clearFlags);
+router.get('/blocks', protect, staff, getBlocks);
+router.put('/blocks/:userId', protect, staff, block);
+router.delete('/blocks/:userId', protect, staff, unblock);
+
+router.get('/credits/choice', protect, getCreditChoice);
+router.put('/credits/choice', smallJson, protect, setCreditChoice);
+
 router.get('/corrections/mine', protect, getMine);
 router.get('/corrections/accepted', protect, staff, getAccepted);
 // The agreement gate comes before the limiter, so a refused send spends none of the hour's budget.
-router.post('/corrections', smallJson, protect, refuseBlockedAddress, requireAgreement, sendLimiter, sendCorrection);
+router.post('/corrections', smallJson, protect, refuseBlockedAddress, refuseTranslationBlocked, requireAgreement, sendLimiter, sendCorrection);
 router.post('/corrections/:id/withdraw', protect, withdrawCorrection);
-router.put('/corrections/:id/vote', smallJson, protect, voteLimiter, setVote);
+router.put('/corrections/:id/vote', smallJson, protect, refuseTranslationBlocked, voteLimiter, setVote);
 
 router.get('/:language/strings', getStrings);
 router.get('/:language/strings/:namespace/:key', optionalAuth, getString);
+router.get('/:language/credits', getCredits);
 
 router.get('/:language/queue', protect, requireReviewer, getQueue);
-router.post('/:language/strings/:namespace/:key/accept', smallJson, protect, requireReviewer, requireAgreementWhen(acceptWritesText), accept);
+router.post('/:language/strings/:namespace/:key/accept', smallJson, protect, requireReviewer,
+  refuseTranslationBlockedWhen(acceptWritesText), requireAgreementWhen(acceptWritesText), accept);
 router.post('/:language/strings/:namespace/:key/confirm', smallJson, protect, requireReviewer, confirm);
 router.post('/:language/strings/:namespace/:key/decline', smallJson, protect, requireReviewer, declineString);
 router.post('/:language/corrections/:id/decline', smallJson, protect, requireReviewer, declineCorrection);
 router.post('/:language/decisions/:decisionId/undo', protect, requireReviewer, undo);
+router.post('/:language/flags', smallJson, protect, requireReviewer, flag);
 
 module.exports = router;
