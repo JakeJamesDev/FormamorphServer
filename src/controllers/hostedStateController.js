@@ -1,7 +1,7 @@
 const Setting = require('../models/Setting');
 const HostedGrant = require('../models/HostedGrant');
 const { HOSTED_AI, warnThresholdsOf } = require('../config/hostedAi');
-const { activeConfig } = require('./hostedAiController');
+const { activeConfig } = require('../utils/hostedConfig');
 const { entitlement, hostedState, weekKey } = require('../utils/hostedState');
 
 /**
