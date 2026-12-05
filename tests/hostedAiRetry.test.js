@@ -9,17 +9,14 @@ const require = createRequire(import.meta.url);
 const Setting = require('../src/models/Setting');
 const Policy = require('../src/models/Policy');
 const PatreonLink = require('../src/models/PatreonLink');
-const HostedUsage = require('../src/models/HostedUsage');
-const { usageOf } = require('../src/utils/hostedState');
-const { weekStart } = require('../src/utils/hostedMeter');
-const { buildUsageReport } = require('../src/utils/hostedUsageReport');
 const hostedUsageRetry = require('../src/schema/steps/hostedUsageRetry');
 const hostedUsageDiagnostics = require('../src/schema/steps/hostedUsageDiagnostics');
-const { HOSTED_AI, REFUSALS } = require('../src/config/hostedAi');
+const { HOSTED_AI } = require('../src/config/hostedAi');
 
 /**
  * Formamorph AI stop and retry: an attempt that thinks with thinking off, or fails before any reply text, is
- * stopped and sent once more. Driven over HTTP against a fake upstream.
+ * stopped and sent once more. Driven over HTTP against a fake upstream; the second-Attempt rules themselves run on
+ * the Call module in hostedCall.test.js.
  *
  * Prices are dollars per million tokens, so here one prompt token costs 1 micro-dollar and one output token 2.
  */
@@ -35,8 +32,6 @@ const ROLE = part({ role: 'assistant', content: '' });
 const TOOL = part({ tool_calls: [{ index: 0, function: { name: 'f', arguments: '{}' } }] });
 const USAGE = event({ id: 'c1', choices: [], usage: { prompt_tokens: 5, completion_tokens: 2 } });
 const DONE = 'data: [DONE]\n\n';
-const ERROR_FRAME = event({ error: { message: 'host-detail-xyz', code: 500 } });
-const REFUSED = { success: false, code: 'upstream_error', error: REFUSALS.upstream_error.error };
 
 // The fake upstream: `scripts` answer the attempts in order, and the last one answers any more.
 let scripts;
@@ -84,15 +79,9 @@ const drop = (...events) => (req, res) => {
   setTimeout(() => req.socket.destroy(), 30);
 };
 
-const whole = (message, extra = {}) => (_req, res) => res
-  .writeHead(200, { 'Content-Type': 'application/json' })
-  .end(JSON.stringify({ id: 'c2', choices: [{ message: { role: 'assistant', ...message } }], ...extra }));
-
-const silent = () => {};
 const replies = stream(ROLE, TEXT, USAGE, DONE);
 
 const NO_THINKING = { effort: 'none' };
-const WITH_THINKING = { effort: 'low' };
 
 const settings = (reasoning = NO_THINKING, overrides = {}) => ({
   models: [{ id: 'main', model: 'vendor/model-a', ...(reasoning ? { reasoning } : {}), prices: { prompt: 1, completion: 2 } }],
@@ -224,11 +213,8 @@ describe('holding a stream', () => {
 });
 
 describe('thinking', () => {
-  it.each([
-    ['effort none', { effort: 'none' }],
-    ['enabled false', { enabled: false }]
-  ])('stops a stream that starts thinking with thinking off by %s, and the client sees one normal call', async (_name, reasoning) => {
-    Setting.set(HOSTED_AI, settings(reasoning));
+  // The one second-Attempt case kept end to end: the route passes the real adapter, and the retry works through it.
+  it('stops a stream that starts thinking with thinking off, and the client sees one normal call', async () => {
     scripts = [stall(ROLE, THINK), replies];
 
     const res = await send(supporter(), streamed());
@@ -242,367 +228,6 @@ describe('thinking', () => {
       { status: 'error', retry: 0, stopped: 1 },
       { status: 'ok', retry: 1, stopped: 0 }
     ]);
-  });
-
-  it('also stops on `reasoning_content`', async () => {
-    scripts = [stall(part({ reasoning_content: 'Hmm.' })), replies];
-
-    const res = await send(supporter(), streamed());
-
-    expect(res.status).toBe(200);
-    expect(received).toHaveLength(2);
-  });
-
-  it.each([
-    ['thinking on', WITH_THINKING],
-    ['no reasoning field', null]
-  ])('forwards thinking at once with %s, and it ends the hold', async (_name, reasoning) => {
-    Setting.set(HOSTED_AI, settings(reasoning));
-    let release;
-    scripts = [(_req, res) => {
-      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-      res.write(THINK);
-      release = () => { res.write(TEXT); res.end(DONE); };
-    }];
-
-    const { seen } = openClient(supporter(), streamed());
-    await vi.waitFor(() => expect(seen.text).toBe(THINK));
-    release();
-    await vi.waitFor(() => expect(seen.text).toContain('[DONE]'));
-
-    expect(withoutUsage(seen.text)).toBe(THINK + TEXT + DONE);
-    expect(received).toHaveLength(1);
-    expect(flags()).toEqual([{ status: 'ok', retry: 0, stopped: 0 }]);
-  });
-
-  it('never retries after forwarded thinking on a model with thinking on: a failure ends as today', async () => {
-    Setting.set(HOSTED_AI, settings(WITH_THINKING));
-    const up = held(THINK);
-    scripts = [up.script];
-
-    const { seen } = openClient(supporter(), streamed());
-    await vi.waitFor(() => expect(seen.text).toBe(THINK));
-    up.end(ERROR_FRAME);
-    await vi.waitFor(() => expect(seen.ended).toBe(true));
-
-    expect(seen.text).toBe(`${THINK}event: error\ndata: ${JSON.stringify(REFUSED)}\n\n`);
-    expect(received).toHaveLength(1);
-  });
-
-  it('does not stop on thinking that follows reply text', async () => {
-    scripts = [stream(TEXT, THINK, DONE)];
-
-    const res = await send(supporter(), streamed());
-
-    expect(withoutUsage(res.text)).toBe(TEXT + THINK + DONE);
-    expect(received).toHaveLength(1);
-  });
-
-  it('treats a frame with thinking and reply text as the reply', async () => {
-    const both = part({ reasoning: 'Hmm.', content: 'Hi' });
-    scripts = [stream(both, DONE)];
-
-    const res = await send(supporter(), streamed());
-
-    expect(withoutUsage(res.text)).toBe(both + DONE);
-    expect(received).toHaveLength(1);
-  });
-});
-
-describe('a stream that fails before any reply text', () => {
-  it.each([
-    ['an error frame', () => stream(ROLE, ERROR_FRAME, DONE)],
-    ['an error frame split across chunks', () => stream(ERROR_FRAME.slice(0, 20), ERROR_FRAME.slice(20))],
-    ['a clean end with no frames', () => stream()],
-    ['[DONE] with no reply', () => stream(ROLE, USAGE, DONE)],
-    ['a dropped connection', () => drop(ROLE)],
-    ['a refused status', () => (_req, res) => res.writeHead(500, { 'Content-Type': 'application/json' }).end('{"error":"host-detail-xyz"}')]
-  ])('retries after %s, on any thinking setting', async (_name, failure) => {
-    Setting.set(HOSTED_AI, settings(WITH_THINKING));
-    scripts = [failure(), replies];
-
-    const res = await send(supporter(), streamed());
-
-    expect(res.status).toBe(200);
-    expect(withoutUsage(res.text)).toBe(ROLE + TEXT + USAGE + DONE);
-    expect(received).toHaveLength(2);
-    expect(flags()).toEqual([
-      { status: 'error', retry: 0, stopped: 1 },
-      { status: 'ok', retry: 1, stopped: 0 }
-    ]);
-  });
-
-  it('answers a failed retry as upstream_error, after exactly two attempts, and hides the frames', async () => {
-    scripts = [stream(ROLE, THINK), stream(ROLE, ERROR_FRAME)];
-
-    const res = await send(supporter(), streamed());
-
-    expect(res.status).toBe(502);
-    expect(res.body).toEqual(REFUSED);
-    expect(res.text).not.toContain('host-detail-xyz');
-    expect(received).toHaveLength(2);
-    expect(flags()).toEqual([
-      { status: 'error', retry: 0, stopped: 1 },
-      { status: 'error', retry: 1, stopped: 1 }
-    ]);
-  });
-
-  it('answers as upstream_error when both attempts think', async () => {
-    scripts = [stall(THINK)];
-
-    const res = await send(supporter(), streamed());
-
-    expect(res.status).toBe(502);
-    expect(res.body).toEqual(REFUSED);
-    expect(received).toHaveLength(2);
-  });
-});
-
-describe('after reply text has reached the client', () => {
-  const ERROR_END = `${TEXT}event: error\ndata: ${JSON.stringify(REFUSED)}\n\n`;
-
-  it('does not retry after an error frame and ends with the SSE error event', async () => {
-    const up = held(TEXT);
-    scripts = [up.script, replies];
-
-    const { seen } = openClient(supporter(), streamed());
-    await vi.waitFor(() => expect(seen.text).toBe(TEXT));
-    up.end(ERROR_FRAME);
-    await vi.waitFor(() => expect(seen.ended).toBe(true));
-
-    expect(seen.response.statusCode).toBe(200);
-    expect(seen.text).toBe(ERROR_END);
-    expect(received).toHaveLength(1);
-    expect(flags()).toEqual([{ status: 'error', retry: 0, stopped: 0 }]);
-  });
-
-  it('does not retry after a dropped connection and ends with the SSE error event', async () => {
-    scripts = [drop(TEXT), replies];
-
-    const res = await send(supporter(), streamed());
-
-    expect(res.status).toBe(200);
-    expect(res.text).toBe(ERROR_END);
-    expect(received).toHaveLength(1);
-    expect(flags()).toEqual([{ status: 'error', retry: 0, stopped: 0 }]);
-  });
-
-  it('still retries when reply text and an error arrive in one chunk, since no text reached the client', async () => {
-    scripts = [(_req, res) => res.writeHead(200, { 'Content-Type': 'text/event-stream' }).end(TEXT + ERROR_FRAME), replies];
-
-    const res = await send(supporter(), streamed());
-
-    expect(res.status).toBe(200);
-    expect(withoutUsage(res.text)).toBe(ROLE + TEXT + USAGE + DONE);
-    expect(received).toHaveLength(2);
-  });
-
-  it('forwards a clean end as today', async () => {
-    scripts = [stream(TEXT)];
-
-    const res = await send(supporter(), streamed());
-
-    expect(res.text.startsWith(TEXT)).toBe(true);
-    expect(received).toHaveLength(1);
-  });
-});
-
-describe('a non-streamed call', () => {
-  it('retries once when it returns thinking with no reply text', async () => {
-    scripts = [whole({ content: null, reasoning: 'Hmm.' }), whole({ content: 'Hi' })];
-
-    const res = await send(supporter(), chat());
-
-    expect(res.status).toBe(200);
-    expect(res.body.choices[0].message.content).toBe('Hi');
-    expect(received).toHaveLength(2);
-    expect(flags()).toEqual([
-      { status: 'error', retry: 0, stopped: 1 },
-      { status: 'ok', retry: 1, stopped: 0 }
-    ]);
-  });
-
-  it('answers upstream_error when the retry returns thinking again', async () => {
-    scripts = [whole({ content: '', reasoning: 'Hmm.' })];
-
-    const res = await send(supporter(), chat());
-
-    expect(res.status).toBe(502);
-    expect(res.body).toEqual(REFUSED);
-    expect(received).toHaveLength(2);
-  });
-
-  it.each([
-    ['thinking on', WITH_THINKING, { content: null, reasoning: 'Hmm.' }],
-    ['no reasoning field', null, { content: null, reasoning: 'Hmm.' }],
-    ['a reply alongside thinking', NO_THINKING, { content: 'Hi', reasoning: 'Hmm.' }],
-    ['a tool call alongside thinking', NO_THINKING, { content: null, reasoning: 'Hmm.', tool_calls: [{ id: 'a', type: 'function', function: { name: 'f', arguments: '{}' } }] }]
-  ])('does not retry with %s', async (_name, reasoning, message) => {
-    Setting.set(HOSTED_AI, settings(reasoning));
-    scripts = [whole(message)];
-
-    const res = await send(supporter(), chat());
-
-    expect(res.status).toBe(200);
-    expect(received).toHaveLength(1);
-  });
-
-  it('does not retry an upstream refusal: only thinking retries a non-streamed call', async () => {
-    scripts = [(_req, res) => res.writeHead(500).end('{}')];
-
-    const res = await send(supporter(), chat());
-
-    expect(res.status).toBe(502);
-    expect(received).toHaveLength(1);
-    expect(flags()).toEqual([{ status: 'error', retry: 0, stopped: 0 }]);
-  });
-});
-
-describe('a non-streamed retry that fails', () => {
-  it.each([
-    ['a refused status', (_req, res) => res.writeHead(500).end('{}')],
-    ['an error body', (_req, res) => res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"error":{"message":"host-detail-xyz"}}')],
-    ['a dropped connection', (req) => req.socket.destroy()]
-  ])('answers upstream_error and marks the attempt stopped after %s', async (_name, failure) => {
-    scripts = [whole({ content: null, reasoning: 'Hmm.' }), failure];
-
-    const res = await send(supporter(), chat());
-
-    expect(res.status).toBe(502);
-    expect(res.body).toEqual(REFUSED);
-    expect(received).toHaveLength(2);
-    expect(flags()).toEqual([
-      { status: 'error', retry: 0, stopped: 1 },
-      { status: 'error', retry: 1, stopped: 1 }
-    ]);
-  });
-});
-
-describe('a non-streamed call that fails outright', () => {
-  it('answers upstream_error with no retry when the connection drops', async () => {
-    scripts = [(req) => req.socket.destroy(), whole({ content: 'Hi' })];
-
-    const res = await send(supporter(), chat());
-
-    expect(res.status).toBe(502);
-    expect(received).toHaveLength(1);
-    expect(flags()).toEqual([{ status: 'error', retry: 0, stopped: 0 }]);
-  });
-});
-
-describe('limits', () => {
-  it('holds the same parallel slot through the retry, and frees it after', async () => {
-    Setting.set(HOSTED_AI, settings(NO_THINKING, { parallelLimit: 1 }));
-    let release;
-    scripts = [stall(THINK), (_req, res) => {
-      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-      res.write(ROLE);
-      release = () => { res.write(TEXT); res.end(DONE); };
-    }, replies];
-    const user = supporter();
-
-    const { seen } = openClient(user, streamed());
-    await vi.waitFor(() => expect(release).toBeDefined());
-    const during = await send(user, streamed());
-    expect(during.status).toBe(429);
-    expect(during.body.code).toBe('rate_limited');
-
-    release();
-    await vi.waitFor(() => expect(seen.text).toContain('[DONE]'));
-    const after = await send(user, streamed());
-    expect(after.status).toBe(200);
-  });
-
-  it('takes one per-minute count for a retried call', async () => {
-    Setting.set(HOSTED_AI, settings(NO_THINKING, { perMinuteLimit: 2 }));
-    scripts = [stall(THINK), replies];
-    const user = supporter();
-
-    const first = await send(user, streamed());
-    const second = await send(user, streamed());
-    const third = await send(user, streamed());
-
-    expect([first.status, second.status, third.status]).toEqual([200, 200, 429]);
-  });
-
-  it('takes one turn-cap slot for a retried call', async () => {
-    Setting.set(HOSTED_AI, settings(NO_THINKING, { turnCallCap: 2 }));
-    scripts = [stall(THINK), replies];
-    const user = supporter();
-
-    const first = await send(user, streamed());
-    const turn = first.headers[TURN];
-    const second = await send(user, streamed(), turn);
-    const third = await send(user, streamed(), turn);
-
-    expect([first.status, second.status, third.status]).toEqual([200, 200, 409]);
-    expect(third.body.code).toBe('turn_expired');
-  });
-
-  it('keeps the turn-cap slot when both attempts fail', async () => {
-    Setting.set(HOSTED_AI, settings(NO_THINKING, { turnCallCap: 1 }));
-    scripts = [stall(THINK)];
-    const user = supporter();
-
-    const failed = await send(user, streamed());
-    const next = await send(user, streamed(), failed.headers[TURN]);
-
-    expect(failed.status).toBe(502);
-    expect(next.status).toBe(409);
-    expect(next.body.code).toBe('turn_expired');
-  });
-
-  it('gives each attempt a fresh idle clock', async () => {
-    Setting.set(HOSTED_AI, settings(NO_THINKING, { idleLimitSeconds: 1 }));
-    scripts = [silent, (_req, res) => {
-      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-      setTimeout(() => { res.write(TEXT); res.end(DONE); }, 700);
-    }];
-
-    const res = await send(supporter(), streamed());
-
-    expect(res.status).toBe(200);
-    expect(withoutUsage(res.text)).toBe(TEXT + DONE);
-    expect(received).toHaveLength(2);
-    expect(received[0].closed).toBe(true);
-  }, 10_000);
-
-  it('applies the idle clock to the retry too', async () => {
-    Setting.set(HOSTED_AI, settings(NO_THINKING, { idleLimitSeconds: 1 }));
-    scripts = [silent];
-
-    const res = await send(supporter(), streamed());
-
-    expect(res.status).toBe(502);
-    expect(res.body).toEqual(REFUSED);
-    expect(received).toHaveLength(2);
-    await vi.waitFor(() => expect(received.every((entry) => entry.closed)).toBe(true));
-  }, 10_000);
-
-  it('sends no retry past the turn limit and answers upstream_error', async () => {
-    Setting.set(HOSTED_AI, settings(NO_THINKING, { idleLimitSeconds: 1, turnLimitSeconds: 1 }));
-    scripts = [silent, replies];
-
-    const res = await send(supporter(), streamed());
-
-    expect(res.status).toBe(502);
-    expect(res.body).toEqual(REFUSED);
-    expect(received).toHaveLength(1);
-    expect(flags()).toEqual([{ status: 'error', retry: 0, stopped: 1 }]);
-  }, 10_000);
-
-  it('sends no retry on a day its reservation would pause, and answers upstream_error', async () => {
-    // Each reservation is 200 output micro-dollars plus the prompt. The first fits; with the stopped cost, the second does not.
-    Setting.set(HOSTED_AI, settings(NO_THINKING, { dailyCeiling: 0.00025 }));
-    const usage = event({ choices: [], usage: { prompt_tokens: 100, completion_tokens: 0 } });
-    scripts = [stream(usage, THINK), replies];
-
-    const res = await send(supporter(), streamed());
-
-    expect(res.status).toBe(502);
-    expect(res.body).toEqual(REFUSED);
-    expect(received).toHaveLength(1);
-    expect(db.prepare('SELECT COUNT(*) AS n FROM hosted_pause').get().n).toBe(1);
   });
 });
 
@@ -635,93 +260,6 @@ describe('a client disconnect', () => {
       { status: 'aborted', retry: 1, stopped: 0 }
     ]));
     expect(received).toHaveLength(2);
-  });
-});
-
-describe('spend', () => {
-  // One prompt token costs 1 micro-dollar, so this stopped attempt costs 20,000: twice the budget below.
-  const costly = event({ choices: [], usage: { prompt_tokens: 20_000, completion_tokens: 0 } });
-  const budgeted = () => settings(NO_THINKING, { tiers: { supporter: { window: 100_000, budget: 0.01, turnCost: 0.001 } } });
-  const subject = (user) => db.prepare('SELECT subject FROM hosted_usage WHERE user_id = ? LIMIT 1').get(user.id).subject;
-
-  it('counts a stopped attempt on the day and off the allowance', async () => {
-    Setting.set(HOSTED_AI, budgeted());
-    scripts = [stream(costly, THINK), replies];
-    const user = supporter();
-
-    const first = await send(user, streamed());
-    expect(first.status).toBe(200);
-
-    const [stopped, retried] = rows();
-    expect(stopped.cost).toBe(20_000);
-    expect(retried.cost).toBe(5 + 2 * 2);
-
-    const now = new Date();
-    const since = weekStart(now);
-    const who = subject(user);
-    const dayStart = `${now.toISOString().slice(0, 10)}T00:00:00.000Z`;
-    expect(HostedUsage.totalBetween(dayStart, '9999')).toBe(20_009);
-    expect(buildUsageReport(1, now).days).toEqual([expect.objectContaining({ costMicros: 20_009 })]);
-    expect(HostedUsage.spendSince(who, since)).toBe(9);
-    expect(HostedUsage.turnSpendSince(who, first.headers[TURN], since)).toBe(9);
-    expect(HostedUsage.summarySince(who, since)).toEqual({ calls: 1, turns: 1, costMicros: 9 });
-    expect(HostedUsage.costByType(who, since)).toEqual([{ promptType: null, costMicros: 9 }]);
-    expect(usageOf(who, { limits: { budget: 0.01 }, turnSample: null }, now).percentUsed).toBeLessThan(1);
-
-    // The budget would refuse this call had the stopped attempt counted.
-    scripts = [replies];
-    const next = await send(user, streamed());
-    expect(next.status).toBe(200);
-  });
-
-  it('leaves a failed retry off the allowance too, and on the day', async () => {
-    Setting.set(HOSTED_AI, budgeted());
-    scripts = [stream(costly, THINK), stream(costly, ERROR_FRAME)];
-    const user = supporter();
-
-    const res = await send(user, streamed());
-
-    expect(res.status).toBe(502);
-    const who = subject(user);
-    expect(HostedUsage.spendSince(who, weekStart(new Date()))).toBe(0);
-    expect(HostedUsage.totalBetween('2000', '9999')).toBe(40_000);
-  });
-
-  it('keeps stopped attempts out of the recent turn costs', async () => {
-    scripts = [stream(costly, THINK), replies];
-    const user = supporter();
-
-    const res = await send(user, streamed()).set('X-Formamorph-Prompt-Type', 'narration');
-
-    expect(res.status).toBe(200);
-    expect(HostedUsage.recentTurnCosts(subject(user), 5)).toEqual([9]);
-  });
-
-  it('settles the retry from its own usage and output, not the stopped attempt\'s', async () => {
-    scripts = [stream(part({ reasoning: 'x'.repeat(4000) })), stream(TEXT, DONE)];
-
-    await send(supporter(), streamed());
-
-    const [stopped, retried] = rows();
-    expect(stopped.cost).toBeGreaterThan(retried.cost);
-    expect(retried.output).toBeNull();
-    const estimatedPrompt = db.prepare('SELECT estimated_prompt_tokens AS n FROM hosted_usage LIMIT 1').get().n;
-    expect(retried.cost).toBe(estimatedPrompt + 2 * Math.ceil('Hello'.length / 4));
-  });
-
-  it('settles the stopped attempt before the retry reserves', async () => {
-    let during;
-    scripts = [stream(THINK), (_req, res) => {
-      during = flags();
-      replies(_req, res);
-    }];
-
-    await send(supporter(), streamed());
-
-    expect(during).toEqual([
-      { status: 'error', retry: 0, stopped: 1 },
-      { status: 'open', retry: 1, stopped: 0 }
-    ]);
   });
 });
 
@@ -799,14 +337,6 @@ describe('diagnostics', () => {
     expect(records()[0]).toMatchObject({ status: 'ok', first: null, gap: null, finish: 'stop', failure: null });
   });
 
-  it('names the status of an upstream refusal, on both attempts of a stream', async () => {
-    scripts = [refused(429), refused(503)];
-
-    await send(supporter(), streamed());
-
-    expect(records().map((row) => row.failure)).toEqual(['status_429', 'status_503']);
-  });
-
   it('names the status of a refused whole reply', async () => {
     scripts = [refused(500)];
 
@@ -814,36 +344,6 @@ describe('diagnostics', () => {
 
     expect(records()).toEqual([expect.objectContaining({ status: 'error', failure: 'status_500' })]);
   });
-
-  it('names an error inside a reply, without its text', async () => {
-    scripts = [stream(ERROR_FRAME), replies];
-
-    await send(supporter(), streamed());
-
-    expect(records().map((row) => row.failure)).toEqual(['upstream_reply', null]);
-    expect(JSON.stringify(records())).not.toContain('host-detail-xyz');
-  });
-
-  it('names an attempt stopped for thinking, and clears it all for the retry', async () => {
-    // The proxy stops at the thinking frame, so the finish reason has to come before it.
-    scripts = [stream(FINISH('length'), THINK), stream(ERROR_FRAME)];
-
-    await send(supporter(), streamed());
-
-    const [stopped, retry] = records();
-    expect(stopped).toMatchObject({ status: 'error', stopped: 1, finish: 'length', failure: 'thinking' });
-    expect(stopped.first).not.toBeNull();
-    expect(retry).toMatchObject({ first: null, gap: null, finish: null, failure: 'upstream_reply' });
-  });
-
-  it('does not carry the idle limit into a retry that fails another way', async () => {
-    Setting.set(HOSTED_AI, settings(NO_THINKING, { idleLimitSeconds: 1 }));
-    scripts = [silent, refused(500)];
-
-    await send(supporter(), streamed());
-
-    expect(records().map((row) => row.failure)).toEqual(['idle_limit', 'status_500']);
-  }, 10_000);
 
   it('names a stream that ends with nothing to forward', async () => {
     scripts = [stream(ROLE), replies];
@@ -875,15 +375,6 @@ describe('diagnostics', () => {
 
     expect(records()[0]).toMatchObject({ status: 'error', failure: 'network' });
   });
-
-  it('names the idle limit, and leaves it off a retry that streams', async () => {
-    Setting.set(HOSTED_AI, settings(NO_THINKING, { idleLimitSeconds: 1 }));
-    scripts = [silent, replies];
-
-    await send(supporter(), streamed());
-
-    expect(records().map((row) => row.failure)).toEqual(['idle_limit', null]);
-  }, 10_000);
 
   it('records no failure when the client leaves', async () => {
     scripts = [stall(ROLE, TEXT)];

@@ -8,7 +8,7 @@ Model rationale: High by rule: it touches test selection across several files. A
 
 ## What to build
 
-The remaining lifecycle cases run on the Call module's interface: admission order, hold-back, the thinking check on whole replies, and settlement outcomes. A thin HTTP set stays.
+The remaining lifecycle cases run on the Call module's interface: admission order, hold-back, and the settlement of a single Attempt. Ticket 05 moved every second-Attempt case, whole replies included. A thin HTTP set stays.
 
 See "Testing Decisions" in the spec. Ticket 05 built the fake and the recording reply.
 

@@ -172,6 +172,12 @@ A good test here asserts what a caller can see: the outcome, the text written, t
   - The test owns its HTTP server and its fake upstream, and closes both.
 - **Idle limit and turn limit cases** fake the timers. This is new: the existing tests fake only the date and wait for the idle limit in real time. Slice 5 proves the approach on one idle case first.
 - **The HTTP tests that stay** prove what the Call module's interface cannot reach: the real adapter, socket backpressure through the slice 3 test, client disconnect, the body-dropped network failure, Refusal totals, and route wiring.
+- **Rulings for ticket 05:**
+  - A status, body or header that is a fixed map of the outcome moves as the outcome. A case stays an HTTP test only when the header, status or Refusal total is its subject.
+  - The map stays pinned over HTTP. For each outcome and each Refusal code that a moved case asserted, at least one HTTP test still asserts its status and body. The landing notes name that test per outcome and code.
+  - One second-Attempt case stays over HTTP from end to end: a streamed thinking stop, then a good reply.
+  - Ticket 05 moves every case whose subject is whether a second Attempt runs or how both Attempts settle, whole replies included. Ticket 06 moves the single-Attempt cases.
+  - Idle and turn limit cases fake the timers and the date per case and restore them after. The fake's stall script ends when its signal aborts.
 - **Cases that move in slice 5**: the second-Attempt rules, hold-back, the thinking check, settlement outcomes and admission order. The existing retry tests are the prior art and the source of the frame fixtures.
 - **Network failure rows**: two existing cases assert `failure: 'network'`. They stay as HTTP tests against the real adapter.
 - **Timing**: each slice reports the hosted AI test run time before and after. A slower run is a finding.
