@@ -30,6 +30,7 @@ const reportRoutes = require('./routes/reports');
 const addressPauseRoutes = require('./routes/addressPauses');
 const reviewRoutes = require('./routes/reviews');
 const corefContributionRoutes = require('./routes/corefContributions');
+const translationRoutes = require('./routes/translations');
 const eventRoutes = require('./routes/events');
 const eventPosterRoutes = require('./routes/eventPosters');
 const settingsRoutes = require('./routes/settings');
@@ -110,6 +111,8 @@ app.use('/api/reports', smallJson, reportRoutes);
 app.use('/api/address-pauses', addressPauseRoutes);
 app.use('/api/reviews', smallJson, reviewRoutes);
 app.use('/api/coref-contributions', smallJson, corefContributionRoutes);
+// Parses its own bodies: a catalog snapshot is larger than the 100kb cap (see routes/translations.js).
+app.use('/api/translations', translationRoutes);
 // Events mount their own parsers per route: an event's poster arrives as a base64 image, which is
 // larger than the 100kb everything else here is capped at (see routes/events.js).
 app.use('/api/events', eventRoutes);

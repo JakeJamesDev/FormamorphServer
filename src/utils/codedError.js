@@ -52,4 +52,4 @@ const refuseInvalid = (req, res) => {
   return true;
 };
 
-module.exports = { sendCodedError, codedRule, refuseInvalid };
+module.exports = { codedError, sendCodedError, codedRule, refuseInvalid };

@@ -41,6 +41,10 @@ const RULES = {
   'mail_log.user_id': 'move',
   'coref_contributions.user_id': 'move',
   'coref_contributions.reviewed_by': 'move',
+  'translation_snapshots.uploaded_by': 'move',
+  'translation_corrections.user_id': 'move',
+  'translation_corrections.decided_by': 'move',
+  'translation_votes.user_id': 'move',
   'address_blocks.source_user_id': 'move',
   'address_blocks.created_by': 'move',
   'address_blocks.lifted_by': 'move',
@@ -117,6 +121,11 @@ const mergeRows = db.transaction((from, into, dryRun) => {
   const selfLikes = db.prepare(`
     DELETE FROM world_likes WHERE user_id = @into AND world_id IN (SELECT id FROM worlds WHERE author_id = @into)
   `).run({ into: into.id }).changes;
+  // The vote route refuses a vote on your own correction.
+  const selfVotes = db.prepare(`
+    DELETE FROM translation_votes
+    WHERE user_id = @into AND correction_id IN (SELECT id FROM translation_corrections WHERE user_id = @into)
+  `).run({ into: into.id }).changes;
 
   // A podium stores the name rather than joining it.
   const placements = db.prepare('UPDATE event_placements SET author_name = ? WHERE author_name = ?')
@@ -128,7 +137,7 @@ const mergeRows = db.transaction((from, into, dryRun) => {
   const broken = db.prepare('PRAGMA foreign_key_check').all().length - brokenBefore;
   if (broken > 0) throw new Error(`Merge left ${broken} broken references`);
 
-  const result = { moved, dropped, selfFollows, selfLikes, placements };
+  const result = { moved, dropped, selfFollows, selfLikes, selfVotes, placements };
   if (dryRun) throw Object.assign(new DryRun(), { result });
   return result;
 });
@@ -144,7 +153,7 @@ const mergeRows = db.transaction((from, into, dryRun) => {
  * @param {string} intoName - The account that stays
  * @param {Object} [options]
  *   `dryRun` — report the merge and change nothing (default true)
- * @returns {Promise<Object>} `{ from, into, dryRun, moved, dropped, selfFollows, selfLikes, placements }`
+ * @returns {Promise<Object>} `{ from, into, dryRun, moved, dropped, selfFollows, selfLikes, selfVotes, placements }`
  * @throws {Error} When either account is missing, reserved, the same, or a rule refuses the merge
  */
 const mergeUsers = async (fromName, intoName, { dryRun = true } = {}) => {

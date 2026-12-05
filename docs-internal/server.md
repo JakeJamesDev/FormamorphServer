@@ -1069,6 +1069,31 @@ To refresh the corpus before a retrain, run from the formamorph checkout:
 Invoke-WebRequest -UseBasicParsing https://api.formamorph.ai/api/coref-contributions/export -Headers @{ Authorization = "Bearer $env:STAFF_TOKEN" } -OutFile ..\formamorph-training-data\coref\corpus\accepted.jsonl
 ```
 
+## Translation corrections
+
+People send corrections for catalog text, and vote on other people's. The server knows the released strings
+from a snapshot that staff upload. The app's catalog tooling builds the body (`scripts/catalog/catalogTools.mjs`).
+
+| Route | Who | What |
+|---|---|---|
+| `PUT /api/translations/snapshot` | staff | replaces every stored string; body up to 10 MB |
+| `GET /api/translations/languages` | anyone | each language with its draft flag and reviewed share; English first |
+| `GET /api/translations/:language/strings` | anyone | every English string as a row of that language; `?state=`, `?pending=true`, `?q=`, `?limit=` (default 100, at most 500), `?offset=` |
+| `GET /api/translations/:language/strings/:namespace/:key` | anyone | one string, its term list entries and its pending corrections, most votes first; no author, no note |
+| `POST /api/translations/corrections` | signed in | 60 per hour per account, staff included; paused networks refused |
+| `POST /api/translations/corrections/:id/withdraw` | the author | a pending correction only |
+| `PUT /api/translations/corrections/:id/vote` | signed in, not the author | `{ voted: false }` takes it back; 300 per hour per account |
+| `GET /api/translations/corrections/mine` | signed in | the caller's corrections, newest first, withdrawn ones left out |
+
+- **Validation lives here only.** The text keeps every English placeholder (`{{name}}`, Trans tags like `<guide>`).
+  A plural string needs each cardinal form of `Intl.PluralRules(language)`. Only the `other` form must keep `{{count}}`.
+- **Text is stored trimmed and NFC-normalized.** The "same as current" and "already sent" checks compare that form.
+- **A snapshot** closes each pending correction whose English string or language is gone (`closed`, `closedReason: "text-removed"`).
+  A pending correction whose English changed stays, with `olderEnglish: true` and the English it was written against.
+- **Tables:** `translation_snapshots`, `translation_languages`, `translation_strings`, `translation_corrections`,
+  `translation_votes`, from the `translationCorrections` schema step.
+- The full contract (bodies, responses, error codes) is in the Translation Corrections ticket 02, under "Landed".
+
 ## Telemetry Summary
 
 `npm run --silent summary -- --kind <kind>` prints one **Summary** as JSON on standard output and exits. Scheduled tasks on the owner's machine run it over SSH and write a report from it.

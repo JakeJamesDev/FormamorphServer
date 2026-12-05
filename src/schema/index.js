@@ -82,6 +82,7 @@ const STEPS = [
   require('./steps/listingFormat'),
   require('./steps/tierHistory'),
   require('./steps/refusedRequests'),
+  require('./steps/translationCorrections'),
   require('./indexes')
 ];
 
