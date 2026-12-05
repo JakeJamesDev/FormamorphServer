@@ -2,30 +2,13 @@ const Translation = require('../models/Translation');
 const { sendCodedError } = require('../utils/codedError');
 const { readSnapshot } = require('../utils/translationSnapshot');
 const { normalized, readProposed, readNote, sameValue, textsOf } = require('../utils/translationText');
+const {
+  languageUnknown, stringUnknown, correctionNotFound, notPending, duplicate, unchanged
+} = require('../utils/translationErrors');
 
 const STATES = ['draft', 'reviewed', 'needs-review', 'missing'];
 const LIST_LIMIT = 100;
 const LIST_MAX = 500;
-
-const languageUnknown = (res, language, status = 404) => sendCodedError(res, status, {
-  code: 'TRANSLATION_LANGUAGE_UNKNOWN',
-  error: `There is no translation language "${language}".`,
-  params: { language }
-});
-
-const stringUnknown = (res, namespace, key, status = 404) => sendCodedError(res, status, {
-  code: 'TRANSLATION_STRING_UNKNOWN',
-  error: `There is no text ${namespace}:${key} to correct.`,
-  params: { namespace, key }
-});
-
-const correctionNotFound = (res) => sendCodedError(res, 404, {
-  code: 'CORRECTION_NOT_FOUND', error: 'No correction with that id.', params: {}
-});
-
-const notPending = (res, status) => sendCodedError(res, 409, {
-  code: 'CORRECTION_NOT_PENDING', error: `The correction is ${status}, not pending.`, params: { status }
-});
 
 const matches = (row, query) => [row.key, ...textsOf(row.english), ...(row.current ? textsOf(row.current) : [])]
   .some((text) => normalized(text).toLowerCase().includes(query));
@@ -120,6 +103,7 @@ exports.getString = async (req, res, next) => {
       data: {
         ...row,
         terms: Translation.termsIn(language, row.english),
+        accepted: Translation.accepted(language, namespace, key)?.value || null,
         corrections: Translation.pendingCorrections(language, namespace, key, req.user?.id)
       }
     });
@@ -158,19 +142,12 @@ exports.sendCorrection = async (req, res, next) => {
     if (proposed.refusal) return sendCodedError(res, 400, proposed.refusal);
 
     const current = Translation.current(language, namespace, key);
-    if (current && sameValue(proposed.value, current)) {
-      return sendCodedError(res, 400, {
-        code: 'CORRECTION_UNCHANGED', error: 'The text is the same as the current text.', params: {}
-      });
-    }
-    const twin = Translation.pendingWithValue(language, namespace, key, proposed.value);
-    if (twin) {
-      return sendCodedError(res, 409, {
-        code: 'CORRECTION_DUPLICATE',
-        error: 'Someone already sent this text. Vote for it instead.',
-        params: { correctionId: twin.id }
-      });
-    }
+    if (current && sameValue(proposed.value, current)) return unchanged(res);
+    // Until the next release the public sees the old text, so the accepted text counts as sent.
+    const accepted = Translation.accepted(language, namespace, key);
+    const twin = Translation.pendingWithValue(language, namespace, key, proposed.value)
+      || (accepted && sameValue(proposed.value, accepted.value) ? accepted : null);
+    if (twin) return duplicate(res, twin.id);
 
     const correction = Translation.create({
       userId: req.user.id, language, namespace, key, value: proposed.value, note: note.note, english

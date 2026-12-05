@@ -1115,6 +1115,36 @@ A send needs an acceptance of the current agreement version, staff included. `re
 - 🗃️ **Record.** `agreement_acceptances` holds one row per account per version: the date and a sha256 of the
   accepted text. Rows go with a deleted account and move on a merge.
 
+### Translation review
+
+A **reviewer** is a row of `translation_reviewers`: an account plus a language. It is the first role with a
+scope. `requireReviewer` (`src/middleware/reviewer.js`) checks the route's `:language`; staff passes every
+language, English included.
+
+| Route | Who | What |
+|---|---|---|
+| `GET /api/translations/reviewers` | staff | every reviewer row, by language |
+| `GET /api/translations/reviewers/mine` | signed in | `{ staff, languages }` of the caller |
+| `PUT` / `DELETE /api/translations/reviewers/:language/:userId` | staff | give or remove the role |
+| `GET /api/translations/:language/queue` | reviewer, staff | strings with pending corrections, most votes first, then stale strings; author and note inline |
+| `POST /api/translations/:language/strings/:namespace/:key/accept` | reviewer, staff | a correction as written or edited, or own text; own or edited text needs the agreement |
+| `POST /api/translations/:language/strings/:namespace/:key/confirm` | reviewer, staff | "shown text is right" on a `draft` or `needs-review` string |
+| `POST /api/translations/:language/strings/:namespace/:key/decline` | reviewer, staff | every pending correction of the string; reason required |
+| `POST /api/translations/:language/corrections/:id/decline` | reviewer, staff | one pending correction; reason required |
+| `POST /api/translations/:language/decisions/:decisionId/undo` | the decider, staff | reverses a whole action until one of its corrections ships |
+| `GET /api/translations/corrections/accepted` | staff | accepted corrections not yet in a release: what the export reads |
+
+- 🧾 **One action is one decision.** Every correction it changed carries the same `decision_id`, with `decided_by`
+  and `decided_at`. An undo reverses all of them.
+- ↩️ **Undo** puts each correction back to pending. When its author has sent a newer pending one for the
+  string, a declined correction stays declined and an accepted one is withdrawn. A text the action created is
+  withdrawn. A correction whose string is gone closes as `text-removed`.
+- ✏️ **An edit** keeps the author and stores their text in `edited_from`. A text the action creates (own text,
+  "shown text is right") has `from_review = 1`; "shown text is right" has no author, so it gives no credit.
+- 🚢 **Shipped.** A snapshot ships an accepted correction whose text it holds. Outside English, the snapshot must
+  also mark the string `reviewed`, which only the export does.
+- The full contract is in Translation Corrections ticket 04, under "Landed".
+
 ## Telemetry Summary
 
 `npm run --silent summary -- --kind <kind>` prints one **Summary** as JSON on standard output and exits. Scheduled tasks on the owner's machine run it over SSH and write a report from it.

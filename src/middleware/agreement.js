@@ -23,4 +23,18 @@ const requireAgreement = (req, res, next) => {
   }
 };
 
-module.exports = { requireAgreement };
+/**
+ * The agreement gate for a request that submits text only sometimes.
+ *
+ * @param {Function} writesText - `(req) => boolean`: whether this request submits the caller's own text
+ * @returns {Function} The middleware
+ */
+const requireAgreementWhen = (writesText) => (req, res, next) => {
+  try {
+    return writesText(req) ? requireAgreement(req, res, next) : next();
+  } catch (error) {
+    return next(error);
+  }
+};
+
+module.exports = { requireAgreement, requireAgreementWhen };

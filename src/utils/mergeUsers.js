@@ -46,6 +46,8 @@ const RULES = {
   'translation_corrections.user_id': 'move',
   'translation_corrections.decided_by': 'move',
   'translation_votes.user_id': 'move',
+  'translation_reviewers.user_id': 'move',
+  'translation_reviewers.granted_by': 'move',
   'address_blocks.source_user_id': 'move',
   'address_blocks.created_by': 'move',
   'address_blocks.lifted_by': 'move',

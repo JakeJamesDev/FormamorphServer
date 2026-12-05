@@ -42,6 +42,7 @@ const forAuthor = (row) => {
     namespace: row.namespace,
     key: row.key,
     proposed: JSON.parse(row.value),
+    editedFrom: row.edited_from ? JSON.parse(row.edited_from) : null,
     note: row.note,
     status: row.status,
     reason: row.status === 'declined' ? row.reason : null,
@@ -119,13 +120,25 @@ const Translation = {
       )
     `).run({ now, source: SOURCE }).changes;
 
+    // An accepted text ships when the release holds it; outside English, only once the export marked it reviewed.
+    const candidates = db.prepare(`
+      SELECT c.id, c.value AS accepted, s.value AS released FROM translation_corrections c
+      JOIN translation_strings s ON s.language = c.language AND s.namespace = c.namespace AND s.key = c.key
+      WHERE c.status = 'accepted' AND (c.language = @source OR s.state = 'reviewed')
+    `).all({ source: SOURCE });
+    const ship = db.prepare("UPDATE translation_corrections SET status = 'shipped', shipped_release = ? WHERE id = ?");
+    let shipped = 0;
+    for (const row of candidates) {
+      if (sameValue(JSON.parse(row.accepted), JSON.parse(row.released))) shipped += ship.run(release, row.id).changes;
+    }
+
     const { olderEnglish } = db.prepare(`
       SELECT COUNT(*) AS olderEnglish FROM translation_corrections c
       JOIN translation_strings s ON s.language = ? AND s.namespace = c.namespace AND s.key = c.key
       WHERE c.status = 'pending' AND s.english_hash <> c.english_hash
     `).get(SOURCE);
 
-    return { release, languages: Object.keys(languages).length, strings, closed, olderEnglish };
+    return { release, languages: Object.keys(languages).length, strings, closed, olderEnglish, shipped };
   }),
 
   /** @returns {{release: string, uploadedAt: string}|null} The latest snapshot */
@@ -238,6 +251,14 @@ const Translation = {
       WHERE c.language = ? AND c.namespace = ? AND c.key = ? AND c.status = 'pending'
       ORDER BY votes DESC, c.created_at ASC, c.id ASC
     `).all(viewerId || null, language, namespace, key).map((row) => forPublic(row, english, viewerId));
+  },
+
+  /** @returns {Object|null} The string's accepted, not shipped correction, `{id, value}` */
+  accepted: (language, namespace, key) => {
+    const row = db.prepare(`
+      SELECT id, value FROM translation_corrections WHERE language = ? AND namespace = ? AND key = ? AND status = 'accepted'
+    `).get(language, namespace, key);
+    return row ? { id: row.id, value: JSON.parse(row.value) } : null;
   },
 
   /** @returns {Object|null} A stored correction row */
