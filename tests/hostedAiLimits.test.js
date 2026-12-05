@@ -15,7 +15,8 @@ const { HOSTED_AI, HOSTED_BALANCE_ALERTED } = require('../src/config/hostedAi');
 
 /**
  * Formamorph AI limits, the daily ceiling and provider monitoring, over HTTP against one fake server that
- * plays the upstream, the balance endpoint and the usage endpoint. Nothing here reaches the network.
+ * plays the upstream, the balance endpoint and the usage endpoint. Nothing here reaches the network. Admission order
+ * itself runs on the Call module in hostedCallAdmission.test.js.
  *
  * Prices are dollars per million tokens, so one prompt token costs 1 micro-dollar and one output token 3.
  */
@@ -65,7 +66,6 @@ const hang = (_req, res) => {
   res.write(delta('Hel'));
   held.push(res);
 };
-const failing = (_req, res) => res.writeHead(500, { 'Content-Type': 'application/json' }).end('{}');
 
 const SETTINGS = {
   models: [{ id: 'main', model: 'vendor/model-a', prices: { prompt: 1, completion: 3 } }],
@@ -190,117 +190,6 @@ describe('the parallel limit', () => {
     expect(neighbor.status).toBe(200);
   });
 
-  it('releases the slot when a call closes', async () => {
-    configure({ parallelLimit: 1 });
-    const user = supporter();
-
-    const first = await send(user);
-    const second = await send(user);
-
-    expect(first.status).toBe(200);
-    expect(second.status).toBe(200);
-  });
-
-  it('releases the slot when the upstream fails', async () => {
-    configure({ parallelLimit: 1 });
-    const user = supporter();
-    script = failing;
-
-    const failed = await send(user);
-    script = plain;
-    const next = await send(user);
-
-    expect(failed.body.code).toBe('upstream_error');
-    expect(next.status).toBe(200);
-  });
-
-  it('releases the slot when the client aborts', async () => {
-    configure({ parallelLimit: 1 });
-    const user = supporter();
-    script = hang;
-    const call = fire(user);
-    await until(() => received.length === 1);
-
-    call.abort();
-    await until(() => received[0].closed && lastRow().status !== 'open');
-    script = plain;
-    const next = await send(user);
-
-    expect(lastRow().status).toBe('ok');
-    expect(next.status).toBe(200);
-  });
-
-  it('releases the slot when the call is refused', async () => {
-    configure({ parallelLimit: 1 });
-    const user = supporter();
-
-    const tooLong = await send(user, chat({ messages: [{ role: 'user', content: 'x'.repeat(20_000) }] }));
-    const malformed = await send(user, { messages: [{ role: 'user', content: 'Hi' }] });
-    const next = await send(user);
-
-    expect(tooLong.body.code).toBe('window_exceeded');
-    expect(malformed.body.code).toBe('invalid_request');
-    expect(next.status).toBe(200);
-  });
-});
-
-describe('the per-minute limit', () => {
-  it('refuses past the limit until a minute has passed, per account', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date('2026-10-30T12:00:00Z'));
-    configure({ perMinuteLimit: 3 });
-    const user = supporter();
-    for (let i = 0; i < 3; i += 1) expect((await send(user)).status).toBe(200);
-
-    const fourth = await send(user);
-    const neighbor = await send(supporter());
-    vi.setSystemTime(new Date('2026-10-30T12:00:59.900Z'));
-    const early = await send(user);
-    vi.setSystemTime(new Date('2026-10-30T12:01:00.100Z'));
-    const later = await send(user);
-
-    expect(fourth.status).toBe(429);
-    expect(fourth.body.code).toBe('rate_limited');
-    expect(neighbor.status).toBe(200);
-    expect(early.status).toBe(429);
-    expect(later.status).toBe(200);
-  });
-
-  it('releases the parallel slot when the minute refuses the call', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date('2026-10-30T12:00:00Z'));
-    configure({ parallelLimit: 1, perMinuteLimit: 2 });
-    const user = supporter();
-    await send(user);
-    await send(user);
-
-    const refused = await send(user);
-    vi.setSystemTime(new Date('2026-10-30T12:01:00Z'));
-    const later = await send(user);
-
-    expect(refused.body.code).toBe('rate_limited');
-    expect(later.status).toBe(200);
-  });
-
-  it('counts a call refused later, at the window', async () => {
-    configure({ perMinuteLimit: 2 });
-    const user = supporter();
-
-    await send(user, chat({ messages: [{ role: 'user', content: 'x'.repeat(20_000) }] }));
-    await send(user);
-    const third = await send(user);
-
-    expect(third.body.code).toBe('rate_limited');
-  });
-
-  it('refuses every call while unset, as an unconfigured proxy', async () => {
-    configure({ perMinuteLimit: null });
-
-    const res = await send(supporter());
-
-    expect(res.status).toBe(503);
-    expect(res.body.code).toBe('service_paused');
-  });
 });
 
 describe('the daily ceiling', () => {
@@ -321,82 +210,6 @@ describe('the daily ceiling', () => {
     expect(turnCall.status).toBe(503);
     expect(turnCall.body.code).toBe('service_paused');
     expect(received).toHaveLength(before);
-  });
-
-  it('answers a pause before the rate limits, so a paused call never spends a minute slot', async () => {
-    configure({ dailyCeiling: 0.001, perMinuteLimit: 1 });
-    const user = supporter();
-    spend(1000);
-
-    const codes = [(await send(user)).body.code, (await send(user)).body.code];
-
-    expect(codes).toEqual(['service_paused', 'service_paused']);
-  });
-
-  it('answers a paused continuation before the rate limits, so it spends no minute slot', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date('2026-10-30T12:00:00Z'));
-    configure({ dailyCeiling: 0.001, perMinuteLimit: 3 });
-    const admin = staffer('admin');
-    const user = supporter();
-    const turn = (await send(user)).headers[TURN];
-    spend(1000);
-
-    const codes = [];
-    for (let i = 0; i < 3; i += 1) codes.push((await send(user, chat(), turn)).body.code);
-    await request(app).post(`${PAUSE}/lift`).set(authHeader(admin));
-    const lifted = await send(user, chat(), turn);
-
-    expect(codes).toEqual(['service_paused', 'service_paused', 'service_paused']);
-    expect(lifted.status).toBe(200);
-  });
-
-  it('refuses the next turn call when its own settled cost started the pause', async () => {
-    configure({ dailyCeiling: 0.001 });
-    script = answer(delta('Hi'), event({ choices: [], usage: { prompt_tokens: 9, completion_tokens: 2, cost: 0.002 } }), DONE);
-    const user = supporter();
-    const started = await send(user);
-    script = plain;
-    const before = received.length;
-
-    const next = await send(user, chat(), started.headers[TURN]);
-
-    expect(next.status).toBe(503);
-    expect(next.body.code).toBe('service_paused');
-    expect(received).toHaveLength(before);
-  });
-
-  it('admits first calls while the day is under the ceiling', async () => {
-    configure({ dailyCeiling: 0.001 });
-    spend(999 - 309);
-
-    const res = await send(supporter());
-
-    expect(res.status).toBe(200);
-  });
-
-  it('pauses on the first-call reservation that would reach the ceiling, and refuses it', async () => {
-    configure({ dailyCeiling: 0.0003 });
-    const user = supporter();
-
-    const crossing = await send(user);
-    const next = await send(user);
-
-    expect(crossing.body.code).toBe('service_paused');
-    expect(next.body.code).toBe('service_paused');
-    expect(received).toHaveLength(0);
-    expect(lastRow()).toBeUndefined();
-  });
-
-  it('pauses when a settled cost reaches the ceiling, with no new turn', async () => {
-    configure({ dailyCeiling: 0.001 });
-    script = answer(delta('Hi'), event({ choices: [], usage: { prompt_tokens: 9, completion_tokens: 2, cost: 0.002 } }), DONE);
-    const admin = staffer('admin');
-
-    await send(supporter());
-    const state = await request(app).get(PAUSE).set(authHeader(admin));
-
-    expect(state.body.data.paused).toBe(true);
   });
 
   it('alerts the admins once: an in-app message and a mail to the staff address', async () => {

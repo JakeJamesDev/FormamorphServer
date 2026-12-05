@@ -3,7 +3,6 @@ const {
   TURN_HEADER, USAGE_HEADER, REFUSALS, refusalBody, PROMPT_TYPE_HEADER, promptTypeOf
 } = require('../config/hostedAi');
 const { fetchProvider } = require('../utils/hostedUpstream');
-const { activeConfig } = require('../utils/hostedConfig');
 const { runCall } = require('../utils/hostedCall');
 const { ageConfirmed, entitlement, unconfirmedTier } = require('../utils/hostedState');
 const { pauseState, liftPause } = require('../utils/hostedPause');
@@ -75,9 +74,6 @@ const drained = (res) => new Promise((resolve) => {
   res.on('drain', done);
   res.on('close', done);
 });
-
-// The entitlement test imports the settings lookup from here.
-exports.activeConfig = activeConfig;
 
 /**
  * Forward one chat completion through the Call module and answer with its outcome.

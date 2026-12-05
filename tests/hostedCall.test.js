@@ -1,119 +1,29 @@
-import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { createRequire } from 'module';
-import { db, migrate } from './context.js';
-import { createUser } from './helpers.js';
+import { db } from './context.js';
+import { scriptedProvider, stream, whole, refused, stall, silent, drop, unreachable, held } from './hostedCallFakes.js';
 import {
-  scriptedProvider, recordingReply, callFacts, stream, whole, refused, stall, silent, drop, unreachable, held
-} from './hostedCallFakes.js';
+  TEXT, THINK, ROLE, USAGE, DONE, ERROR_FRAME, FINISH, TOOL_CALL, part, event, replies, message, NO_THINKING, WITH_THINKING,
+  settings, supporter, chat, streamed, UPSTREAM_ERROR, STREAMED, BROKEN, RATE_LIMITED, TURN_EXPIRED, call, withoutUsage,
+  rows, flags, records, until, useCallSuite
+} from './hostedCallSuite.js';
 
 const require = createRequire(import.meta.url);
 const Setting = require('../src/models/Setting');
-const Policy = require('../src/models/Policy');
-const PatreonLink = require('../src/models/PatreonLink');
 const HostedUsage = require('../src/models/HostedUsage');
-const { runCall } = require('../src/utils/hostedCall');
 const { usageOf } = require('../src/utils/hostedState');
 const { weekStart } = require('../src/utils/hostedMeter');
 const { buildUsageReport } = require('../src/utils/hostedUsageReport');
 const { HOSTED_AI, promptTypeOf } = require('../src/config/hostedAi');
 
 /**
- * The Call module on its own interface: a scripted provider, a recording reply, and real usage rows.
- *
- * Prices are dollars per million tokens, so here one prompt token costs 1 micro-dollar and one output token 2.
+ * The second-Attempt rules on the Call module's own interface: a scripted provider, a recording reply, and real
+ * usage rows.
  */
 
-const event = (data) => `data: ${JSON.stringify(data)}\n\n`;
-const part = (delta) => event({ id: 'c1', choices: [{ delta }] });
-const TEXT = part({ content: 'Hello' });
-const THINK = part({ reasoning: 'Let me see.' });
-const ROLE = part({ role: 'assistant', content: '' });
-const USAGE = event({ id: 'c1', choices: [], usage: { prompt_tokens: 5, completion_tokens: 2 } });
-const DONE = 'data: [DONE]\n\n';
-const ERROR_FRAME = event({ error: { message: 'host-detail-xyz', code: 500 } });
-const FINISH = (reason) => event({ id: 'c1', choices: [{ delta: {}, finish_reason: reason }] });
+useCallSuite();
 
-const replies = () => stream(ROLE, TEXT, USAGE, DONE);
-const message = (fields, extra = {}) => whole({ id: 'c2', choices: [{ message: { role: 'assistant', ...fields } }], ...extra });
-
-const NO_THINKING = { effort: 'none' };
-const WITH_THINKING = { effort: 'low' };
-
-const settings = (reasoning = NO_THINKING, overrides = {}) => ({
-  models: [{ id: 'main', model: 'vendor/model-a', ...(reasoning ? { reasoning } : {}), prices: { prompt: 1, completion: 2 } }],
-  activeModel: 'main',
-  maxTokensCap: 1000,
-  idleLimitSeconds: 5,
-  tiers: { supporter: { window: 100_000, budget: 1000 } },
-  tokenRatio: 4,
-  tokenMargin: 0,
-  turnLimitSeconds: 600,
-  turnCallCap: 50,
-  retentionDays: 30,
-  parallelLimit: 50,
-  perMinuteLimit: 1000,
-  dailyCeiling: 1000,
-  balanceThreshold: null,
-  ...overrides
-});
-
-const rnd = () => Math.random().toString(36).slice(2, 8);
-
-const supporter = () => {
-  const user = createUser({ username: `sup-${rnd()}` });
-  Policy.accept(Policy.AGE_GATE, user.id);
-  PatreonLink.link({ userId: user.id, patreonUserId: `p-${user.id}`, tier: 'supporter', pledgeStart: null, checkedAt: new Date().toISOString() });
-  return user;
-};
-
-const chat = (overrides = {}) => ({ messages: [{ role: 'user', content: 'Hello' }], max_tokens: 100, ...overrides });
-const streamed = (overrides = {}) => chat({ stream: true, ...overrides });
-
-const UPSTREAM_ERROR = { kind: 'refusal', code: 'upstream_error', extra: {} };
-const STREAMED = { kind: 'streamed' };
-const BROKEN = { kind: 'broken' };
-
-/** Run one Call. `reply` and `provider` stay readable after it resolves. */
-const call = (user, body, provider, { reply = recordingReply(), ...facts } = {}) => {
-  const outcome = runCall(callFacts(user, body, facts), reply.callbacks, provider);
-  return { outcome, reply };
-};
-
-/** The usage event is the module's own; every other byte is the provider's. */
-const withoutUsage = (text) => text.replace(/event: usage\ndata: .*\n\n/, '');
-
-const rows = () => db.prepare('SELECT status, retry, stopped, cost_micros AS cost, output_tokens AS output FROM hosted_usage ORDER BY id').all();
-const flags = () => rows().map(({ status, retry, stopped }) => ({ status, retry, stopped }));
-const records = () => db.prepare(`
-  SELECT status, stopped, first_token_ms AS first, max_gap_ms AS gap, finish_reason AS finish, failure FROM hosted_usage ORDER BY id
-`).all();
-
-beforeAll(() => {
-  // Without all three, every Call answers `service_paused`.
-  process.env.HOSTED_AI_UPSTREAM_URL = 'http://127.0.0.1:1/v1/chat/completions';
-  process.env.HOSTED_AI_API_KEY = 'test-upstream-key';
-  process.env.HOSTED_AI_USER_SECRET = 'test-user-secret';
-});
-
-beforeEach(() => {
-  migrate(db);
-  db.prepare('DELETE FROM hosted_usage').run();
-  db.prepare('DELETE FROM hosted_pause').run();
-  Setting.set(HOSTED_AI, settings());
-});
-
-afterEach(() => {
-  vi.useRealTimers();
-  db.prepare('DELETE FROM patreon_links').run();
-});
-
-/** Poll often: a write lands within a few event-loop turns. */
-const until = (check) => vi.waitFor(check, { interval: 1 });
-
-const TOOL_CALL = { id: 'a', type: 'function', function: { name: 'f', arguments: '{}' } };
 const content = (outcome) => JSON.parse(outcome.body.toString('utf8')).choices[0].message.content;
-const RATE_LIMITED = { kind: 'refusal', code: 'rate_limited' };
-const TURN_EXPIRED = { kind: 'refusal', code: 'turn_expired' };
 
 describe('thinking on a stream', () => {
   it.each([

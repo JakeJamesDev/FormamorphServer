@@ -52,12 +52,6 @@ const replies = (body, res) => {
   return res.end('data: [DONE]\n\n');
 };
 
-/** A stream with nothing to forward: the proxy stops it and sends it once more. */
-const empty = (_body, res) => {
-  res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-  res.end('data: [DONE]\n\n');
-};
-
 const SETTINGS = {
   models: [{ id: 'main', model: 'vendor/model-a', prices: { prompt: 1, completion: 3, cached: 1 } }],
   activeModel: 'main',
@@ -134,36 +128,6 @@ beforeEach(() => {
 });
 
 describe('usage row admission fields', () => {
-  it('keeps the capped max_tokens and the reservation admission held, after the row settles', async () => {
-    expect((await send(supporter(), { max_tokens: 5000, client: '2.18.0 windows' })).status).toBe(200);
-
-    const [row] = rows();
-    expect(row).toMatchObject({ status: 'ok', cost_source: 'upstream', cost_micros: 20, max_tokens: CAP });
-    // The worst case: every estimated prompt token at the prompt price, every capped output token at the completion price.
-    expect(row.reserve_micros).toBe(row.estimated_prompt_tokens * 1 + CAP * 3);
-
-    const { reservations } = await report();
-    expect(reservations.overall).toEqual({ calls: 1, reserveMicros: row.reserve_micros, costMicros: 20, ratio: 20 / row.reserve_micros });
-    expect(reservations.promptTypes).toEqual([{ promptType: null, ...reservations.overall }]);
-  });
-
-  it('gives a retry the capped max_tokens and client version, and its own reservation', async () => {
-    scripts = [empty, replies];
-
-    expect((await send(supporter(), { stream: true, max_tokens: 5000, client: '2.18.0 windows' })).status).toBe(200);
-
-    const [first, retry] = rows();
-    expect(first).toMatchObject({ retry: 0, stopped: 1, status: 'error' });
-    expect(retry).toMatchObject({ retry: 1, status: 'ok', max_tokens: CAP, client_version: '2.18.0', reserve_micros: first.reserve_micros });
-    expect(first).toMatchObject({ max_tokens: CAP, client_version: '2.18.0' });
-
-    const { reservations, clients } = await report();
-    // The stopped attempt is left out of the reservation sums; the retry is in.
-    expect(reservations.overall).toMatchObject({ calls: 1, reserveMicros: retry.reserve_micros, costMicros: 20 });
-    // Both rows count as calls under the build, the retry included.
-    expect(clients).toEqual([expect.objectContaining({ clientVersion: '2.18.0', calls: 2, turns: 1 })]);
-  });
-
   it('reports a valid client header under its version, and a missing or unreadable one under null', async () => {
     const user = supporter();
     await send(user, { client: '2.18.0-beta.1 web' });

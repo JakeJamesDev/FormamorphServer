@@ -391,18 +391,6 @@ describe('usage after a call', () => {
     });
   });
 
-  it('streams a usage event after the settle and before [DONE]', async () => {
-    const res = await send(supporter(), chat({ stream: true }));
-
-    const at = res.text.indexOf('event: usage\ndata: ');
-    expect(at).toBeGreaterThan(0);
-    expect(at).toBeLessThan(res.text.indexOf('data: [DONE]'));
-    expect(res.text.trimEnd().endsWith('data: [DONE]')).toBe(true);
-    const event = JSON.parse(res.text.slice(at).split('\n')[1].slice(6));
-    // 11 of 50 is 22%; 39 left at the 10 fallback is 3 turns.
-    expect(event).toEqual({ percentUsed: 22, turnsLeft: 3, resetAt: expect.any(String) });
-  });
-
   it('sends the same state in a header on a non-streamed call, and exposes the header to browsers', async () => {
     const res = await send(supporter());
 
@@ -410,15 +398,6 @@ describe('usage after a call', () => {
     expect(res.headers['access-control-expose-headers']).toContain('X-Formamorph-Usage');
   });
 
-  it('counts the call it reports', async () => {
-    const user = supporter();
-
-    const first = await send(user);
-    const second = await send(user, chat(), first.headers[TURN]);
-
-    expect(JSON.parse(first.headers['x-formamorph-usage']).percentUsed).toBe(22);
-    expect(JSON.parse(second.headers['x-formamorph-usage']).percentUsed).toBe(44);
-  });
 });
 
 describe('grants', () => {

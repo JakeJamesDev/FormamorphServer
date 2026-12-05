@@ -178,6 +178,12 @@ A good test here asserts what a caller can see: the outcome, the text written, t
   - One second-Attempt case stays over HTTP from end to end: a streamed thinking stop, then a good reply.
   - Ticket 05 moves every case whose subject is whether a second Attempt runs or how both Attempts settle, whole replies included. Ticket 06 moves the single-Attempt cases.
   - Idle and turn limit cases fake the timers and the date per case and restore them after. The fake's stall script ends when its signal aborts.
+- **Rulings for ticket 06:**
+  - The spend tests are in scope. They move last. If they cannot move with full care in the same session, the ticket lands without them and says so.
+  - A case stays an HTTP test when the entitlement middleware's result is part of its subject, such as a Grant's Spend subject. A module test that writes the Call's facts by hand does not prove that.
+  - A moved case that proved no upstream error body reaches the player asserts that the recorded writes hold none of it.
+  - A Refusal code with no HTTP test left keeps one original HTTP case, unchanged.
+  - The entitlement test that calls the handler directly stays. It imports the settings lookup from the util, and the controller drops that export.
 - **Cases that move in slice 5**: the second-Attempt rules, hold-back, the thinking check, settlement outcomes and admission order. The existing retry tests are the prior art and the source of the frame fixtures.
 - **Network failure rows**: two existing cases assert `failure: 'network'`. They stay as HTTP tests against the real adapter.
 - **Timing**: each slice reports the hosted AI test run time before and after. A slower run is a finding.

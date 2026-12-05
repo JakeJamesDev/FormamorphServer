@@ -29,7 +29,6 @@ const part = (delta) => event({ id: 'c1', choices: [{ delta }] });
 const TEXT = part({ content: 'Hello' });
 const THINK = part({ reasoning: 'Let me see.' });
 const ROLE = part({ role: 'assistant', content: '' });
-const TOOL = part({ tool_calls: [{ index: 0, function: { name: 'f', arguments: '{}' } }] });
 const USAGE = event({ id: 'c1', choices: [], usage: { prompt_tokens: 5, completion_tokens: 2 } });
 const DONE = 'data: [DONE]\n\n';
 
@@ -52,18 +51,6 @@ const stream = (...events) => (_req, res) => {
   res.writeHead(200, { 'Content-Type': 'text/event-stream' });
   for (const piece of events) res.write(piece);
   res.end();
-};
-
-/** Sends `first` and holds the response; the test sends the rest with `up.write` and `up.end`. */
-const held = (first) => {
-  const up = {};
-  up.script = (_req, res) => {
-    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-    res.write(first);
-    up.write = (piece) => res.write(piece);
-    up.end = (piece) => res.end(piece);
-  };
-  return up;
 };
 
 /** Sends the events, then stays silent. */
@@ -171,47 +158,6 @@ afterEach(() => {
   db.prepare('DELETE FROM patreon_links').run();
 });
 
-describe('holding a stream', () => {
-  it('sends nothing until the first frame with reply text, then every held frame in order', async () => {
-    let release;
-    scripts = [(_req, res) => {
-      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-      res.write(ROLE);
-      release = () => { res.write(TEXT); res.write(USAGE); res.end(DONE); };
-    }];
-
-    const { seen } = openClient(supporter(), streamed());
-    await vi.waitFor(() => expect(release).toBeDefined());
-    await wait(100);
-    expect(seen.response).toBeNull();
-
-    release();
-    await vi.waitFor(() => expect(seen.text).toContain('[DONE]'));
-    expect(seen.response.statusCode).toBe(200);
-    expect(withoutUsage(seen.text)).toBe(ROLE + TEXT + USAGE + DONE);
-    expect(received).toHaveLength(1);
-  });
-
-  it('ends the hold on a tool call', async () => {
-    scripts = [stream(ROLE, TOOL, DONE)];
-
-    const res = await send(supporter(), streamed());
-
-    expect(withoutUsage(res.text)).toBe(ROLE + TOOL + DONE);
-    expect(received).toHaveLength(1);
-  });
-
-  it('forwards a reply that arrives as an unterminated last fragment', async () => {
-    const fragment = TEXT.trimEnd();
-    scripts = [stream(fragment)];
-
-    const res = await send(supporter(), streamed());
-
-    expect(res.text.startsWith(fragment)).toBe(true);
-    expect(received).toHaveLength(1);
-  });
-});
-
 describe('thinking', () => {
   // The one second-Attempt case kept end to end: the route passes the real adapter, and the retry works through it.
   it('stops a stream that starts thinking with thinking off, and the client sees one normal call', async () => {
@@ -277,82 +223,9 @@ describe('the schema step', () => {
 });
 
 describe('diagnostics', () => {
-  const FINISH = (reason) => event({ id: 'c1', choices: [{ delta: {}, finish_reason: reason }] });
   const records = () => db.prepare(`
     SELECT status, stopped, first_token_ms AS first, max_gap_ms AS gap, finish_reason AS finish, failure FROM hosted_usage ORDER BY id
   `).all();
-
-  const refused = (status) => (_req, res) => res.writeHead(status).end('host-detail-xyz');
-
-  it('records the wait for the first token apart from the longest gap after it', async () => {
-    // A frozen clock, moved before each frame, and each frame sent after the client has the one before.
-    vi.useFakeTimers({ toFake: ['Date'] });
-    try {
-      const start = Date.now();
-      const up = held(ROLE);
-      scripts = [up.script];
-      const { seen } = openClient(supporter(), streamed());
-      await vi.waitFor(() => expect(up.end).toBeDefined());
-
-      const at = async (ms, piece, expected) => {
-        vi.setSystemTime(start + ms);
-        up.write(piece);
-        await vi.waitFor(() => expect(seen.text).toBe(expected));
-      };
-      await at(400, TEXT, ROLE + TEXT);
-      await at(500, TEXT, ROLE + TEXT + TEXT);
-      vi.setSystemTime(start + 520);
-      up.end(FINISH('stop') + USAGE + DONE);
-      await vi.waitFor(() => expect(records()[0]?.status).toBe('ok'));
-
-      expect(records()).toEqual([{ status: 'ok', stopped: 0, first: 400, gap: 100, finish: 'stop', failure: null }]);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('reads the finish reason of a reply cut at the token limit', async () => {
-    scripts = [stream(ROLE, TEXT, FINISH('length'), USAGE, DONE)];
-
-    await send(supporter(), streamed());
-
-    expect(records()[0].finish).toBe('length');
-  });
-
-  it('keeps upstream free text off the row', async () => {
-    scripts = [stream(ROLE, TEXT, FINISH('Blocked: the player said hello'), USAGE, DONE)];
-
-    await send(supporter(), streamed());
-
-    expect(records()[0].finish).toBeNull();
-  });
-
-  it('records a whole reply with a finish reason and no stream timing', async () => {
-    scripts = [(_req, res) => res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
-      id: 'c2', choices: [{ message: { role: 'assistant', content: 'Hi' }, finish_reason: 'stop' }]
-    }))];
-
-    await send(supporter(), chat());
-
-    expect(records()[0]).toMatchObject({ status: 'ok', first: null, gap: null, finish: 'stop', failure: null });
-  });
-
-  it('names the status of a refused whole reply', async () => {
-    scripts = [refused(500)];
-
-    await send(supporter(), chat());
-
-    expect(records()).toEqual([expect.objectContaining({ status: 'error', failure: 'status_500' })]);
-  });
-
-  it('names a stream that ends with nothing to forward', async () => {
-    scripts = [stream(ROLE), replies];
-
-    await send(supporter(), streamed());
-
-    const [empty] = records();
-    expect(empty).toMatchObject({ failure: 'empty', first: null, gap: null });
-  });
 
   it('names a dropped connection', async () => {
     scripts = [drop(ROLE, TEXT)];

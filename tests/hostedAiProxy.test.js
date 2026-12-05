@@ -414,41 +414,6 @@ describe('streaming', () => {
     expect(res.text).not.toContain('provider-detail-xyz');
   });
 
-  it('passes events split across chunks through unchanged', async () => {
-    const whole = SSE.join('');
-    script = (_req, res) => {
-      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-      const cuts = [7, 30, 61, 62, 100, whole.length];
-      cuts.forEach((cut, i) => setTimeout(() => {
-        const piece = whole.slice(i ? cuts[i - 1] : 0, cut);
-        return i === cuts.length - 1 ? res.end(piece) : res.write(piece);
-      }, i * 20));
-    };
-
-    const res = await send(supporter(), chat({ stream: true }));
-
-    expect(withoutUsage(res.text)).toBe(whole);
-  });
-
-  it('replaces an upstream error inside a 200 reply, streamed or not, split or whole', async () => {
-    const errorEvent = 'data: {"error":{"message":"host-detail-xyz","code":500}}\n\n';
-    script = (_req, res) => {
-      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-      res.write(SSE[0] + errorEvent.slice(0, 20));
-      setTimeout(() => res.end(errorEvent.slice(20) + SSE[3]), 30);
-    };
-    const user = supporter();
-
-    const streamed = await send(user, chat({ stream: true }));
-    script = (_req, res) => res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"error":{"message":"host-detail-xyz"}}');
-    const whole = await send(user, chat());
-
-    expect(streamed.text).toBe(`${SSE[0]}event: error\ndata: ${JSON.stringify({ success: false, code: 'upstream_error', error: REFUSALS.upstream_error.error })}\n\n`);
-    expect(whole.status).toBe(502);
-    expect(whole.body.code).toBe('upstream_error');
-    expect(streamed.text + whole.text).not.toContain('host-detail-xyz');
-  });
-
   it('ends with an SSE error event when the upstream fails after the headers', async () => {
     script = (req, res) => {
       res.writeHead(200, { 'Content-Type': 'text/event-stream' });
@@ -462,33 +427,6 @@ describe('streaming', () => {
     expect(res.text.startsWith(SSE[0])).toBe(true);
     expect(res.text.endsWith(`event: error\ndata: ${JSON.stringify({ success: false, code: 'upstream_error', error: REFUSALS.upstream_error.error })}\n\n`)).toBe(true);
   });
-
-  it('aborts an upstream that is silent past the idle limit, mid-stream and before any reply', async () => {
-    Setting.set(HOSTED_AI, { ...MODELS, idleLimitSeconds: 1 });
-    script = stallAfterFirst;
-    const user = supporter();
-
-    const streamed = await send(user, chat({ stream: true }));
-    script = () => {};
-    const silent = await send(user, chat());
-
-    expect(streamed.text).toBe(`${SSE[0]}event: error\ndata: ${JSON.stringify({ success: false, code: 'upstream_error', error: REFUSALS.upstream_error.error })}\n\n`);
-    expect(silent.status).toBe(502);
-    expect(silent.body.code).toBe('upstream_error');
-    await vi.waitFor(() => expect(received.every((entry) => entry.closed)).toBe(true));
-  }, 10_000);
-
-  it('lets a slow upstream finish while each gap stays under the idle limit', async () => {
-    Setting.set(HOSTED_AI, { ...MODELS, idleLimitSeconds: 1 });
-    script = (_req, res) => {
-      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-      SSE.forEach((event, i) => setTimeout(() => (i === SSE.length - 1 ? res.end(event) : res.write(event)), (i + 1) * 400));
-    };
-
-    const res = await send(supporter(), chat({ stream: true }));
-
-    expect(withoutUsage(res.text)).toBe(SSE.join(''));
-  }, 10_000);
 
   it('aborts the upstream call when the client disconnects', async () => {
     script = stallAfterFirst;

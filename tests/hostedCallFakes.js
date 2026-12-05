@@ -7,7 +7,7 @@ const { entitlement } = require('../src/utils/hostedState');
 /**
  * A Call with no socket: a scripted provider adapter, a recording reply, and the Call's facts.
  *
- * A script answers one send: `(signal) => {status, chunks}`. Chunks are raw bytes, as the real adapter gives them.
+ * A script answers one send: `(signal, body) => {status, chunks}`. Chunks are raw bytes, as the real adapter gives them.
  */
 
 const encoder = new TextEncoder();
@@ -112,7 +112,7 @@ export const scriptedProvider = (...scripts) => {
 
     let answer;
     try {
-      answer = await script(signal);
+      answer = await script(signal, sent.body);
     } catch (error) {
       finished = true;
       throw error;

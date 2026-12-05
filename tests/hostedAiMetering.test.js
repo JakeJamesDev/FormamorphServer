@@ -13,8 +13,8 @@ const { sweepHostedUsage } = require('../src/utils/sweepHostedUsage');
 const { HOSTED_AI, REFUSALS } = require('../src/config/hostedAi');
 
 /**
- * Formamorph AI metering: reservation, settlement, turns, the weekly budget and the window, over HTTP
- * against a fake upstream.
+ * Formamorph AI metering over HTTP against a fake upstream: the usage table, the spend subject, the sweep, the
+ * turn header and the refusal bodies. The metering rules themselves run on the Call module in hostedCall*.test.js.
  *
  * Prices are dollars per million tokens, so here one prompt token costs 1 micro-dollar, one cached token 1
  * and one output token 3.
@@ -203,155 +203,6 @@ describe('the spend subject', () => {
   });
 });
 
-describe('reservation', () => {
-  it('records an open row with the worst case before the upstream answers', async () => {
-    script = hang();
-    const user = supporter();
-
-    fire(user, chat({ stream: true, max_tokens: 5000 }));
-    await vi.waitFor(() => expect(received).toHaveLength(1));
-    const row = lastRow();
-
-    expect(row).toMatchObject({ status: 'open', cost_source: null, user_id: user.id, tier: 'supporter' });
-    expect(row.estimated_prompt_tokens).toBeGreaterThan(0);
-    // The prompt estimate at 1 each, plus the capped max_tokens at 3 each.
-    expect(row.cost_micros).toBe(row.estimated_prompt_tokens + 1000 * 3);
-  });
-
-  it('admits parallel first calls only while the reservations before them stay under the budget', async () => {
-    script = hang();
-    const user = supporter();
-    // Each reservation is just over 3,000 (1,000 output tokens at 3), so the fifth sees over 12,000.
-    const settled = [];
-
-    const calls = Array.from({ length: 6 }, () => send(user, chat({ stream: true, max_tokens: 1000 }))
-      .then((res) => { settled.push(res); return res; }));
-    await vi.waitFor(() => expect(received.length + settled.length).toBe(6));
-    for (const res of held) res.end(delta('Hi'));
-    const results = await Promise.all(calls);
-
-    expect(received).toHaveLength(4);
-    expect(results.filter((res) => res.status === 402)).toHaveLength(2);
-  });
-});
-
-describe('settlement', () => {
-  it('takes the cost from the usage block when it reports one', async () => {
-    script = answer([delta('Hi'), event({ choices: [], usage: { prompt_tokens: 40, completion_tokens: 7, cost: 0.0001234 } }), DONE]);
-
-    await send(supporter(), chat({ stream: true }));
-
-    expect(lastRow()).toMatchObject({
-      status: 'ok', cost_source: 'upstream', cost_micros: 123, prompt_tokens: 40, cached_tokens: 0, output_tokens: 7
-    });
-    expect(lastRow().duration_ms).toBeGreaterThanOrEqual(0);
-  });
-
-  it('takes the cost from a usage block that reports a cost and no token counts', async () => {
-    script = answer([event({ choices: [], usage: { cost: 0.00005 } }), DONE]);
-
-    await send(supporter(), chat({ stream: true }));
-
-    expect(lastRow()).toMatchObject({ cost_source: 'upstream', cost_micros: 50 });
-  });
-
-  it('computes the cost from token counts and prices when the block has none', async () => {
-    Setting.set(HOSTED_AI, { ...SETTINGS, models: [{ ...SETTINGS.models[0], prices: { prompt: 4, completion: 3, cached: 1 } }] });
-    script = answer([], { choices: [], usage: { prompt_tokens: 10, completion_tokens: 5, prompt_tokens_details: { cached_tokens: 6 } } });
-
-    await send(supporter());
-
-    // 4 uncached at 4, 6 cached at 1, 5 output at 3.
-    expect(lastRow()).toMatchObject({ status: 'ok', cost_source: 'computed', cost_micros: 37, prompt_tokens: 10, cached_tokens: 6 });
-  });
-
-  it('prices cached tokens as prompt tokens when the model has no cached price', async () => {
-    Setting.set(HOSTED_AI, { ...SETTINGS, models: [{ ...SETTINGS.models[0], prices: { prompt: 4, completion: 3 } }] });
-    script = answer([], { choices: [], usage: { prompt_tokens: 10, completion_tokens: 5, prompt_tokens_details: { cached_tokens: 6 } } });
-
-    await send(supporter());
-
-    expect(lastRow().cost_micros).toBe(10 * 4 + 5 * 3);
-  });
-
-  it('estimates a reply with no usage block from the prompt estimate and the text streamed', async () => {
-    script = answer([delta('Hello there!'), DONE]);
-
-    await send(supporter(), chat({ stream: true }));
-    const row = lastRow();
-
-    // 12 characters at 4 a token is 3 output tokens.
-    expect(row).toMatchObject({ status: 'ok', cost_source: 'estimated', prompt_tokens: null, output_tokens: null });
-    expect(row.cost_micros).toBe(row.estimated_prompt_tokens + 3 * 3);
-  });
-
-  it('counts streamed tool-call arguments and reasoning into the output estimate', async () => {
-    const toolDelta = event({ choices: [{ delta: { reasoning: 'Hmm.', tool_calls: [{ index: 0, function: { arguments: '{"d":20}' } }] } }] });
-    script = answer([toolDelta, DONE]);
-
-    await send(supporter(), chat({ stream: true }));
-
-    // 4 + 8 characters is 3 output tokens.
-    expect(lastRow().cost_micros).toBe(lastRow().estimated_prompt_tokens + 3 * 3);
-  });
-
-  it('estimates a non-streamed reply with no usage block from its message', async () => {
-    script = answer([], { choices: [{ message: { role: 'assistant', content: 'Hello there!' } }] });
-
-    await send(supporter());
-
-    expect(lastRow().cost_micros).toBe(lastRow().estimated_prompt_tokens + 3 * 3);
-  });
-
-  it('estimates a call the client left from what had streamed', async () => {
-    script = hang(delta('Hello'));
-    const user = supporter();
-    const url = new URL(ROUTE, request(app).post(ROUTE).url);
-    const payload = JSON.stringify(chat({ stream: true }));
-
-    await new Promise((resolve) => {
-      const req = http.request(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload), ...authHeader(user) }
-      }, (res) => res.once('data', () => { req.destroy(); resolve(); }));
-      req.on('error', () => {});
-      req.end(payload);
-    });
-    await vi.waitFor(() => expect(lastRow().status).toBe('aborted'));
-
-    // 5 characters is 2 output tokens.
-    expect(lastRow()).toMatchObject({ cost_source: 'estimated', cost_micros: lastRow().estimated_prompt_tokens + 2 * 3 });
-  });
-
-  it('estimates an upstream failure with nothing streamed at the prompt alone', async () => {
-    script = (_req, res) => res.writeHead(500).end('{"error":"x"}');
-
-    const res = await send(supporter());
-
-    expect(res.status).toBe(502);
-    expect(lastRow()).toMatchObject({ status: 'error', cost_source: 'estimated', cost_micros: lastRow().estimated_prompt_tokens });
-  });
-
-  it('estimates a call aborted at the idle limit from what had streamed', async () => {
-    Setting.set(HOSTED_AI, { ...SETTINGS, idleLimitSeconds: 1 });
-    script = hang(delta('Hello there!'));
-
-    const res = await send(supporter(), chat({ stream: true }));
-
-    expect(res.text).toContain('event: error');
-    expect(lastRow()).toMatchObject({ status: 'error', cost_source: 'estimated', cost_micros: lastRow().estimated_prompt_tokens + 3 * 3 });
-  }, 10_000);
-
-  it('records the upstream prompt count next to the estimate', async () => {
-    script = answer([event({ choices: [], usage: { prompt_tokens: 9, completion_tokens: 1 } }), DONE]);
-
-    await send(supporter(), chat({ stream: true }));
-
-    expect(lastRow().prompt_tokens).toBe(9);
-    expect(lastRow().estimated_prompt_tokens).toBeGreaterThan(0);
-  });
-});
-
 describe('the hourly sweep', () => {
   it('settles a row still open past the turn limit at its reservation, and a late settle leaves it', async () => {
     script = hang();
@@ -397,17 +248,6 @@ describe('turns', () => {
     expect((await send(user)).headers[TURN]).not.toBe(first.headers[TURN]);
   });
 
-  it('lets a started turn finish past the budget, while a new turn is refused', async () => {
-    const user = supporter();
-    const first = await exhaust(user);
-
-    const later = await send(user, chat(), first.headers[TURN]);
-    const fresh = await send(user);
-
-    expect(later.status).toBe(200);
-    expect(fresh.status).toBe(402);
-  });
-
   it('refuses a turn past its time limit', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-10-30T12:00:00Z'));
@@ -424,29 +264,6 @@ describe('turns', () => {
     expect(outside.body).toEqual({ success: false, code: 'turn_expired', error: REFUSALS.turn_expired.error });
   });
 
-  it('refuses a call past the turn call cap', async () => {
-    const user = supporter();
-    const turn = (await send(user)).headers[TURN];
-
-    const statuses = [];
-    for (let i = 0; i < 4; i += 1) statuses.push((await send(user, chat(), turn)).status);
-
-    expect(statuses).toEqual([200, 200, 200, 409]);
-    expect(rows()).toHaveLength(4);
-  });
-
-  it('refuses a turn id it never issued, or one issued to another subject', async () => {
-    const owner = supporter();
-    const turn = (await send(owner)).headers[TURN];
-
-    const unknown = await send(owner, chat(), '00000000-0000-4000-8000-000000000000');
-    const foreign = await send(supporter(), chat(), turn);
-
-    expect(unknown.body.code).toBe('turn_expired');
-    expect(foreign.body.code).toBe('turn_expired');
-    expect(received).toHaveLength(1);
-  });
-
   it('lets a browser send and read the turn header', async () => {
     const res = await request(app).options(ROUTE)
       .set('Origin', 'https://formamorph.ai')
@@ -460,55 +277,6 @@ describe('turns', () => {
 });
 
 describe('the weekly budget', () => {
-  // 2026-11-02 and 2027-01-04 are Mondays. The first week here spans two months, the second two years.
-  it.each([
-    ['inside one month', '2026-11-03T12:00:00Z', '2026-11-08T23:59:00Z', '2026-11-09T00:00:00Z'],
-    ['across two months', '2026-10-30T12:00:00Z', '2026-11-01T00:00:00Z', '2026-11-02T00:00:00Z'],
-    ['across two years', '2026-12-31T12:00:00Z', '2027-01-01T00:00:00Z', '2027-01-04T00:00:00Z']
-  ])('refuses a first call until the Monday reset, %s', async (_name, spentAt, stillRefusedAt, resetsAt) => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date(spentAt));
-    const user = supporter();
-    await exhaust(user);
-
-    vi.setSystemTime(new Date(stillRefusedAt));
-    const refused = await send(user);
-    vi.setSystemTime(new Date(new Date(resetsAt).getTime() - 1000));
-    const justBefore = await send(user);
-    vi.setSystemTime(new Date(resetsAt));
-    const nextWeek = await send(user);
-
-    expect(refused.status).toBe(402);
-    expect(refused.body).toEqual({
-      success: false, code: 'budget_exhausted', error: REFUSALS.budget_exhausted.error, resetAt: new Date(resetsAt).toISOString()
-    });
-    expect(justBefore.status).toBe(402);
-    expect(nextWeek.status).toBe(200);
-  });
-
-  it('lets a turn admitted before the reset finish after it, while a new turn is refused', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date('2026-11-01T23:59:30Z'));
-    const user = supporter();
-    const first = await send(user);
-
-    vi.setSystemTime(new Date('2026-11-02T00:00:10Z'));
-    await exhaust(user);
-    const finished = await send(user, chat(), first.headers[TURN]);
-    const fresh = await send(user);
-
-    expect(finished.status).toBe(200);
-    expect(fresh.status).toBe(402);
-  });
-
-  it('admits a first call one micro-dollar under the budget', async () => {
-    const user = supporter();
-    await exhaust(user);
-    db.prepare('UPDATE hosted_usage SET cost_micros = cost_micros - 1').run();
-
-    expect((await send(user)).status).toBe(200);
-  });
-
   it('applies a tier change at once against the same sum', async () => {
     const user = supporter('supporter', 'p-tiers');
     await exhaust(user);
@@ -549,14 +317,6 @@ describe('the window', () => {
     });
   });
 
-  it('counts tool schemas into the estimate', async () => {
-    const tools = [{ type: 'function', function: { name: 'roll', parameters: { type: 'object', description: 'y'.repeat(4000) } } }];
-
-    const without = await estimateOf(chat());
-    const withTools = await estimateOf(chat({ tools }));
-
-    expect(withTools - without).toBeGreaterThan(1000);
-  });
 });
 
 describe('configuration', () => {
