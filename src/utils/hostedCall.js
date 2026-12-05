@@ -66,7 +66,7 @@ const usageSnapshot = (subject, config) => {
   }
 };
 
-/** An attempt that failed for a known cause. `failure` is what the usage row records. */
+/** An Attempt that failed for a known cause. `failure` is what the usage row records. */
 class AttemptFailure extends Error {
   constructor(failure) {
     super(failure);
@@ -74,7 +74,7 @@ class AttemptFailure extends Error {
   }
 }
 
-/** Thrown when the upstream refuses a call or sends an error inside a 200 reply. */
+/** Thrown when the upstream refuses a Call or sends an error inside a 200 reply. */
 class UpstreamErrorReply extends AttemptFailure {}
 
 /** Thrown when a reply shows thinking on a model with thinking off, or a stream ends with nothing to forward. */
@@ -88,7 +88,7 @@ const finishReasonOf = (payload) => {
   return reason ?? null;
 };
 
-/** The usage row's cause for a failed attempt, from fixed values only. */
+/** The usage row's cause for a failed Attempt, from fixed values only. */
 const failureOf = (error, idleFired) => {
   if (idleFired) return 'idle_limit';
   if (error instanceof AttemptFailure) return error.failure;
@@ -225,7 +225,7 @@ const runCall = async (facts, reply, provider) => {
     if (!config) return refusal('service_paused');
 
     const started = new Date();
-    // Before the rate limits, so a paused call spends no slot and answers as paused.
+    // Before the rate limits, so a paused Call spends no slot and answers as paused.
     if (checkPause(started, config.ceilingMicros)) return refusal('service_paused');
     release = acquireSlot(facts.userId, config.parallelLimit);
     if (!release) return refusal('rate_limited');

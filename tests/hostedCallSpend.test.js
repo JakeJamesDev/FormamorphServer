@@ -71,10 +71,11 @@ const cheap = { messages: [{ role: 'user', content: 'Hello' }], max_tokens: 1 };
 const WRAPPER_CHARS = JSON.stringify([{ role: 'user', content: '' }]).length;
 const largest = { messages: [{ role: 'user', content: 'x'.repeat(2050 * 4 - WRAPPER_CHARS) }], max_tokens: 1000 };
 
-/** One Call's outcome. A refusal is named by its code, an admitted Call by `ok`. */
+/** One Call's outcome. A refusal is named by its code, a full reply by `ok`, anything else by its kind. */
 const send = async (user, body, turnId = null) => {
   const { outcome } = await run(user, body, provider, { turnId });
-  return outcome.kind === 'refusal' ? outcome.code : 'ok';
+  if (outcome.kind === 'refusal') return outcome.code;
+  return ['streamed', 'whole'].includes(outcome.kind) ? 'ok' : outcome.kind;
 };
 /** The same Call, also giving back the turn id it was admitted on. */
 const sendTurn = async (user, body, turnId = null) => {

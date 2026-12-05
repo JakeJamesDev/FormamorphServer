@@ -16,7 +16,7 @@ class ProviderNetworkError extends Error {
 // The messages Node's fetch gives a failed connection and a dropped body.
 const isNetworkError = (error) => error instanceof TypeError && ['fetch failed', 'terminated'].includes(error.message);
 
-/** Rethrow a network failure tagged, and every other error as the same object. */
+/** A network failure as its tagged error, and every other error as the same object. */
 const tagged = (error) => (isNetworkError(error) ? new ProviderNetworkError(error) : error);
 
 async function* chunksOf(body) {
