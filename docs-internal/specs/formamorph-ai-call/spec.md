@@ -1,8 +1,8 @@
 # Spec: Formamorph AI Call
 
-Status: ready-for-agent
+Status: done
 Spec session: formamorph-ai-call — spec
-Status note: A pure refactor. Seven tickets, none landed.
+Status note: Closed on 2026-12-05. Tickets 01 to 07 landed, the last as 89f0955. Review: no blocking gap; one test helper and five comments fixed in 4a8648e; 2 gaps deferred to Open Items. Gates green on 2026-12-05: 4,655 tests in 65.7 s. Not deployed.
 
 ## Problem Statement
 
@@ -156,6 +156,8 @@ Rules a caller can rely on:
 | 5 | Scripted fake and Call module tests; delete the HTTP cases they replace | New tests green; each deleted case names its replacement |
 | 6 | One shared fake upstream for the remaining HTTP tests | Suite green |
 
+The slices shipped as seven tickets. Slice 5 became tickets 05 and 06, and slice 6 became ticket 07.
+
 The slice 3 test covers three cases over a real socket: a slow reader, the idle clock stopped during the drain, and a client that leaves during the drain.
 
 ## Testing Decisions
@@ -203,8 +205,18 @@ A good test here asserts what a caller can see: the outcome, the text written, t
 - Moving the Refusal total count into the Call module.
 - The six other candidates of the architecture review: Listing edits, account references, the alert latch, Listing admission, Listing removal, and the job list.
 
+## Open Items
+
+The close review on 2026-12-05 deferred two gaps. Neither is reachable through the controller today.
+
+- No test covers a client that leaves after the last provider chunk and before the tail writes. The code settles `ok`, skips the tail and returns Streamed, as ruled.
+- "Never rejects" has two edges without a guard. A Call with no client-left signal rejects, because the listener attaches before the module's own error handling. A signal that has already fired when the Call starts is not seen, so both callbacks still run.
+
 ## Further Notes
 
 - The load tool keeps its own fake upstream. It tests the proxy through real HTTP on purpose. The live test tool uses the real provider and has none.
+- The drain-wait test sends a 2 MB reply, sized on Windows loopback. It was not run on Linux. If Linux buffers hold more, the test fails on its open-row guard; it cannot pass without a full buffer.
+- The shared fake upstream cuts a dropped connection after 50 ms. The retry and paid cut-off cases used 30 ms before the helper.
+- The module tests are split by subject: second Attempts, admission, hold-back, settlement and spend. They share one fixture file and one fakes file.
 - The riskiest step is slice 4. The stream loop's write pieces, the unawaited final writes, and the place of the idle timer around a drain wait must match exactly.
 - The glossary says a Refused-request count is kept 30 days, and the code keeps 28. This spec does not touch it.
