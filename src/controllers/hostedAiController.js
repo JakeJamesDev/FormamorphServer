@@ -1,9 +1,10 @@
 const HostedUsage = require('../models/HostedUsage');
 const HostedRefusal = require('../models/HostedRefusal');
 const {
-  MICROS_PER_DOLLAR, TURN_HEADER, USAGE_HEADER, REFUSALS, refusalBody, upstreamUrl, upstreamKey, userSecret, isPlainObject,
+  MICROS_PER_DOLLAR, TURN_HEADER, USAGE_HEADER, REFUSALS, refusalBody, userSecret, isPlainObject,
   PROMPT_TYPE_HEADER, promptTypeOf
 } = require('../config/hostedAi');
+const { fetchProvider, ProviderNetworkError } = require('../utils/hostedUpstream');
 const { activeConfig, promptChars } = require('../utils/hostedConfig');
 const { HostedRequestError, anonymousUser, buildUpstreamBody } = require('../utils/hostedRequest');
 const { estimateTokens, worstCase, turnGrace, admitCall, admitRetry, settlement, generatedChars } = require('../utils/hostedMeter');
@@ -146,8 +147,7 @@ const finishReasonOf = (payload) => {
 const failureOf = (error, idleFired) => {
   if (idleFired) return 'idle_limit';
   if (error instanceof AttemptFailure) return error.failure;
-  // The messages Node's fetch gives a failed connection and a dropped body.
-  if (error instanceof TypeError && ['fetch failed', 'terminated'].includes(error.message)) return 'network';
+  if (error instanceof ProviderNetworkError) return 'network';
   return 'other';
 };
 
@@ -312,13 +312,13 @@ exports.proxy = async (req, res) => {
 
     const noThinking = thinkingOff(config.entry);
 
-    const forwardWhole = async (upstream) => {
-      const chunks = [];
-      for await (const chunk of upstream.body) {
+    const forwardWhole = async (chunks) => {
+      const buffers = [];
+      for await (const chunk of chunks) {
         armIdle(config.idleMs);
-        chunks.push(Buffer.from(chunk));
+        buffers.push(Buffer.from(chunk));
       }
-      const reply = Buffer.concat(chunks);
+      const reply = Buffer.concat(buffers);
       const parsed = parseJson(reply.toString('utf8'));
       if (isError(parsed)) throw new UpstreamErrorReply('upstream_reply');
       observe(parsed);
@@ -330,7 +330,7 @@ exports.proxy = async (req, res) => {
       return res.status(200).type('application/json').send(reply);
     };
 
-    const forwardStream = async (upstream) => {
+    const forwardStream = async (chunks) => {
       // Whole events only, so an error event split across chunks is still caught before any of it is sent.
       const decoder = new TextDecoder();
       let pending = '';
@@ -353,7 +353,7 @@ exports.proxy = async (req, res) => {
         if (hasReply(payload) || (thinking && !noThinking)) holding = false;
         else if (thinking) throw new AttemptStopped('thinking');
       };
-      for await (const chunk of upstream.body) {
+      for await (const chunk of chunks) {
         pending += decoder.decode(chunk, { stream: true });
         let end;
         while ((end = EVENT_END.exec(pending))) {
@@ -397,19 +397,10 @@ exports.proxy = async (req, res) => {
 
     const attempt = async () => {
       armIdle(config.idleMs);
-      const upstream = await fetch(upstreamUrl(), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${upstreamKey()}` },
-        body: JSON.stringify(body),
-        signal: controller.signal
-      });
+      const { status, chunks } = await fetchProvider(body, controller.signal);
+      if (status < 200 || status > 299) throw new UpstreamErrorReply(`status_${status}`);
 
-      if (!upstream.ok) {
-        await upstream.body?.cancel().catch(() => {});
-        throw new UpstreamErrorReply(`status_${upstream.status}`);
-      }
-
-      return body.stream ? forwardStream(upstream) : forwardWhole(upstream);
+      return body.stream ? forwardStream(chunks) : forwardWhole(chunks);
     };
 
     let retried = false;

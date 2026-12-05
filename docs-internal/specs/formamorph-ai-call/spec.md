@@ -119,6 +119,11 @@ Rules a caller can rely on:
 - The settings lookup still requires the URL, the key and the user secret. A Call module test sets all three, or the Call answers `service_paused`.
 - The real adapter cancels the body of a non-success reply before it reports the status.
 - The real adapter tags both network failures: the failed connection and the body dropped mid-read. The second can arrive while the chunks are read, not only at the send.
+- Rulings for ticket 02:
+  - The adapter is one function, not an object with a method. It takes the body as an object and serializes it.
+  - It gives back a status and the chunks. The chunks are null for a non-success status, after the body is canceled. Success is 200 to 299.
+  - The network tag is an error class that the adapter module exports. The scripted fake throws the same class.
+  - The adapter tags exactly the two failures the handler matched before. An abort stays untagged, and the handler still checks the idle limit before the tag.
 - The scripted fake takes one script per Attempt. The last script repeats. Scripts cover a stream of chunks, a whole reply, a refused status, a stall, a dropped body, an unreachable provider, and a held stream that the test feeds by hand.
 - The fake records each send's body and whether its signal was aborted.
 
