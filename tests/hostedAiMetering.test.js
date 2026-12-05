@@ -1,7 +1,7 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
 import { createRequire } from 'module';
-import http from 'http';
 import { app, request, db, migrate } from './context.js';
+import { byMode, stall, stream, useFakeUpstream, whole } from './fakeUpstream.js';
 import { createUser, authHeader } from './helpers.js';
 
 const require = createRequire(import.meta.url);
@@ -33,31 +33,19 @@ const DONE = 'data: [DONE]\n\n';
 let script;
 let received;
 let held;
-const upstream = http.createServer((req, res) => {
-  let raw = '';
-  req.on('data', (chunk) => { raw += chunk; });
-  req.on('end', () => {
-    const entry = { body: JSON.parse(raw), closed: false };
-    res.on('close', () => { entry.closed = !res.writableFinished; });
-    received.push(entry);
-    script(req, res, entry);
-  });
+useFakeUpstream((req, res, entry) => {
+  received.push(entry);
+  script(req, res, entry);
 });
 
 /** Streams `events`, or answers one JSON body when not asked to stream. */
-const answer = (events, reply) => (_req, res, entry) => {
-  if (!entry.body.stream) return res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(reply));
-  res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-  for (const piece of events) res.write(piece);
-  return res.end();
-};
+const answer = (events, reply) => byMode(stream(...events), whole(reply));
 
 const plain = answer([delta('Hello'), DONE], { choices: [{ message: { role: 'assistant', content: 'Hi' } }] });
 
 /** Sends headers and the given events, then hangs until `afterEach`. */
-const hang = (...events) => (_req, res) => {
-  res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-  for (const piece of events) res.write(piece);
+const hang = (...events) => (req, res) => {
+  stall(...events)(req, res);
   held.push(res);
 };
 
@@ -116,16 +104,9 @@ const exhaust = async (user) => {
   return res;
 };
 
-beforeAll(async () => {
-  await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve));
-  process.env.HOSTED_AI_UPSTREAM_URL = `http://127.0.0.1:${upstream.address().port}/v1/chat/completions`;
+beforeAll(() => {
   process.env.HOSTED_AI_API_KEY = 'test-upstream-key';
   process.env.HOSTED_AI_USER_SECRET = 'test-user-secret';
-});
-
-afterAll(() => {
-  upstream.closeAllConnections();
-  return new Promise((resolve) => upstream.close(resolve));
 });
 
 beforeEach(() => {

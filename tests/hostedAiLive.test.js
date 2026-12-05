@@ -1,9 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { createRequire } from 'module';
 import fs from 'fs';
-import http from 'http';
 import path from 'path';
 import { db, scratchDir } from './context.js';
+import { byMode, startFakeUpstream, status, stream, whole } from './fakeUpstream.js';
 
 const require = createRequire(import.meta.url);
 const { readLiveEnv, readLiveSettings, runLive, serveLive } = require('../src/utils/hostedLive');
@@ -39,37 +39,24 @@ const frame = (payload) => `data: ${JSON.stringify(payload)}\n\n`;
 /** Answers each call by `behavior`, as a provider would, and records what reached it. */
 const startProvider = async (behavior) => {
   const seen = [];
-  const server = http.createServer((req, res) => {
-    let raw = '';
-    req.on('data', (chunk) => { raw += chunk; });
-    req.on('end', () => {
-      const body = JSON.parse(raw);
-      seen.push({ authorization: req.headers.authorization, body });
-      behavior(res, body);
-    });
+  const { url } = await startFakeUpstream((req, res, entry) => {
+    seen.push({ authorization: req.headers.authorization, body: entry.body });
+    behavior(req, res, entry);
   });
-  await new Promise((resolve) => { server.listen(0, '127.0.0.1', resolve); });
 
-  return {
-    seen,
-    url: `http://127.0.0.1:${server.address().port}/v1/chat/completions`,
-    close: () => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); })
-  };
+  return { seen, url };
 };
 
-const answers = (res, body) => {
-  if (!body.stream) {
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ choices: [{ message: { content: 'Whole reply' }, finish_reason: 'stop' }], usage: USAGE }));
-    return;
-  }
-  res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-  res.write(frame({ choices: [{ delta: { reasoning: 'hmm' } }] }));
-  res.write(frame({ choices: [{ delta: { content: 'Stream ' } }] }));
-  res.write(frame({ choices: [{ delta: { content: 'reply' }, finish_reason: 'stop' }] }));
-  res.write(frame({ choices: [], usage: USAGE }));
-  res.end('data: [DONE]\n\n');
-};
+const answers = byMode(
+  stream(
+    frame({ choices: [{ delta: { reasoning: 'hmm' } }] }),
+    frame({ choices: [{ delta: { content: 'Stream ' } }] }),
+    frame({ choices: [{ delta: { content: 'reply' }, finish_reason: 'stop' }] }),
+    frame({ choices: [], usage: USAGE }),
+    'data: [DONE]\n\n'
+  ),
+  whole({ choices: [{ message: { content: 'Whole reply' }, finish_reason: 'stop' }], usage: USAGE })
+);
 
 let provider;
 const run = async (behavior, options = {}) => {
@@ -83,7 +70,6 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
-  await provider?.close();
   provider = null;
   for (const table of ['patreon_links', 'hosted_usage']) db.prepare(`DELETE FROM ${table}`).run();
   for (const key of ['HOSTED_AI_UPSTREAM_URL', 'HOSTED_AI_API_KEY', 'HOSTED_AI_USER_SECRET', 'HOSTED_AI_BALANCE_URL', 'HOSTED_AI_USAGE_URL']) {
@@ -119,18 +105,15 @@ describe('the live run', () => {
   });
 
   it('reports each tool call, whole and streamed in pieces', async () => {
-    const { calls } = await run((res, body) => {
-      if (!body.stream) {
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ choices: [{ message: { content: '', tool_calls: [{ id: 'a', type: 'function', function: { name: 'mark', arguments: '{"x":1}' } }] }, finish_reason: 'tool_calls' }], usage: USAGE }));
-        return;
-      }
-      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-      res.write(frame({ choices: [{ delta: { tool_calls: [{ index: 0, function: { name: 'mark', arguments: '{"x"' } }] } }] }));
-      res.write(frame({ choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: ':1}' } }] }, finish_reason: 'tool_calls' }] }));
-      res.write(frame({ choices: [], usage: USAGE }));
-      res.end('data: [DONE]\n\n');
-    });
+    const { calls } = await run(byMode(
+      stream(
+        frame({ choices: [{ delta: { tool_calls: [{ index: 0, function: { name: 'mark', arguments: '{"x"' } }] } }] }),
+        frame({ choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: ':1}' } }] }, finish_reason: 'tool_calls' }] }),
+        frame({ choices: [], usage: USAGE }),
+        'data: [DONE]\n\n'
+      ),
+      whole({ choices: [{ message: { content: '', tool_calls: [{ id: 'a', type: 'function', function: { name: 'mark', arguments: '{"x":1}' } }] }, finish_reason: 'tool_calls' }], usage: USAGE })
+    ));
 
     expect(calls.map((call) => call.toolCalls)).toEqual([[{ name: 'mark', arguments: '{"x":1}' }], [{ name: 'mark', arguments: '{"x":1}' }]]);
   });
@@ -144,10 +127,7 @@ describe('the live run', () => {
   });
 
   it('fails when the provider refuses the key', async () => {
-    const report = await run((res) => {
-      res.writeHead(401);
-      res.end();
-    }, { modes: ['whole'] });
+    const report = await run(status(401), { modes: ['whole'] });
 
     expect(report.ok).toBe(false);
     expect(report.calls[0]).toMatchObject({ status: 502, code: 'upstream_error' });
@@ -157,7 +137,7 @@ describe('the live run', () => {
   });
 
   it('fails a stream that errors after its reply starts', async () => {
-    const report = await run((res) => {
+    const report = await run((_req, res) => {
       res.writeHead(200, { 'Content-Type': 'text/event-stream' });
       res.write(frame({ choices: [{ delta: { content: 'Partial' } }] }));
       setTimeout(() => res.end(frame({ error: { message: 'gone' } })), 50);
@@ -168,10 +148,7 @@ describe('the live run', () => {
   });
 
   it('fails a stream that errors before its reply starts, after the proxy retries it', async () => {
-    const report = await run((res) => {
-      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-      res.end(frame({ error: { message: 'gone' } }));
-    }, { modes: ['stream'] });
+    const report = await run(stream(frame({ error: { message: 'gone' } })), { modes: ['stream'] });
 
     expect(report.ok).toBe(false);
     expect(report.calls[0]).toMatchObject({ status: 502, code: 'upstream_error' });

@@ -1,7 +1,7 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'vitest';
 import { createRequire } from 'module';
-import http from 'http';
 import { app, request, db, migrate } from './context.js';
+import { useFakeUpstream, whole } from './fakeUpstream.js';
 import { createUser, authHeader } from './helpers.js';
 
 const require = createRequire(import.meta.url);
@@ -18,14 +18,10 @@ const BASE = '/api/hosted-ai';
 const CHAT = `${BASE}/chat/completions`;
 
 let received;
-const upstream = http.createServer((req, res) => {
-  let raw = '';
-  req.on('data', (chunk) => { raw += chunk; });
-  req.on('end', () => {
-    received.push({ headers: req.headers, body: JSON.parse(raw) });
-    res.writeHead(200, { 'Content-Type': 'application/json' })
-      .end(JSON.stringify({ choices: [{ message: { content: 'Hi' } }], usage: { prompt_tokens: 5, completion_tokens: 2 } }));
-  });
+const answer = whole({ choices: [{ message: { content: 'Hi' } }], usage: { prompt_tokens: 5, completion_tokens: 2 } });
+useFakeUpstream((req, res, entry) => {
+  received.push(entry);
+  answer(req, res);
 });
 
 const SETTINGS = {
@@ -78,16 +74,9 @@ const row = (subject, promptType, costMicros, tokens = {}) => db.prepare(`
 const state = (user) => request(app).get(`${BASE}/state`).set(authHeader(user));
 const adminSpend = (subject) => request(app).get(`${BASE}/admin/spend/${subject}`).set(authHeader(account('admin')));
 
-beforeAll(async () => {
-  await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve));
-  process.env.HOSTED_AI_UPSTREAM_URL = `http://127.0.0.1:${upstream.address().port}/v1/chat/completions`;
+beforeAll(() => {
   process.env.HOSTED_AI_API_KEY = 'test-upstream-key';
   process.env.HOSTED_AI_USER_SECRET = 'test-user-secret';
-});
-
-afterAll(() => {
-  upstream.closeAllConnections();
-  return new Promise((resolve) => upstream.close(resolve));
 });
 
 beforeEach(() => {

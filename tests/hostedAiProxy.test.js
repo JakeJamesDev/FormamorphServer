@@ -1,8 +1,9 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
 import { createRequire } from 'module';
 import crypto from 'crypto';
 import http from 'http';
 import { app, request, db, migrate } from './context.js';
+import { byMode, drop, stall, status, stream, useFakeUpstream, whole } from './fakeUpstream.js';
 import { createUser, authHeader, fromAddress } from './helpers.js';
 
 const require = createRequire(import.meta.url);
@@ -33,32 +34,18 @@ const withoutUsage = (text) => text.replace(/event: usage\ndata: .*\n\n/, '');
 // The fake upstream: each test sets `script` to how it answers, and reads `received` for what it was sent.
 let script;
 let received;
-const upstream = http.createServer((req, res) => {
-  let raw = '';
-  req.on('data', (chunk) => { raw += chunk; });
-  req.on('end', () => {
-    const entry = { headers: req.headers, body: JSON.parse(raw), closed: false };
-    res.on('close', () => { entry.closed = !res.writableFinished; });
-    received.push(entry);
-    script(req, res, entry);
-  });
+useFakeUpstream((req, res, entry) => {
+  received.push(entry);
+  script(req, res, entry);
 });
 
 const REPLY = { id: 'c2', choices: [{ message: { role: 'assistant', content: 'Hi' } }], usage: { prompt_tokens: 3 } };
 
 /** Answers as a real upstream does: SSE when asked to stream, one JSON body otherwise. */
-const streamAll = (_req, res, entry) => {
-  if (!entry.body.stream) return res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(REPLY));
-  res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-  for (const event of SSE) res.write(event);
-  return res.end();
-};
+const streamAll = byMode(stream(...SSE), whole(REPLY));
 
 /** Sends the first event, then nothing: the shape of a stalled or slow upstream. */
-const stallAfterFirst = (_req, res) => {
-  res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-  res.write(SSE[0]);
-};
+const stallAfterFirst = stall(SSE[0]);
 
 const MODELS = {
   models: [
@@ -107,16 +94,9 @@ const chat = (overrides = {}) => ({
 
 const send = (user, body) => request(app).post(ROUTE).set(authHeader(user)).send(body);
 
-beforeAll(async () => {
-  await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve));
-  process.env.HOSTED_AI_UPSTREAM_URL = `http://127.0.0.1:${upstream.address().port}/v1/chat/completions`;
+beforeAll(() => {
   process.env.HOSTED_AI_API_KEY = UPSTREAM_KEY;
   process.env.HOSTED_AI_USER_SECRET = USER_SECRET;
-});
-
-afterAll(() => {
-  upstream.closeAllConnections();
-  return new Promise((resolve) => upstream.close(resolve));
 });
 
 beforeEach(() => {
@@ -405,7 +385,7 @@ describe('streaming', () => {
   });
 
   it('refuses with upstream_error and never forwards the upstream error body', async () => {
-    script = (_req, res) => res.writeHead(500, { 'Content-Type': 'application/json' }).end('{"error":"provider-detail-xyz"}');
+    script = status(500, '{"error":"provider-detail-xyz"}', { 'Content-Type': 'application/json' });
 
     const res = await send(supporter(), chat({ stream: true }));
 
@@ -415,11 +395,7 @@ describe('streaming', () => {
   });
 
   it('ends with an SSE error event when the upstream fails after the headers', async () => {
-    script = (req, res) => {
-      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-      res.write(SSE[0]);
-      setTimeout(() => req.socket.destroy(), 50);
-    };
+    script = drop(SSE[0]);
 
     const res = await send(supporter(), chat({ stream: true }));
 
@@ -463,16 +439,13 @@ describe('logging', () => {
       vi.spyOn(process.stderr, 'write').mockImplementation(capture)
     ];
     const user = supporter();
-    script = (_req, res) => {
-      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-      res.end('data: {"choices":[{"delta":{"content":"secret-reply-text"}}]}\n\n');
-    };
+    script = stream('data: {"choices":[{"delta":{"content":"secret-reply-text"}}]}\n\n');
 
     try {
       await send(user, chat({ stream: true, messages: [{ role: 'user', content: 'secret-prompt-text' }] }));
       const malformed = await request(app).post(ROUTE).set(authHeader(user))
         .set('Content-Type', 'application/json').send('{"messages":[{"content":"secret-broken-text"');
-      script = (_req, res) => res.writeHead(500).end('secret-upstream-error-text');
+      script = status(500, 'secret-upstream-error-text');
       await send(user, chat({ messages: [{ role: 'user', content: 'secret-prompt-two' }] }));
 
       expect(malformed.status).toBe(400);

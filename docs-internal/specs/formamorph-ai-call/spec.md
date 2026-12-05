@@ -184,6 +184,11 @@ A good test here asserts what a caller can see: the outcome, the text written, t
   - A moved case that proved no upstream error body reaches the player asserts that the recorded writes hold none of it.
   - A Refusal code with no HTTP test left keeps one original HTTP case, unchanged.
   - The entitlement test that calls the handler directly stays. It imports the settings lookup from the util, and the controller drops that export.
+- **Rulings for ticket 07:**
+  - The drain-wait test keeps its own server and its own fake upstream, untouched. It is the one exception to the shared helper.
+  - The live tool and paid report tests use the helper for their stand-in provider. The load tool keeps its own.
+  - The helper serves chat sends and takes an optional handler for other paths, such as the balance read.
+  - In a converted test, every assertion line stays identical. Only the setup changes.
 - **Cases that move in slice 5**: the second-Attempt rules, hold-back, the thinking check, settlement outcomes and admission order. The existing retry tests are the prior art and the source of the frame fixtures.
 - **Network failure rows**: two existing cases assert `failure: 'network'`. They stay as HTTP tests against the real adapter.
 - **Timing**: each slice reports the hosted AI test run time before and after. A slower run is a finding.

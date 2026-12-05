@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
 import { createRequire } from 'module';
-import http from 'http';
 import { app, request, db, migrate } from './context.js';
+import { stall, stream, useFakeUpstream } from './fakeUpstream.js';
 import { createUser, authHeader } from './helpers.js';
 
 const require = createRequire(import.meta.url);
@@ -14,8 +14,8 @@ const { checkProviderBalance, recordProviderSpend } = require('../src/utils/host
 const { HOSTED_AI, HOSTED_BALANCE_ALERTED } = require('../src/config/hostedAi');
 
 /**
- * Formamorph AI limits, the daily ceiling and provider monitoring, over HTTP against one fake server that
- * plays the upstream, the balance endpoint and the usage endpoint. Nothing here reaches the network. Admission order
+ * Formamorph AI limits, the daily ceiling and provider monitoring, over HTTP against one fake upstream that
+ * also plays the balance endpoint and the usage endpoint. Nothing here reaches the network. Admission order
  * itself runs on the Call module in hostedCallAdmission.test.js.
  *
  * Prices are dollars per million tokens, so one prompt token costs 1 micro-dollar and one output token 3.
@@ -37,33 +37,20 @@ let held;
 let balance;
 let usage;
 let reads;
-const server = http.createServer((req, res) => {
-  const url = new URL(req.url, 'http://fake');
-  if (url.pathname === '/balance' || url.pathname === '/usage') {
+const fake = useFakeUpstream((req, res, entry) => {
+  received.push(entry);
+  script(req, res, entry);
+}, {
+  other: (req, res, url) => {
     reads.push({ path: url.pathname, method: req.method, headers: req.headers, query: Object.fromEntries(url.searchParams) });
     const [status, body] = url.pathname === '/balance' ? balance : usage;
-    return res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(body));
+    res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(body));
   }
-
-  let raw = '';
-  req.on('data', (chunk) => { raw += chunk; });
-  return req.on('end', () => {
-    const entry = { body: JSON.parse(raw), closed: false };
-    res.on('close', () => { entry.closed = !res.writableFinished; });
-    received.push(entry);
-    script(req, res, entry);
-  });
 });
 
-const answer = (...events) => (_req, res) => {
-  res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-  for (const piece of events) res.write(piece);
-  res.end();
-};
-const plain = answer(delta('Hello'), DONE);
-const hang = (_req, res) => {
-  res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-  res.write(delta('Hel'));
+const plain = stream(delta('Hello'), DONE);
+const hang = (req, res) => {
+  stall(delta('Hel'))(req, res);
   held.push(res);
 };
 
@@ -134,10 +121,8 @@ const inbox = (user) => db.prepare('SELECT subject, severity FROM messages WHERE
 
 let mail;
 
-beforeAll(async () => {
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const origin = `http://127.0.0.1:${server.address().port}`;
-  process.env.HOSTED_AI_UPSTREAM_URL = `${origin}/v1/chat/completions`;
+beforeAll(() => {
+  const { origin } = fake;
   process.env.HOSTED_AI_BALANCE_URL = `${origin}/balance`;
   process.env.HOSTED_AI_USAGE_URL = `${origin}/usage`;
   process.env.HOSTED_AI_API_KEY = 'test-upstream-key';
@@ -147,8 +132,6 @@ beforeAll(async () => {
 
 afterAll(() => {
   delete process.env.STAFF_ALERT_EMAIL;
-  server.closeAllConnections();
-  return new Promise((resolve) => server.close(resolve));
 });
 
 beforeEach(() => {

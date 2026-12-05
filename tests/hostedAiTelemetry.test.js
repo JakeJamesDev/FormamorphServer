@@ -1,8 +1,8 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
 import { createRequire } from 'module';
-import http from 'http';
 import Database from 'better-sqlite3';
 import { app, request, db, migrate } from './context.js';
+import { byMode, stream, useFakeUpstream, whole } from './fakeUpstream.js';
 import { createUser, authHeader } from './helpers.js';
 
 const require = createRequire(import.meta.url);
@@ -32,25 +32,15 @@ const usage = { prompt_tokens: 10, completion_tokens: 5, cost: UPSTREAM_COST };
 
 // The fake upstream answers each call with the next script, then with the last one.
 let scripts;
-const upstream = http.createServer((req, res) => {
-  let raw = '';
-  req.on('data', (chunk) => { raw += chunk; });
-  req.on('end', () => {
-    const script = scripts.length > 1 ? scripts.shift() : scripts[0];
-    script(JSON.parse(raw), res);
-  });
+useFakeUpstream((req, res, entry) => {
+  const script = scripts.length > 1 ? scripts.shift() : scripts[0];
+  script(req, res, entry);
 });
 
-const replies = (body, res) => {
-  if (!body.stream) {
-    return res.writeHead(200, { 'Content-Type': 'application/json' })
-      .end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'Hi' } }], usage }));
-  }
-  res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-  res.write(event({ choices: [{ delta: { content: 'Hello' } }] }));
-  res.write(event({ choices: [], usage }));
-  return res.end('data: [DONE]\n\n');
-};
+const replies = byMode(
+  stream(event({ choices: [{ delta: { content: 'Hello' } }] }), event({ choices: [], usage }), 'data: [DONE]\n\n'),
+  whole({ choices: [{ message: { role: 'assistant', content: 'Hi' } }], usage })
+);
 
 const SETTINGS = {
   models: [{ id: 'main', model: 'vendor/model-a', prices: { prompt: 1, completion: 3, cached: 1 } }],
@@ -107,16 +97,9 @@ const call = (fields = {}) => {
 
 const daysAgo = (days) => new Date(Date.now() - days * DAY_MS).toISOString();
 
-beforeAll(async () => {
-  await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve));
-  process.env.HOSTED_AI_UPSTREAM_URL = `http://127.0.0.1:${upstream.address().port}/v1/chat/completions`;
+beforeAll(() => {
   process.env.HOSTED_AI_API_KEY = 'test-upstream-key';
   process.env.HOSTED_AI_USER_SECRET = 'test-user-secret';
-});
-
-afterAll(() => {
-  upstream.closeAllConnections();
-  return new Promise((resolve) => upstream.close(resolve));
 });
 
 beforeEach(() => {

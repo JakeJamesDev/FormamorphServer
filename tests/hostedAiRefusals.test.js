@@ -1,7 +1,7 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
 import { createRequire } from 'module';
-import http from 'http';
 import { app, request, db, migrate } from './context.js';
+import { status, useFakeUpstream, whole } from './fakeUpstream.js';
 import { createUser, authHeader } from './helpers.js';
 
 const require = createRequire(import.meta.url);
@@ -28,11 +28,8 @@ const REPLY = { id: 'c1', choices: [{ message: { role: 'assistant', content: 'Hi
 
 // `script` answers each upstream call.
 let script;
-const ok = (_req, res) => res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(REPLY));
-const upstream = http.createServer((req, res) => {
-  req.resume();
-  req.on('end', () => script(req, res));
-});
+const ok = whole(REPLY);
+useFakeUpstream((req, res) => script(req, res));
 
 const SETTINGS = {
   models: [{ id: 'main', model: 'vendor/model-a', prices: { prompt: 1, completion: 3 } }],
@@ -88,16 +85,9 @@ const expectRefusal = (res, code) => {
   expect(res.body).toEqual(refusalBody(code));
 };
 
-beforeAll(async () => {
-  await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve));
-  process.env.HOSTED_AI_UPSTREAM_URL = `http://127.0.0.1:${upstream.address().port}/v1/chat/completions`;
+beforeAll(() => {
   process.env.HOSTED_AI_API_KEY = 'test-upstream-key';
   process.env.HOSTED_AI_USER_SECRET = 'test-user-secret';
-});
-
-afterAll(() => {
-  upstream.closeAllConnections();
-  return new Promise((resolve) => upstream.close(resolve));
 });
 
 beforeEach(() => {
@@ -154,7 +144,7 @@ describe('refusal totals', () => {
   });
 
   it('does not count upstream_error, a provider failure', async () => {
-    script = (_req, res) => res.writeHead(500, { 'Content-Type': 'application/json' }).end('{"error":"down"}');
+    script = status(500, '{"error":"down"}', { 'Content-Type': 'application/json' });
 
     expectRefusal(await send(supporter()), 'upstream_error');
 

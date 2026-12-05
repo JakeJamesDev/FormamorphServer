@@ -1,8 +1,9 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
 import { createRequire } from 'module';
 import http from 'http';
 import Database from 'better-sqlite3';
 import { app, request, db, migrate } from './context.js';
+import { drop, stall, stream, useFakeUpstream } from './fakeUpstream.js';
 import { createUser, authHeader } from './helpers.js';
 
 const require = createRequire(import.meta.url);
@@ -35,36 +36,10 @@ const DONE = 'data: [DONE]\n\n';
 // The fake upstream: `scripts` answer the attempts in order, and the last one answers any more.
 let scripts;
 let received;
-const upstream = http.createServer((req, res) => {
-  let raw = '';
-  req.on('data', (chunk) => { raw += chunk; });
-  req.on('end', () => {
-    const entry = { body: JSON.parse(raw), closed: false };
-    res.on('close', () => { entry.closed = !res.writableFinished; });
-    received.push(entry);
-    scripts[Math.min(received.length, scripts.length) - 1](req, res, entry);
-  });
+const upstream = useFakeUpstream((req, res, entry) => {
+  received.push(entry);
+  scripts[Math.min(received.length, scripts.length) - 1](req, res, entry);
 });
-
-/** Streams the events, then ends. */
-const stream = (...events) => (_req, res) => {
-  res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-  for (const piece of events) res.write(piece);
-  res.end();
-};
-
-/** Sends the events, then stays silent. */
-const stall = (...events) => (_req, res) => {
-  res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-  for (const piece of events) res.write(piece);
-};
-
-/** Sends the events, then drops the connection without an end. */
-const drop = (...events) => (req, res) => {
-  res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-  for (const piece of events) res.write(piece);
-  setTimeout(() => req.socket.destroy(), 30);
-};
 
 const replies = stream(ROLE, TEXT, USAGE, DONE);
 
@@ -132,16 +107,9 @@ const openClient = (user, body) => {
 
 const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
-beforeAll(async () => {
-  await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve));
-  process.env.HOSTED_AI_UPSTREAM_URL = `http://127.0.0.1:${upstream.address().port}/v1/chat/completions`;
+beforeAll(() => {
   process.env.HOSTED_AI_API_KEY = 'test-upstream-key';
   process.env.HOSTED_AI_USER_SECRET = 'test-user-secret';
-});
-
-afterAll(() => {
-  upstream.closeAllConnections();
-  return new Promise((resolve) => upstream.close(resolve));
 });
 
 beforeEach(() => {
@@ -154,7 +122,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  upstream.closeAllConnections();
+  upstream.dropConnections();
   db.prepare('DELETE FROM patreon_links').run();
 });
 

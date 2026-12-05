@@ -1,7 +1,7 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'vitest';
 import { createRequire } from 'module';
-import http from 'http';
 import { app, request, db, migrate } from './context.js';
+import { useFakeUpstream, whole } from './fakeUpstream.js';
 import { createUser, authHeader } from './helpers.js';
 
 const require = createRequire(import.meta.url);
@@ -22,17 +22,13 @@ const TURN = 'X-Formamorph-Turn';
 
 let script;
 let received;
-const upstream = http.createServer((req, res) => {
-  let raw = '';
-  req.on('data', (chunk) => { raw += chunk; });
-  req.on('end', () => {
-    received.push({ headers: req.headers, body: JSON.parse(raw) });
-    script(req, res);
-  });
+useFakeUpstream((req, res, entry) => {
+  received.push(entry);
+  script(req, res, entry);
 });
 
 const REPLY = { id: 'c1', choices: [{ message: { role: 'assistant', content: 'Hi' } }], usage: { prompt_tokens: 3, completion_tokens: 2 } };
-const answerJson = (_req, res) => res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(REPLY));
+const answerJson = whole(REPLY);
 
 const settings = (tiers) => ({
   models: [{ id: 'main', model: 'vendor/model-a', prices: { prompt: 1, completion: 2 } }],
@@ -68,16 +64,9 @@ const supporter = (tier = 'supporter') => {
 const chat = (overrides = {}) => ({ messages: [{ role: 'user', content: 'Hello' }], max_tokens: 200, ...overrides });
 const send = (user, body, headers = {}) => request(app).post(ROUTE).set(authHeader(user)).set(headers).send(body);
 
-beforeAll(async () => {
-  await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve));
-  process.env.HOSTED_AI_UPSTREAM_URL = `http://127.0.0.1:${upstream.address().port}/v1/chat/completions`;
+beforeAll(() => {
   process.env.HOSTED_AI_API_KEY = 'probe-upstream-key';
   process.env.HOSTED_AI_USER_SECRET = 'probe-user-secret';
-});
-
-afterAll(() => {
-  upstream.closeAllConnections();
-  return new Promise((resolve) => upstream.close(resolve));
 });
 
 beforeEach(() => {

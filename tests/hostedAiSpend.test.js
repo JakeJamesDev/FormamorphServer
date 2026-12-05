@@ -1,7 +1,7 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
 import { createRequire } from 'module';
-import http from 'http';
 import { app, request, db, migrate } from './context.js';
+import { useFakeUpstream, whole } from './fakeUpstream.js';
 import { createUser, authHeader } from './helpers.js';
 
 const require = createRequire(import.meta.url);
@@ -52,16 +52,9 @@ const SETTINGS = {
 
 // Answers with every token it was allowed and no usage block, so each call settles at its reservation.
 let received;
-const upstream = http.createServer((req, res) => {
-  let raw = '';
-  req.on('data', (chunk) => { raw += chunk; });
-  req.on('end', async () => {
-    const body = JSON.parse(raw);
-    received += 1;
-    res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
-      choices: [{ message: { role: 'assistant', content: 'x'.repeat(body.max_tokens * 4) } }]
-    }));
-  });
+useFakeUpstream((req, res, { body }) => {
+  received += 1;
+  whole({ choices: [{ message: { role: 'assistant', content: 'x'.repeat(body.max_tokens * 4) } }] })(req, res);
 });
 
 const rnd = () => Math.random().toString(36).slice(2, 8);
@@ -106,16 +99,9 @@ const otherSpend = ({ user, subject }, costMicros, startedAt = new Date().toISOS
   HostedUsage.settle(id, { status: 'ok', costSource: 'computed', costMicros, promptTokens: 0, cachedTokens: 0, outputTokens: 0, durationMs: 1 });
 };
 
-beforeAll(async () => {
-  await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve));
-  process.env.HOSTED_AI_UPSTREAM_URL = `http://127.0.0.1:${upstream.address().port}/v1/chat/completions`;
+beforeAll(() => {
   process.env.HOSTED_AI_API_KEY = 'test-upstream-key';
   process.env.HOSTED_AI_USER_SECRET = 'test-user-secret';
-});
-
-afterAll(() => {
-  upstream.closeAllConnections();
-  return new Promise((resolve) => upstream.close(resolve));
 });
 
 beforeEach(() => {

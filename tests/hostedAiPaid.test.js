@@ -2,10 +2,10 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { createRequire } from 'module';
 import { spawnSync } from 'child_process';
 import fs from 'fs';
-import http from 'http';
 import path from 'path';
 import Database from 'better-sqlite3';
 import { db, scratchDir } from './context.js';
+import { byMode, drop, silent, startFakeUpstream, status, stream, whole } from './fakeUpstream.js';
 
 const require = createRequire(import.meta.url);
 const { readPaidEnv, runPaid } = require('../src/utils/hostedPaid');
@@ -48,26 +48,16 @@ const frame = (payload) => `data: ${JSON.stringify(payload)}\n\n`;
 const billed = (cost) => ({ prompt_tokens: 10, completion_tokens: 2, cost, prompt_tokens_details: { cached_tokens: 4 } });
 
 /** Answers in the mode asked for, with this usage block, or none. */
-const answer = (usage) => (res, sent) => {
-  if (!sent.stream) {
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ choices: [{ message: { content: 'Reply' }, finish_reason: 'stop' }], ...(usage && { usage }) }));
-    return;
-  }
-  res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-  res.write(frame({ choices: [{ delta: { content: 'Reply' }, finish_reason: 'stop' }] }));
-  if (usage) res.write(frame({ choices: [], usage }));
-  res.end('data: [DONE]\n\n');
-};
-const empty = (usage) => (res) => {
-  res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-  res.write(frame({ choices: [], usage }));
-  res.end('data: [DONE]\n\n');
-};
-const fails = (res) => {
-  res.writeHead(500);
-  res.end();
-};
+const answer = (usage) => byMode(
+  stream(
+    frame({ choices: [{ delta: { content: 'Reply' }, finish_reason: 'stop' }] }),
+    ...(usage ? [frame({ choices: [], usage })] : []),
+    'data: [DONE]\n\n'
+  ),
+  whole({ choices: [{ message: { content: 'Reply' }, finish_reason: 'stop' }], ...(usage && { usage }) })
+);
+const empty = (usage) => stream(frame({ choices: [], usage }), 'data: [DONE]\n\n');
+const fails = status(500);
 
 let provider;
 let dir;
@@ -77,21 +67,11 @@ let out;
 /** The behaviors answer the calls in order, and the last one answers any more. */
 const startProvider = async (...behaviors) => {
   const seen = [];
-  const server = http.createServer((req, res) => {
-    let raw = '';
-    req.on('data', (chunk) => { raw += chunk; });
-    req.on('end', () => {
-      const sent = JSON.parse(raw);
-      seen.push({ authorization: req.headers.authorization, body: sent, at: performance.now(), totals: ledger.totals() });
-      behaviors[Math.min(seen.length, behaviors.length) - 1](res, sent);
-    });
+  const { url } = await startFakeUpstream((req, res, entry) => {
+    seen.push({ authorization: req.headers.authorization, body: entry.body, at: performance.now(), totals: ledger.totals() });
+    behaviors[Math.min(seen.length, behaviors.length) - 1](req, res, entry);
   });
-  await new Promise((resolve) => { server.listen(0, '127.0.0.1', resolve); });
-  provider = {
-    seen,
-    url: `http://127.0.0.1:${server.address().port}/v1/chat/completions`,
-    close: () => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); })
-  };
+  provider = { seen, url };
 };
 
 /** A real run starts on a fresh scratch database. */
@@ -117,7 +97,6 @@ beforeEach(() => {
 
 afterEach(async () => {
   ledger.close();
-  await provider?.close();
   provider = null;
   clearApp();
   for (const key of ['HOSTED_AI_UPSTREAM_URL', 'HOSTED_AI_API_KEY', 'HOSTED_AI_USER_SECRET']) delete process.env[key];
@@ -155,12 +134,12 @@ describe('the paid run', () => {
   });
 
   it('keeps a call it cannot settle at its reserve, and stops', async () => {
-    await startProvider((res, sent) => {
+    await startProvider((req, res, entry) => {
       db.prepare(`
         INSERT INTO hosted_usage (subject, turn_id, tier, estimated_prompt_tokens, cost_micros, started_at, status)
         VALUES ('stuck', 'stuck-turn', 'supporter', 1, 0, ?, 'open')
       `).run(new Date().toISOString());
-      answer(billed(0.00002))(res, sent);
+      answer(billed(0.00002))(req, res, entry);
     });
     const report = await run(list(2), { drainMs: 20 });
 
@@ -280,7 +259,7 @@ describe('a restart', () => {
   });
 
   it('sends a request again when its stream broke after the reply started', async () => {
-    await startProvider((res) => {
+    await startProvider((_req, res) => {
       res.writeHead(200, { 'Content-Type': 'text/event-stream' });
       res.write(frame({ choices: [{ delta: { content: 'Partial' } }] }));
       setTimeout(() => res.end(frame({ error: { message: 'gone' } })), 30);
@@ -358,11 +337,7 @@ describe('a cost the provider did not bill', () => {
   });
 
   it('counts a cut-off call at its worst case, twice, also with counts so far', async () => {
-    await startProvider((res) => {
-      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-      res.write(frame({ choices: [{ delta: { content: 'Partial' } }], usage: { prompt_tokens: 10, completion_tokens: 1 } }));
-      setTimeout(() => res.destroy(), 30);
-    });
+    await startProvider(drop(frame({ choices: [{ delta: { content: 'Partial' } }], usage: { prompt_tokens: 10, completion_tokens: 1 } })));
     const report = await run(list(1));
 
     expect(rows()[0]).toMatchObject({ status: 'error', costClass: 'worst_case', countedMicros: 2 * WORST });
@@ -370,7 +345,7 @@ describe('a cost the provider did not bill', () => {
   });
 
   it('counts an idle whole call at its worst case, twice', async () => {
-    await startProvider(() => {});
+    await startProvider(silent());
     const report = await run([request('a', { body: body({ stream: false }) })], { settings: { ...SETTINGS, idleLimitSeconds: 1 } });
 
     expect(rows()[0]).toMatchObject({ failure: 'idle_limit', costClass: 'worst_case' });
