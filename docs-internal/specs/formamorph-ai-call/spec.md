@@ -110,6 +110,8 @@ Rules a caller can rely on:
 - A second Attempt happens only while *write* has not run. The module's own flag guards this, in place of the response's headers-sent state.
 - While a promise from *write* is pending, the idle clock stops. When it resolves, the longest-gap clock starts again from that moment.
 - After the client leaves, neither callback runs again.
+- The outcome follows the settled row. A client that leaves after the last provider chunk, but before the tail writes, still settles `ok`. The module skips the tail writes and returns Streamed, and the controller ends the closed response as it does today.
+- The controller keeps a narrow catch around its own HTTP work, because Express 4 does not catch a rejected async handler. Its answer is today's: one SSE error event if headers went out, otherwise the `upstream_error` refusal, not counted.
 
 ### The provider seam
 
