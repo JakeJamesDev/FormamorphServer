@@ -158,6 +158,11 @@ A good test here asserts what a caller can see: the outcome, the text written, t
 - **Slices 1, 2 and 4 change no test file.** The fourteen hosted AI test files are the proof of equal behavior. A test that needs an edit to pass is a finding, and work stops until it is discussed.
 - **Slice 3 adds one test file and edits none.** No existing test covers the socket drain wait, so the test must exist before the handler changes.
 - **Call module tests** call the entry point with the scripted fake and a recording reply. They use the scratch database, so usage rows are real rows.
+- **The slice 3 test, rulings for ticket 03:**
+  - It proves the full buffer two ways: the response's write returned false at least once, seen by a test-side spy, and the paused client held fewer bytes than the full reply.
+  - The longest-gap case pauses for less than the idle limit. The idle clock and client-leaves cases pause for longer.
+  - The free slot is proved by a second Call from the same account at a parallel limit of 1. It is refused while the first Call holds the slot and admitted after the first settles `aborted`.
+  - The test owns its HTTP server and its fake upstream, and closes both.
 - **Idle limit and turn limit cases** fake the timers. This is new: the existing tests fake only the date and wait for the idle limit in real time. Slice 5 proves the approach on one idle case first.
 - **The HTTP tests that stay** prove what the Call module's interface cannot reach: the real adapter, socket backpressure through the slice 3 test, client disconnect, the body-dropped network failure, Refusal totals, and route wiring.
 - **Cases that move in slice 5**: the second-Attempt rules, hold-back, the thinking check, settlement outcomes and admission order. The existing retry tests are the prior art and the source of the frame fixtures.
