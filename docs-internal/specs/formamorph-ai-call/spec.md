@@ -2,7 +2,7 @@
 
 Status: ready-for-agent
 Spec session: formamorph-ai-call — spec
-Status note: A pure refactor. No ticket files yet.
+Status note: A pure refactor. Seven tickets, none landed.
 
 ## Problem Statement
 
