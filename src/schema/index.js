@@ -83,6 +83,7 @@ const STEPS = [
   require('./steps/tierHistory'),
   require('./steps/refusedRequests'),
   require('./steps/translationCorrections'),
+  require('./steps/contributorAgreement'),
   require('./indexes')
 ];
 

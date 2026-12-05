@@ -1,6 +1,6 @@
 const Policy = require('../models/Policy');
-const { BODY_MAX, PRIVACY_POLICY } = require('../config/policies');
-const { readPrivacyBody } = require('./policyBody');
+const { BODY_MAX, PRIVACY_POLICY, CONTRIBUTOR_AGREEMENT } = require('../config/policies');
+const { readPrivacyBody, readAgreementBody } = require('./policyBody');
 
 /**
  * A line diff, longest common subsequence. The policy is about a hundred lines, so the table is small.
@@ -38,23 +38,25 @@ const diffLines = (before, after) => {
 };
 
 /**
- * Put the authored Privacy Policy into the live row.
+ * Put an authored text into its live row.
  *
  * Only the body moves. Title, tags, and the enabled switch belong to the Policies tab and stay as the owner
  * left them. A dry run is the default, so an edit made in that tab shows in the diff before it is replaced.
  *
- * @param {Object} [options]
- * @param {boolean} [options.write] - Store the body; without it, only report the diff
- * @param {boolean} [options.requireReaccept] - Bump the acceptance version with the write
- * @param {string} [options.body] - The authored body; read from disk by default
+ * @param {string} id - Policy ID
+ * @param {string} name - What an error calls the row
+ * @param {Object} options
+ * @param {boolean} options.write - Store the body; without it, only report the diff
+ * @param {boolean} options.requireReaccept - Bump the acceptance version with the write
+ * @param {string} options.body - The authored body
  * @returns {{ status: string, diff: Array<string>, version: number }} `unchanged`, `pending`, or `published`
  */
-const publishPrivacyPolicy = ({ write = false, requireReaccept = false, body = readPrivacyBody() } = {}) => {
-  const row = Policy.findById(PRIVACY_POLICY);
-  if (!row) throw new Error('The privacy policy row is absent');
+const publish = (id, name, { write, requireReaccept, body }) => {
+  const row = Policy.findById(id);
+  if (!row) throw new Error(`The ${name} row is absent`);
 
-  if (body.length > BODY_MAX[PRIVACY_POLICY]) {
-    throw new Error(`Body is ${body.length} characters; the limit is ${BODY_MAX[PRIVACY_POLICY]}`);
+  if (body.length > BODY_MAX[id]) {
+    throw new Error(`Body is ${body.length} characters; the limit is ${BODY_MAX[id]}`);
   }
 
   // An unchanged body never bumps the version, so a repeated run cannot ask everyone twice.
@@ -63,13 +65,17 @@ const publishPrivacyPolicy = ({ write = false, requireReaccept = false, body = r
   const diff = diffLines(row.body, body);
   if (!write) return { status: 'pending', diff, version: row.acceptance_version };
 
-  const saved = Policy.save(
-    PRIVACY_POLICY,
-    { enabled: row.enabled, title: row.title, body, tags: row.tags },
-    requireReaccept
-  );
+  const saved = Policy.save(id, { enabled: row.enabled, title: row.title, body, tags: row.tags }, requireReaccept);
 
   return { status: 'published', diff, version: saved.acceptance_version };
 };
 
-module.exports = { diffLines, publishPrivacyPolicy };
+/** Publish the authored Privacy Policy. `body` is read from disk by default. */
+const publishPrivacyPolicy = ({ write = false, requireReaccept = false, body = readPrivacyBody() } = {}) =>
+  publish(PRIVACY_POLICY, 'privacy policy', { write, requireReaccept, body });
+
+/** Publish the authored contributor agreement. `body` is read from disk by default. */
+const publishAgreement = ({ write = false, requireReaccept = false, body = readAgreementBody() } = {}) =>
+  publish(CONTRIBUTOR_AGREEMENT, 'contributor agreement', { write, requireReaccept, body });
+
+module.exports = { diffLines, publishPrivacyPolicy, publishAgreement };

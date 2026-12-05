@@ -25,7 +25,7 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const TABLES = [
   'users', 'worlds', 'comments',
   'messages', 'message_states',
-  'policies', 'policy_acceptances',
+  'policies', 'policy_acceptances', 'agreement_acceptances',
   'feedback', 'feedback_comments', 'feedback_reads', 'feedback_votes',
   'audit_log', 'follows', 'world_likes', 'anonymous_likes', 'install_claims',
   'events', 'event_placements',
@@ -273,7 +273,7 @@ describe('the schema step', () => {
   it('applies the tables, the seeded rows and the indexes to a fresh database, and nothing to it twice', () => {
     const fresh = openDatabase();
 
-    expect(migrate(fresh)).toEqual(['tables', 'ageGate', 'privacyPolicy', 'placeholderUser', 'usernameTwins', 'hostedGrants', 'hiddenGems', 'hostedRefusals', 'activeInstalls', 'activeInstallTotals', 'mailLog', 'storageDays', 'corefContributions', 'supporterSchedule', 'markPicks', 'installLanguages', 'activeInstallLanguageTotals', 'signalNetworkHash', 'addressBlocks', 'listingFormat', 'tierHistory', 'refusedRequests', 'translationCorrections', 'indexes']);
+    expect(migrate(fresh)).toEqual(['tables', 'ageGate', 'privacyPolicy', 'placeholderUser', 'usernameTwins', 'hostedGrants', 'hiddenGems', 'hostedRefusals', 'activeInstalls', 'activeInstallTotals', 'mailLog', 'storageDays', 'corefContributions', 'supporterSchedule', 'markPicks', 'installLanguages', 'activeInstallLanguageTotals', 'signalNetworkHash', 'addressBlocks', 'listingFormat', 'tierHistory', 'refusedRequests', 'translationCorrections', 'contributorAgreement', 'indexes']);
     expect(migrate(fresh)).toEqual([]);
 
     fresh.close();

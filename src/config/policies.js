@@ -17,6 +17,9 @@ const PRIVACY_POLICY = 'privacy_policy';
 /** The fixed adult-content attestation shared by the site and game. */
 const AGE_GATE = 'age_gate';
 
+/** What a person grants with a translation correction. Its own acceptance table; no admin tab edits it. */
+const CONTRIBUTOR_AGREEMENT = 'contributor_agreement';
+
 /** The heading the seeded row ships with; the owner may rename it from the Policies tab. */
 const PRIVACY_TITLE = 'Privacy Policy';
 
@@ -27,7 +30,8 @@ const PRIVACY_TITLE = 'Privacy Policy';
 const BODY_MAX = {
   [UPLOAD_GATE]: 4000,
   [TAG_NOTICE]: 4000,
-  [PRIVACY_POLICY]: 20000
+  [PRIVACY_POLICY]: 20000,
+  [CONTRIBUTOR_AGREEMENT]: 20000
 };
 
 /** Every policy an admin may author. */
@@ -44,6 +48,7 @@ module.exports = {
   TAG_NOTICE,
   PRIVACY_POLICY,
   AGE_GATE,
+  CONTRIBUTOR_AGREEMENT,
   PRIVACY_TITLE,
   BODY_MAX,
   POLICY_IDS,

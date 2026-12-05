@@ -23,6 +23,7 @@ const RULES = {
   'messages.recipient_id': 'move',
   'message_states.user_id': 'move',
   'policy_acceptances.user_id': 'move',
+  'agreement_acceptances.user_id': 'move',
   'feedback.reporter_id': 'move',
   'feedback_comments.author_id': 'move',
   'feedback_reads.user_id': 'move',

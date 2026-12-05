@@ -5,13 +5,15 @@
  *   npm run publish-policy                       Show what would change
  *   npm run publish-policy -- --write            Store the authored body
  *   npm run publish-policy -- --write --reaccept Store it and ask everyone to accept again
+ *
+ * Add `--agreement` to any of these to publish the contributor agreement instead of the Privacy Policy.
  */
 
 require('../config/loadEnv');
-const { publishPrivacyPolicy } = require('./publishPolicy');
+const { publishPrivacyPolicy, publishAgreement } = require('./publishPolicy');
 
 const flags = process.argv.slice(2);
-const unknown = flags.filter((flag) => !['--write', '--reaccept'].includes(flag));
+const unknown = flags.filter((flag) => !['--write', '--reaccept', '--agreement'].includes(flag));
 
 if (unknown.length > 0) {
   console.error(`Unknown flag: ${unknown.join(' ')}`);
@@ -19,7 +21,8 @@ if (unknown.length > 0) {
 }
 
 try {
-  const result = publishPrivacyPolicy({
+  const publish = flags.includes('--agreement') ? publishAgreement : publishPrivacyPolicy;
+  const result = publish({
     write: flags.includes('--write'),
     requireReaccept: flags.includes('--reaccept')
   });

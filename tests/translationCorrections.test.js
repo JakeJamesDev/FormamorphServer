@@ -6,6 +6,8 @@ import { createUser, authHeader, fromAddress } from './helpers.js';
 const require = createRequire(import.meta.url);
 const crypto = require('crypto');
 const { networkHash } = require('../src/utils/recordSignal');
+const Agreement = require('../src/models/Agreement');
+const contributorAgreement = require('../src/schema/steps/contributorAgreement');
 
 /**
  * Translation corrections: the catalog snapshot staff upload, the strings people browse, and the
@@ -19,8 +21,16 @@ afterEach(() => {
   `);
 });
 
+// The suite's teardown empties the policies, so each test puts the agreement back as a boot does.
+beforeEach(() => contributorAgreement.apply(db));
+
 let made = 0;
-const person = (over = {}) => createUser({ username: `reader-${++made}`, ...over });
+/** An account that has accepted the agreement, as one must before it sends anything. */
+const person = (over = {}) => {
+  const user = createUser({ username: `reader-${++made}`, ...over });
+  Agreement.accept(user.id);
+  return user;
+};
 const staffAccount = () => person({ accountType: 'mod' });
 
 /** The snapshot body in the spec's shape: English, the test language and a language with four plural forms. */

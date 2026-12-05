@@ -9,7 +9,9 @@ const {
   setVote,
   getMine
 } = require('../controllers/translationController');
+const { getAgreement, acceptAgreement } = require('../controllers/agreementController');
 const { protect, optionalAuth, staff } = require('../middleware/auth');
+const { requireAgreement } = require('../middleware/agreement');
 const { accountLimiter } = require('../utils/accountLimiter');
 const { refuseBlockedAddress } = require('../middleware/addressBlock');
 
@@ -32,8 +34,12 @@ const voteLimiter = accountLimiter(60 * 60 * 1000, 300, 'Too many votes at once.
 router.put('/snapshot', protect, staff, snapshotJson, uploadSnapshot);
 router.get('/languages', getLanguages);
 
+router.get('/agreement', optionalAuth, getAgreement);
+router.post('/agreement/accept', smallJson, protect, acceptAgreement);
+
 router.get('/corrections/mine', protect, getMine);
-router.post('/corrections', smallJson, protect, refuseBlockedAddress, sendLimiter, sendCorrection);
+// The agreement gate comes before the limiter, so a refused send spends none of the hour's budget.
+router.post('/corrections', smallJson, protect, refuseBlockedAddress, requireAgreement, sendLimiter, sendCorrection);
 router.post('/corrections/:id/withdraw', protect, withdrawCorrection);
 router.put('/corrections/:id/vote', smallJson, protect, voteLimiter, setVote);
 

@@ -1080,7 +1080,9 @@ from a snapshot that staff upload. The app's catalog tooling builds the body (`s
 | `GET /api/translations/languages` | anyone | each language with its draft flag and reviewed share; English first |
 | `GET /api/translations/:language/strings` | anyone | every English string as a row of that language; `?state=`, `?pending=true`, `?q=`, `?limit=` (default 100, at most 500), `?offset=` |
 | `GET /api/translations/:language/strings/:namespace/:key` | anyone | one string, its term list entries and its pending corrections, most votes first; no author, no note |
-| `POST /api/translations/corrections` | signed in | 60 per hour per account, staff included; paused networks refused |
+| `GET /api/translations/agreement` | anyone | the contributor agreement and its version; a signed-in caller also gets their newest acceptance |
+| `POST /api/translations/agreement/accept` | signed in | `{ version, bodyHash }` of the text as it stands |
+| `POST /api/translations/corrections` | signed in, agreement accepted | 60 per hour per account, staff included; paused networks refused |
 | `POST /api/translations/corrections/:id/withdraw` | the author | a pending correction only |
 | `PUT /api/translations/corrections/:id/vote` | signed in, not the author | `{ voted: false }` takes it back; 300 per hour per account |
 | `GET /api/translations/corrections/mine` | signed in | the caller's corrections, newest first, withdrawn ones left out |
@@ -1092,7 +1094,26 @@ from a snapshot that staff upload. The app's catalog tooling builds the body (`s
   A pending correction whose English changed stays, with `olderEnglish: true` and the English it was written against.
 - **Tables:** `translation_snapshots`, `translation_languages`, `translation_strings`, `translation_corrections`,
   `translation_votes`, from the `translationCorrections` schema step.
-- The full contract (bodies, responses, error codes) is in the Translation Corrections ticket 02, under "Landed".
+- The full contract (bodies, responses, error codes) is in the Translation Corrections tickets 02 and 03, under "Landed".
+
+### Contributor agreement
+
+A send needs an acceptance of the current agreement version, staff included. `requireAgreement`
+(`src/middleware/agreement.js`) is the gate.
+
+- 📄 **Text.** `src/assets/policies/contributor-agreement.md`. Boot seeds it into the `contributor_agreement`
+  policy row once. No admin tab edits it.
+- 🔁 **A new text** reaches the row only through the publish script. Without `--write` it prints the diff.
+  `--reaccept` also raises the version, so everyone must accept again.
+- ⚠️ **Decide on `--reaccept` before the write.** Once the text is stored, a second run reports `unchanged`
+  and raises nothing.
+
+  ```bash
+  cd /srv/formamorph/app && npm run publish-policy -- --agreement [--write] [--reaccept]
+  ```
+
+- 🗃️ **Record.** `agreement_acceptances` holds one row per account per version: the date and a sha256 of the
+  accepted text. Rows go with a deleted account and move on a merge.
 
 ## Telemetry Summary
 
