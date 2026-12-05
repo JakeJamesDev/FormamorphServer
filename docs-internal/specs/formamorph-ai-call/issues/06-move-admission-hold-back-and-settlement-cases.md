@@ -20,6 +20,7 @@ See "Testing Decisions" in the spec. Ticket 05 built the fake and the recording 
 - [ ] The idle limit and turn limit cases that moved use faked timers and no real wait.
 - [ ] Each deleted HTTP case is listed in the landing notes beside the module test that replaced it.
 - [ ] These stay as HTTP tests: route wiring, the entitlement middleware, body parse errors, headers and statuses, Refusal totals, the usage report, the Hosted state route, the drain-wait test, client disconnect, and the two `network` cases.
+- [ ] The seven HTTP tests that ticket 05's landing notes name under "Outcome map still pinned over HTTP" stay HTTP tests, unchanged. For each further outcome or Refusal code a moved case asserted, the landing notes name the HTTP test that still pins its status and body.
 - [ ] The proxy controller no longer exports the settings lookup, if no test imports it from there after the moves. Otherwise the export stays and the landing notes say why.
 - [ ] One moved case per group was broken once in the module and its new test failed: admission order, hold-back, settlement.
 - [ ] The hosted AI test run time is reported before and after, with the count of cases moved.
