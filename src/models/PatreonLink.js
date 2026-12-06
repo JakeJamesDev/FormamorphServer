@@ -9,7 +9,8 @@ const { CAUSES } = require('../config/tierHistory');
  * One row per account and one per Patreon user ID. A link to a Patreon user ID that another account holds
  * is refused, never moved: the member unlinks there first.
  *
- * Every Tier write stores its Tier change here, in the same transaction.
+ * Every Tier write stores its Tier change here, in the same transaction, and sets the Member status and
+ * Paid-through date with it. A change of the status alone stores no Tier change.
  */
 
 /** Thrown by `link` when another account holds the Patreon user ID. */
@@ -31,7 +32,7 @@ const recordUnlink = (old, at) => TierChange.record({
   pledgeStartBefore: old.pledge_start, cause: CAUSES.UNLINK, at
 });
 
-const replaceLink = db.transaction(({ userId, patreonUserId, tier, pledgeStart, checkedAt, now }) => {
+const replaceLink = db.transaction(({ userId, patreonUserId, tier, pledgeStart, status, paidThrough, checkedAt, now }) => {
   if (isHeldElsewhere(patreonUserId, userId)) throw new PatreonUserTaken();
 
   const old = linkOf(userId);
@@ -41,9 +42,9 @@ const replaceLink = db.transaction(({ userId, patreonUserId, tier, pledgeStart, 
   // A relink is an unlink plus a link, so the flair toggle starts fresh with the new row.
   db.prepare('DELETE FROM patreon_links WHERE user_id = ?').run(userId);
   db.prepare(`
-    INSERT INTO patreon_links (user_id, patreon_user_id, tier, pledge_start, checked_at, created_at)
-    VALUES (?, ?, ?, ?, ?, ?)
-  `).run(userId, patreonUserId, tier, pledgeStart, checkedAt, now);
+    INSERT INTO patreon_links (user_id, patreon_user_id, tier, pledge_start, member_status, paid_through, checked_at, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(userId, patreonUserId, tier, pledgeStart, status ?? null, paidThrough ?? null, checkedAt, now);
 
   TierChange.record({
     subject: patreonUserId, tierBefore: same ? old.tier : null, tierAfter: tier,
@@ -59,12 +60,14 @@ const removeLink = db.transaction((userId) => {
   recordUnlink(old, new Date().toISOString());
 });
 
-const writeTier = db.transaction(({ patreonUserId, tier, pledgeStart, checkedAt }) => {
+const writeTier = db.transaction(({ patreonUserId, tier, pledgeStart, status, paidThrough, checkedAt }) => {
   const old = db.prepare('SELECT * FROM patreon_links WHERE patreon_user_id = ?').get(patreonUserId);
   if (!old) return;
 
-  db.prepare('UPDATE patreon_links SET tier = ?, pledge_start = ?, checked_at = ? WHERE patreon_user_id = ?')
-    .run(tier, pledgeStart, checkedAt, patreonUserId);
+  db.prepare(`
+    UPDATE patreon_links SET tier = ?, pledge_start = ?, member_status = ?, paid_through = ?, checked_at = ?
+    WHERE patreon_user_id = ?
+  `).run(tier, pledgeStart, status ?? null, paidThrough ?? null, checkedAt, patreonUserId);
   TierChange.record({
     subject: patreonUserId, tierBefore: old.tier, tierAfter: tier,
     pledgeStartBefore: old.pledge_start, cause: causeOf(old), at: new Date().toISOString()
@@ -97,12 +100,12 @@ const PatreonLink = {
   /**
    * Link an account to a Patreon user, replacing any link the account already has.
    *
-   * @param {Object} link - `{ userId, patreonUserId, tier, pledgeStart, checkedAt }`; `checkedAt` null when
-   *   the tier read failed
+   * @param {Object} link - `{ userId, patreonUserId, tier, pledgeStart, status, paidThrough, checkedAt }`;
+   *   `checkedAt` null when the tier read failed
    * @throws {PatreonUserTaken} When another account holds the Patreon user ID
    */
-  link: ({ userId, patreonUserId, tier, pledgeStart, checkedAt }) => {
-    replaceLink({ userId, patreonUserId, tier, pledgeStart, checkedAt, now: new Date().toISOString() });
+  link: ({ userId, patreonUserId, tier, pledgeStart, status, paidThrough, checkedAt }) => {
+    replaceLink({ userId, patreonUserId, tier, pledgeStart, status, paidThrough, checkedAt, now: new Date().toISOString() });
   },
 
   /**
@@ -160,9 +163,10 @@ const PatreonLink = {
   unlink: removeLink,
 
   /**
-   * Set the tier of the account that links a Patreon user. A Patreon user with no link changes nothing.
+   * Set the tier, Member status, and Paid-through date of the account that links a Patreon user. A Patreon
+   * user with no link changes nothing.
    *
-   * @param {Object} update - `{ patreonUserId, tier, pledgeStart, checkedAt }`
+   * @param {Object} update - `{ patreonUserId, tier, pledgeStart, status, paidThrough, checkedAt }`
    */
   setTier: writeTier,
 
@@ -183,9 +187,20 @@ const PatreonLink = {
   subjects: () => db.prepare('SELECT patreon_user_id AS subject, tier, user_id AS userId FROM patreon_links').all(),
 
   /**
+   * Every link in `pending_cancel`, by Paid-through date, then pledge start.
+   *
+   * @returns {{ subject: string, tier: string|null, pledgeStart: string|null, paidThrough: string|null }[]}
+   */
+  pendingCancels: () => db.prepare(`
+    SELECT patreon_user_id AS subject, tier, pledge_start AS pledgeStart, paid_through AS paidThrough
+    FROM patreon_links WHERE member_status = 'pending_cancel'
+    ORDER BY paid_through IS NULL, paid_through, pledge_start IS NULL, pledge_start, patreon_user_id
+  `).all(),
+
+  /**
    * Set the tier of every link in one transaction.
    *
-   * @param {Function} stateOf - Patreon user ID to `{ tier, pledgeStart }`
+   * @param {Function} stateOf - Patreon user ID to `{ tier, pledgeStart, status, paidThrough }`
    * @param {string} checkedAt - When the tiers were read
    * @returns {number} How many links were set
    */

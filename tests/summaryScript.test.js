@@ -105,6 +105,7 @@ describe('npm run summary', () => {
       kind: 'weekly', generatedAt: expect.any(String), endDay: '2026-11-20', callouts: [],
       tierChanges: { week: null, weekBefore: null },
       canceledSupporters: null,
+      pendingCancels: null,
       supporters: { week: null, weekBefore: null },
       history: Array(12).fill(null),
       pledgeEvents: {

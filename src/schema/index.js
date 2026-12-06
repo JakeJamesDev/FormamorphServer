@@ -86,6 +86,7 @@ const STEPS = [
   require('./steps/contributorAgreement'),
   require('./steps/translationReview'),
   require('./steps/translationModeration'),
+  require('./steps/linkMemberStatus'),
   require('./indexes')
 ];
 

@@ -54,11 +54,11 @@ const accountFromState = (state) => {
 };
 
 /**
- * The tier and pledge start the member list gives a Patreon user, or a failed read.
+ * The link state the member list gives a Patreon user, or a failed read.
  *
  * @param {string} patreonUserId - The member
- * @returns {Promise<{ tier: string|null, pledgeStart: string|null, checkedAt: string|null }>} No tier
- *   and a null `checkedAt` when the read failed
+ * @returns {Promise<{ tier: string|null, pledgeStart: string|null, status: string|null, paidThrough: string|null,
+ *   checkedAt: string|null }>} All null when the read failed
  */
 const readTier = async (patreonUserId) => {
   try {
@@ -66,7 +66,7 @@ const readTier = async (patreonUserId) => {
     return { ...tierStateOf(member), checkedAt: new Date().toISOString() };
   } catch (error) {
     console.error('Patreon member list read failed at link time:', error);
-    return { tier: null, pledgeStart: null, checkedAt: null };
+    return { ...tierStateOf(null), checkedAt: null };
   }
 };
 
@@ -137,10 +137,10 @@ exports.confirmPatreonLink = async (req, res, next) => {
       });
     }
 
-    const { tier, pledgeStart, checkedAt } = await readTier(pending.patreonUserId);
+    const state = await readTier(pending.patreonUserId);
 
     try {
-      PatreonLink.link({ userId: req.user.id, patreonUserId: pending.patreonUserId, tier, pledgeStart, checkedAt });
+      PatreonLink.link({ userId: req.user.id, patreonUserId: pending.patreonUserId, ...state });
     } catch (error) {
       if (!(error instanceof PatreonLink.PatreonUserTaken)) throw error;
       return res.status(409).json({

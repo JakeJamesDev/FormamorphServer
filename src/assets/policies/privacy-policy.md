@@ -124,7 +124,7 @@ Formamorph AI is an optional AI service that we run. If you choose it in Setting
 
 ## Linking Patreon
 
-Linking a Patreon account is optional. If you link one, we store **your Patreon user id, your tier, the date your pledge started, when we last checked it, and whether your Supporter flair is on**. We do not store your name, your email address, or your payment details from Patreon.
+Linking a Patreon account is optional. If you link one, we store **your Patreon user id, your tier, your membership state, the date your paid access ends if you canceled, the date your pledge started, when we last checked it, and whether your Supporter flair is on**. Your membership state is active, canceled with access left, failed charge, ended, or free. We do not store your name, your email address, or your payment details from Patreon.
 
 We read our Patreon member list, and Patreon notifies us when a membership changes. We use these to keep your tier current.
 
@@ -144,7 +144,7 @@ We read our Patreon member list, and Patreon notifies us when a membership chang
 
 **A third-party AI provider** writes the replies for Formamorph AI. It receives what the section above describes, and only if you use Formamorph AI.
 
-**An AI assistant helps staff** review bug reports and how the service runs. It receives the titles and text of bug reports, and totals about the service, such as counts per day. When a supporter ends a pledge, it also receives that supporter's Formamorph AI use in the 14 days before, such as calls, errors, and spend, under a label like "c1". It receives no account, no Patreon user id, and no username.
+**An AI assistant helps staff** review bug reports and how the service runs. It receives the titles and text of bug reports, and totals about the service, such as counts per day. When a supporter ends a pledge, it also receives that supporter's Formamorph AI use in the 14 days before, such as calls, errors, and spend, under a label like "c1". It receives the same for a supporter who has canceled and still has access, under a label like "p1", with the tier and the date that access ends. It receives no account, no Patreon user id, and no username.
 
 Except as described above, no one else receives your data. We do not sell it, and we do not use it for advertising.
 

@@ -294,6 +294,13 @@ The deploy that carries Telemetry Summary ticket 04 adds the `tierHistory` schem
 2. **Deploy with a backup.** Run `npm run backup` on the server first. Boot applies `tierHistory`, which adds `tier_changes` and `supporter_totals`.
 3. **Only after that,** turn on `tier_history` (see Changing configuration).
 
+### Member status on links deploy (once)
+
+The deploy that carries Member Status ticket 03 adds the `linkMemberStatus` schema step. It stores each link's Member status and Paid-through date. Do it in this order:
+
+1. **Publish the policy** that names the two fields (the Linking Patreon list and the AI assistant paragraph). Read the dry run of `npm run publish-policy` first. Whether this version needs `--reaccept` is the owner's call.
+2. **Deploy with a backup.** Run `npm run backup` on the server first. Boot applies `linkMemberStatus`, which adds `member_status` and `paid_through` to `patreon_links`. The next hourly reconcile fills them.
+
 ### Address pauses deploy (once)
 
 The deploy that carries address pauses needs a policy publish, because the policy now names them.
@@ -1438,6 +1445,30 @@ The baseline covers the subjects with a Tier at the week's first and last instan
 | `clientVersions` | `{ version, subjects }`: the last client version of each subject |
 
 > ⚠️ Small counts can point at a person: one entry in the top Tier can match one name that left the Supporters wall. Keep the reports in the owner's sessions.
+
+#### Pending cancels
+
+`pendingCancels` lists each Patreon link whose Member status is `pending_cancel` when the Summary is built. It is null with no recorded day in the week, the same as `canceledSupporters`.
+
+| Part | Content |
+|---|---|
+| `count` | The number of entries |
+| `entries` | One per link in `pending_cancel` |
+
+Each entry:
+
+| Field | Content |
+|---|---|
+| `label` | `p1`, `p2`, ... by Paid-through date, then by pledge start |
+| `tier` | The link's Tier now. Null when the member's Tier maps to none. |
+| `tenure` | The tenure range from the link's pledge start to the end of the end day |
+| `paidThroughDay` | The Paid-through date: the UTC day the paid access ends |
+| `use` | The use figures of a canceled entry, for the 14 days that end at the end of the end day |
+
+- 📸 **Now, not then.** The links hold the current status only, so a report for an older week still lists today's pending cancels.
+- ⏳ **Retention.** `use` is null when its 14 days start before the usage retention cutoff.
+- 📆 **Unverified.** No one has confirmed that Patreon's next charge date is the day a canceled member's access ends. Compare one entry with Patreon after the deploy.
+- 🙈 **No identity.** No account, Patreon user ID, Spend subject, username, pledge date, or time of day.
 
 ### Weekly trends task prompt
 

@@ -189,4 +189,30 @@ const canceledSupportersOf = (week, firstDay, now) => {
   };
 };
 
-module.exports = { canceledSupportersOf, tenureOf };
+/**
+ * The links in `pending_cancel` now, labeled `p1`, `p2`, ... by Paid-through date, each with its use in the 14 days
+ * before the week's end. Null with no recorded day in the week.
+ *
+ * @param {{ from: string, to: string }} week - The week's days
+ * @param {string|null} firstDay - The first recorded day
+ * @param {Date} now - The clock
+ * @returns {{ count: number, entries: Object[] }|null}
+ */
+const pendingCancelsOf = (week, firstDay, now) => {
+  if (!recordedFromIn(week, firstDay)) return null;
+
+  const weekEnd = dayStart(shiftDay(week.to, 1));
+  const links = PatreonLink.pendingCancels();
+  const use = retentionReader(now)(useSince(weekEnd)) ? null : useOf(links, weekEnd, week.to, budgetReader());
+  const entries = links.map((link, index) => ({
+    label: `p${index + 1}`,
+    tier: link.tier,
+    tenure: tenureOf(link.pledgeStart, weekEnd),
+    paidThroughDay: link.paidThrough,
+    use: use?.get(link.subject) ?? null
+  }));
+
+  return { count: entries.length, entries };
+};
+
+module.exports = { canceledSupportersOf, pendingCancelsOf, tenureOf };

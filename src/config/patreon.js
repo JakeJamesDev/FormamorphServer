@@ -5,7 +5,7 @@
  * refuses to start a link rather than send a member to a flow that cannot finish.
  */
 
-const { HOUR_MS } = require('./time');
+const { HOUR_MS, utcDay } = require('./time');
 
 const PATREON_CLIENT_ID = process.env.PATREON_CLIENT_ID || '';
 const PATREON_CLIENT_SECRET = process.env.PATREON_CLIENT_SECRET || '';
@@ -64,15 +64,29 @@ const tierFor = (tierIds) => {
   return match ? match[1] : null;
 };
 
+/** The UTC day of a Patreon date, or null with none or one that does not parse. */
+const dayOf = (date) => {
+  const parsed = new Date(date ?? NaN);
+  return Number.isNaN(parsed.getTime()) ? null : utcDay(parsed);
+};
+
 /**
- * The tier and pledge start a member gives a link. The pledge start counts only with a tier.
+ * The state a member gives a link: its tier, pledge start, Member status, and Paid-through date. The pledge
+ * start counts only with a tier.
  *
- * @param {{ tierIds: string[], pledgeStart: string|null }|null} member - A parsed member, or null for none
- * @returns {{ tier: string|null, pledgeStart: string|null }} No tier and no pledge start for no member
+ * @param {{ tierIds: string[], pledgeStart: string|null, status: string, paidThrough: string|null }|null} member -
+ *   A parsed member, or null for none
+ * @returns {{ tier: string|null, pledgeStart: string|null, status: string|null, paidThrough: string|null }} All
+ *   null for no member
  */
 const tierStateOf = (member) => {
   const tier = member ? tierFor(member.tierIds) : null;
-  return { tier, pledgeStart: tier ? member.pledgeStart : null };
+  return {
+    tier,
+    pledgeStart: tier ? member.pledgeStart : null,
+    status: member?.status ?? null,
+    paidThrough: dayOf(member?.paidThrough)
+  };
 };
 
 /** How long a member has to approve on Patreon before the signed `state` runs out. */

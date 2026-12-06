@@ -7,7 +7,7 @@ const { shiftDay, dayStart, recordedFromIn, weeksEnding, monthEnd, monthBefore }
 const { netChanges } = require('./tierChanges');
 const { trendSections } = require('./summaryTrends');
 const { weeklyCallouts } = require('./summaryCallouts');
-const { canceledSupportersOf } = require('./summaryCanceled');
+const { canceledSupportersOf, pendingCancelsOf } = require('./summaryCanceled');
 
 /**
  * The first day whose Tier changes are all on record: the first full UTC day after recording was turned on,
@@ -80,7 +80,8 @@ const cancelRequestMonths = (endDay) => Array.from({ length: SUMMARY_MONTHS }, (
  * @returns {{ callouts: Object[], tierChanges: { week: Object|null, weekBefore: Object|null },
  *   supporters: { week: Object|null, weekBefore: Object|null }, history: Array<Object|null>,
  *   pledgeEvents: { week: Object|null, weekBefore: Object|null, months: Object[] },
- *   activeInstalls: Object, builds: Object, funnel: Object, hostedAi: Object, canceledSupporters: Object|null }}
+ *   activeInstalls: Object, builds: Object, funnel: Object, hostedAi: Object, canceledSupporters: Object|null,
+ *   pendingCancels: Object|null }}
  */
 const weeklySections = (endDay, now) => {
   const weeks = weeksEnding(endDay, WEEK_DAYS);
@@ -103,6 +104,7 @@ const weeklySections = (endDay, now) => {
       months: cancelRequestMonths(endDay)
     },
     canceledSupporters: canceledSupportersOf(weeks.week, firstDay, now),
+    pendingCancels: pendingCancelsOf(weeks.week, firstDay, now),
     ...trendSections(weeks, now)
   };
 };

@@ -35,8 +35,9 @@ describe('mapping the Patreon tier ID', () => {
 
   it('gives a pledge start with the top tier, and none without a tier', () => {
     expect(tierStateOf({ tierIds: ['tier-top'], pledgeStart: '2026-01-01T00:00:00.000+00:00' }))
-      .toEqual({ tier: 'supporter_top', pledgeStart: '2026-01-01T00:00:00.000+00:00' });
-    expect(tierStateOf({ tierIds: ['tier-other'], pledgeStart: 'x' })).toEqual({ tier: null, pledgeStart: null });
+      .toEqual({ tier: 'supporter_top', pledgeStart: '2026-01-01T00:00:00.000+00:00', status: null, paidThrough: null });
+    expect(tierStateOf({ tierIds: ['tier-other'], pledgeStart: 'x' }))
+      .toEqual({ tier: null, pledgeStart: null, status: null, paidThrough: null });
   });
 });
 
