@@ -46,7 +46,6 @@ const Compatibility = require('../models/Compatibility');
 const { judgingContest, contestLockedBody } = require('../utils/judgingContest');
 const { submissionFor, reviewEnabled } = require('../utils/listingReview');
 const ListingEdit = require('../models/ListingEdit');
-const { holds: holdsEdit, pendingFields } = ListingEdit;
 const { MODERATION_STATES, isApproved } = require('../config/listingReview');
 const PendingUpdate = require('../models/PendingUpdate');
 const MarkPicks = require('../models/MarkPicks');
@@ -1528,7 +1527,7 @@ exports.setSpoilerStatus = async (req, res, next) => {
     if (refuseInvalid(req, res)) return;
 
     // Get world
-    let world = World.findById(req.params.id);
+    const world = World.findById(req.params.id);
 
     if (!world) {
       return res.status(404).json({
@@ -1556,29 +1555,24 @@ exports.setSpoilerStatus = async (req, res, next) => {
       });
     }
 
-    if (holdsEdit(world, req.user)) {
-      PendingUpdate.submit(world.id, { spoiler });
-      return res.status(200).json({
-        success: true,
-        data: { id: world.id, name: world.name, spoiler: world.spoiler === 1, ...pendingFields(world.id) }
-      });
-    }
-
-    // Update world spoiler status without updating the updated_at timestamp
-    world = World.updateSpoilerStatus(req.params.id, spoiler);
-
-    // Convert spoiler back to boolean for response
-    world.spoiler = world.spoiler === 1;
+    const submitted = await ListingEdit.submit(world.id, req.user, { spoiler });
+    const approved = submitted.world || submitted.listing;
 
     res.status(200).json({
       success: true,
       data: {
-        id: world.id,
-        name: world.name,
-        spoiler: world.spoiler
+        id: approved.id,
+        name: approved.name,
+        spoiler: approved.spoiler === 1,
+        ...(submitted.outcome === ListingEdit.HELD
+          ? { has_pending_update: true, pending_update: submitted.pending }
+          : {})
       }
     });
   } catch (error) {
+    if (error instanceof ListingEdit.ListingGone) {
+      return res.status(404).json({ success: false, error: 'World not found' });
+    }
     next(error);
   }
 };

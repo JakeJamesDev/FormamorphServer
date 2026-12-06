@@ -98,6 +98,12 @@ Rulings for ticket 02:
 - The hold rule and the pending payload helper leave the review util in this ticket. The side-edit routes call the module's versions with no behavior change, and tickets 03 and 04 then send those routes through Submit.
 - A live edit with content on a Kind that is not a world clears the live mark picks through the apply, as approval does. Such a listing has none.
 
+Rulings for ticket 04:
+
+- "The routes do not read the entry again" covers what Submit wrote. A held edit's reply needs the approved entry, which Submit does not write, so the route reads that row itself. This matches the update route, which answers a Held outcome from its own read of the approved values.
+- A held changelog reply stays byte-equal to today's. The route takes the pending payload, and the sent entry of a held create, from the outcome.
+- Submit takes changelog operations as a list. Its outcome carries `entries`, one per operation, in the operations' order.
+
 ### The module's interface
 
 Four entry points.

@@ -197,6 +197,62 @@ describe('an empty update', () => {
   });
 });
 
+describe('the spoiler, dependency and compatibility routes', () => {
+  it('raise the Revision once for a changed dependency set only, and move the update date for nothing else', async () => {
+    await setReview(false);
+    const author = person('author');
+    const other = person('other');
+    const component = (await publish(other, { name: 'Marsh Warden', kind: 'entity' })).body.data.id;
+    const world = (await publish(author, { name: 'Sedge Landing' })).body.data.id;
+    const entity = (await publish(author, { name: 'Reed Scout', kind: 'entity' })).body.data.id;
+    const start = rowOf(world);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+
+    expect((await sideEdit('spoiler', world, author, { spoiler: true })).status).toBe(200);
+    expect((await sideEdit('compatibility', entity, author, { worldIds: [world] })).status).toBe(200);
+    expect(rowOf(world).revision).toBe(start.revision);
+    expect(rowOf(world).updated_at).toBe(start.updated_at);
+    expect(rowOf(entity).updated_at).toBe(rowOf(entity).created_at);
+
+    const first = await sideEdit('dependencies', world, author, { sourceIds: [component] });
+    expect(first.body.data.revision).toBe(start.revision + 1);
+    const again = await sideEdit('dependencies', world, author, { sourceIds: [component] });
+    expect(again.body.data.revision).toBe(start.revision + 1);
+    expect(rowOf(world).revision).toBe(start.revision + 1);
+  });
+
+  it('run none of the update route’s after-effects: a rejected listing stays rejected', async () => {
+    await setReview(true);
+    const author = person('author');
+    const id = (await publish(author, { name: 'Sent Back' })).body.data.id;
+    expect((await reject(id, mod(), { days: 3 })).status).toBe(200);
+
+    expect((await sideEdit('spoiler', id, author, { spoiler: true })).status).toBe(200);
+
+    expect(rowOf(id).moderation_state).toBe('rejected');
+  });
+
+  it('drop an id that no longer names a listing, live and through approval', async () => {
+    await setReview(false);
+    const author = person('author');
+    const kept = (await publish(person('other'), { name: 'Marsh Warden', kind: 'entity' })).body.data.id;
+    const gone = (await publish(person('other'), { name: 'Lost Warden', kind: 'entity' })).body.data.id;
+    const liveId = (await publish(author, { name: 'Sedge Landing' })).body.data.id;
+    const heldId = (await publish(author, { name: 'Sedge Landing' })).body.data.id;
+    await ListingEdit.submit(liveId, author, { dependencies: [kept] });
+    await setReview(true);
+    await ListingEdit.submit(heldId, author, { dependencies: [kept] });
+    db.prepare('DELETE FROM worlds WHERE id = ?').run(gone);
+
+    await ListingEdit.submit(liveId, author, { dependencies: [kept, gone] });
+    await ListingEdit.submit(heldId, author, { dependencies: [kept, gone] });
+    expect((await approve(heldId, mod())).status).toBe(200);
+
+    expect(Dependency.sourceIdsFor(liveId)).toEqual([kept]);
+    expect(Dependency.sourceIdsFor(heldId)).toEqual([kept]);
+  });
+});
+
 /** What a player and the client can see of a listing; the update date and file names are excluded. */
 const COLUMNS = ['name', 'description', 'tags', 'models', 'model_license', 'app_version', 'format', 'revision',
   'placeholder', 'visibility', 'spoiler'];
@@ -231,11 +287,25 @@ const PARITY = [
     body: { name: 'Mixed', thumbnail: OTHER_PNG, contentData: contentFor('Mixed'), markPicks: NEW_PICKS },
     raises: true
   },
-  { name: 'a value equal to the stored one', kind: 'world', body: { name: 'Sedge Landing' }, raises: true }
+  { name: 'a value equal to the stored one', kind: 'world', body: { name: 'Sedge Landing' }, raises: true },
+  // The three side-edit routes send one part each; the same table holds them to the same result.
+  { name: 'the spoiler route', kind: 'world', path: 'spoiler', body: { spoiler: true }, raises: false },
+  {
+    name: 'the dependencies route', kind: 'world', path: 'dependencies',
+    body: ({ component }) => ({ sourceIds: [component] }), raises: true
+  },
+  {
+    name: 'the compatibility route', kind: 'entity', path: 'compatibility',
+    body: ({ world }) => ({ worldIds: [world] }), raises: false
+  }
 ];
 
+const sideEdit = (path, id, user, body) =>
+  request(app).put(`/api/worlds/${id}/${path}`).set(authHeader(user)).send(body);
+
 describe('the same edit, live and through approval', () => {
-  it.each(PARITY)('writes the same listing for $name', async ({ kind, seed: over = {}, body: bodyFor, raises, standIn = false }) => {
+  it.each(PARITY)('writes the same listing for $name', async ({ kind, seed: over = {}, body: bodyFor, raises, standIn = false, path: route }) => {
+    const send = route ? (id, user, body) => sideEdit(route, id, user, body) : edit;
     await setReview(false);
     const author = person('author');
     const other = person('other');
@@ -250,9 +320,9 @@ describe('the same edit, live and through approval', () => {
     const start = snapshot(liveId);
     expect(snapshot(heldId)).toEqual(start);
 
-    expect((await edit(liveId, author, body)).status).toBe(200);
+    expect((await send(liveId, author, body)).status).toBe(200);
     await setReview(true);
-    expect((await edit(heldId, author, body)).status).toBe(200);
+    expect((await send(heldId, author, body)).status).toBe(200);
     const waiting = snapshot(heldId);
     expect(waiting.held).toBe(true);
     expect({ ...waiting, held: false, heldPicks: [] }).toEqual(start);

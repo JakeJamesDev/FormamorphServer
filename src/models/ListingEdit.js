@@ -133,7 +133,7 @@ const apply = db.transaction((world, {
  * The Supporter-only flag, the content target and the replaced thumbnail come from this read.
  */
 const settle = db.transaction((worldId, user, {
-  fields, thumbnailFile, contentFile, markPicks, visibility, dependencies, compatibility
+  fields, thumbnailFile, contentFile, markPicks, visibility, dependencies, compatibility, spoiler
 }) => {
   const listing = World.findById(worldId);
   if (!listing) throw new ListingGone(worldId);
@@ -142,18 +142,19 @@ const settle = db.transaction((worldId, user, {
   // A held edit keeps visibility among its fields; a live one sets it apart.
   const kept = held ? heldFields(fields, visibility) : fields;
   const empty = !thumbnailFile && !contentFile && Object.keys(kept).length === 0
-    && (held || visibility === undefined) && dependencies === undefined && compatibility === undefined;
+    && (held || visibility === undefined) && dependencies === undefined && compatibility === undefined
+    && spoiler === undefined;
   if (empty) return { outcome: EMPTY, held, listing };
 
   if (held) {
     const { update, replacedFiles } = PendingUpdate.submit(worldId, {
-      fields: kept, contentFile, thumbnailFile, dependencies, compatibility, markPicks
+      fields: kept, contentFile, thumbnailFile, dependencies, compatibility, spoiler, markPicks
     });
     return { outcome: HELD, held, listing, replacedFiles, pending: PendingUpdate.payloadFor(listing, update) };
   }
 
   const replacedThumbnail = apply(listing, {
-    fields, thumbnailFile, contentFile, markPicks, visibility, dependencies, compatibility
+    fields, thumbnailFile, contentFile, markPicks, visibility, dependencies, compatibility, spoiler
   });
   return { outcome: APPLIED, held, listing, replacedThumbnail };
 });
@@ -183,13 +184,13 @@ const ListingEdit = {
    * @param {string} worldId - World ID
    * @param {Object} user - Who is editing
    * @param {Object} edit - `{ fields, thumbnail, contentData, markPicks, visibility, dependencies,
-   *   compatibility }`; `thumbnail` and `contentData` as the request sent them, `markPicks` parsed
+   *   compatibility, spoiler }`; `thumbnail` and `contentData` as the request sent them, `markPicks` parsed
    * @returns {Promise<Object>} `{ outcome, held, listing, world?, pending? }`: `listing` is the row the
    *   decision read, `world` the new row when applied, `pending` the payload when held
    * @throws {ListingGone} When the listing is gone at the fresh read
    */
   submit: async (worldId, user, {
-    fields = {}, thumbnail, contentData, markPicks = [], visibility, dependencies, compatibility
+    fields = {}, thumbnail, contentData, markPicks = [], visibility, dependencies, compatibility, spoiler
   }) => {
     const staged = [];
     let settled;
@@ -200,7 +201,7 @@ const ListingEdit = {
       if (contentFile) staged.push(contentFile);
 
       settled = settle(worldId, user, {
-        fields, thumbnailFile, contentFile, markPicks, visibility, dependencies, compatibility
+        fields, thumbnailFile, contentFile, markPicks, visibility, dependencies, compatibility, spoiler
       });
     } catch (error) {
       for (const file of staged) await deletePendingFile(file);

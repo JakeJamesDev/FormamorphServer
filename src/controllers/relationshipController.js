@@ -7,8 +7,7 @@ const { canModerate } = require('../config/roles');
 const { isValidReviewState, REVIEW_STATES, PUBLIC } = require('../config/relationships');
 const { judgingContest, contestLockedBody } = require('../utils/judgingContest');
 const { perReader } = require('../utils/perReader');
-const { holds: holdsEdit, pendingFields } = require('../models/ListingEdit');
-const PendingUpdate = require('../models/PendingUpdate');
+const ListingEdit = require('../models/ListingEdit');
 const { SUPPORTER_ONLY_ERROR } = require('../utils/supporterAccess');
 const { refuseNewer } = require('../utils/formatGate');
 const {
@@ -25,6 +24,11 @@ const readableWorld = (req, res) => {
 
   return world;
 };
+
+/** What a held edit adds to the reply beside the approved values. */
+const heldFields = ({ outcome, pending }) => (
+  outcome === ListingEdit.HELD ? { has_pending_update: true, pending_update: pending } : {}
+);
 
 /**
  * The listing a write is about, or a 404 / 403 answer. Owner or moderator, as every listing edit is: a
@@ -135,32 +139,19 @@ exports.setDependencies = async (req, res, next) => {
     const refusal = dependencyRefusal(world, ids, req.user);
     if (refusal) return res.status(refusal.status).json(refusal.body);
 
-    if (holdsEdit(world, req.user)) {
-      PendingUpdate.submit(world.id, { dependencies: ids });
-      return res.status(200).json({
-        success: true,
-        data: {
-          id: world.id,
-          revision: world.revision,
-          requiredDependencies: Dependency.resolveFor(world.id, req.user),
-          ...pendingFields(world.id)
-        }
-      });
-    }
-
-    // A changed set changes what downloading the world installs, which is what the revision is for.
-    const changed = Dependency.replaceFor(world.id, ids);
-    const current = changed ? World.touch(world.id) : world;
+    const submitted = await ListingEdit.submit(world.id, req.user, { dependencies: ids });
 
     res.status(200).json({
       success: true,
       data: {
         id: world.id,
-        revision: current.revision,
-        requiredDependencies: Dependency.resolveFor(world.id, req.user)
+        revision: (submitted.world || submitted.listing).revision,
+        requiredDependencies: Dependency.resolveFor(world.id, req.user),
+        ...heldFields(submitted)
       }
     });
   } catch (error) {
+    if (error instanceof ListingEdit.ListingGone) return res.status(404).json(NOT_FOUND);
     next(error);
   }
 };
@@ -181,25 +172,18 @@ exports.setCompatibility = async (req, res, next) => {
     const refusal = compatibilityRefusal(component, ids, req.user);
     if (refusal) return res.status(refusal.status).json(refusal.body);
 
-    if (holdsEdit(component, req.user)) {
-      PendingUpdate.submit(component.id, { compatibility: ids });
-      return res.status(200).json({
-        success: true,
-        data: {
-          id: component.id,
-          compatibleWorlds: compatibleWorldsFor(component, req.user),
-          ...pendingFields(component.id)
-        }
-      });
-    }
-
-    Compatibility.replaceFor(component.id, ids);
+    const submitted = await ListingEdit.submit(component.id, req.user, { compatibility: ids });
 
     res.status(200).json({
       success: true,
-      data: { id: component.id, compatibleWorlds: compatibleWorldsFor(component, req.user) }
+      data: {
+        id: component.id,
+        compatibleWorlds: compatibleWorldsFor(component, req.user),
+        ...heldFields(submitted)
+      }
     });
   } catch (error) {
+    if (error instanceof ListingEdit.ListingGone) return res.status(404).json(NOT_FOUND);
     next(error);
   }
 };
