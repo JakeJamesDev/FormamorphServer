@@ -3,7 +3,8 @@ const PendingUpdate = require('../models/PendingUpdate');
 const { isStaff } = require('../config/roles');
 const { MODERATION_STATES, skipsReview } = require('../config/listingReview');
 const { LARGE_BODY_BYTES, REVIEW_CAP_MB, REVIEW_CAP_BYTES } = require('../config/publishLimit');
-const { reviewEnabled, holdsEdit } = require('../utils/listingReview');
+const { reviewEnabled } = require('../utils/listingReview');
+const ListingEdit = require('../models/ListingEdit');
 const { listingFileBytes, pendingFileBytes } = require('../utils/fileStorage');
 const { sendCodedError } = require('../utils/codedError');
 
@@ -42,7 +43,7 @@ const replacedByEdit = (world, user) => {
   if (world.moderation_state === MODERATION_STATES.PENDING) return listingFileBytes(world);
   // A Resubmission: its files come back into review and the edit replaces them, so the two cancel.
   if (world.moderation_state === MODERATION_STATES.REJECTED) return 0;
-  if (!holdsEdit(world, user)) return null;
+  if (!ListingEdit.holds(world, user)) return null;
   const update = PendingUpdate.findByWorldId(world.id);
   return update ? pendingFileBytes(update) : 0;
 };

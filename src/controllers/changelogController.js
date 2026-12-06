@@ -3,7 +3,7 @@ const World = require('../models/World');
 const User = require('../models/User');
 const PendingUpdate = require('../models/PendingUpdate');
 const { canModerate, isAdmin } = require('../config/roles');
-const { holdsEdit, pendingFields } = require('../utils/listingReview');
+const { holds: holdsEdit, pendingFields } = require('../models/ListingEdit');
 const { v4: uuidv4 } = require('uuid');
 
 /** An entry's title: long enough for "New for v2 — the drowned quarter", short enough to stay one line. */

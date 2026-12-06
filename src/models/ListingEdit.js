@@ -5,11 +5,50 @@ const MarkPicks = require('./MarkPicks');
 const PendingUpdate = require('./PendingUpdate');
 const World = require('./World');
 const Dependency = require('./Dependency');
+const { isApproved, skipsReview } = require('../config/listingReview');
+const { reviewEnabled } = require('../utils/listingReview');
 const {
-  pendingFilesExist, moveStagedThumbnail, restageThumbnail, moveStagedContent, deleteThumbnail
+  pendingFilesExist, moveStagedThumbnail, restageThumbnail, moveStagedContent, deleteThumbnail,
+  savePendingThumbnail, savePendingContent, deletePendingFile
 } = require('../utils/fileStorage');
 
-/** Listing edit module: the one apply of a Listing edit, and the approval of a Pending update through it. */
+/** Listing edit module: every edit to an existing listing decides hold or apply here, and ends in the one apply. */
+
+/** Submit's outcomes. */
+const APPLIED = 'applied';
+const HELD = 'held';
+const EMPTY = 'empty';
+
+/** Submit found no listing at its fresh read. */
+class ListingGone extends Error {
+  constructor(worldId) {
+    super(`World ${worldId} not found`);
+    this.name = 'ListingGone';
+  }
+}
+
+/**
+ * Whether an edit joins the listing's pending update instead of applying.
+ *
+ * Only the author's own approved listing holds: when an update already waits, so its approval never
+ * overwrites a newer live edit, or when review is on and they do not skip it.
+ *
+ * @param {Object} world - The listing row
+ * @param {Object} user - Who is editing
+ * @returns {boolean} True when the edit waits for review
+ */
+const holds = (world, user) => isApproved(world) && user.id === world.author_id
+  && (Boolean(PendingUpdate.findByWorldId(world.id)) || (reviewEnabled() && !skipsReview(user)));
+
+/** The fields a held edit keeps, visibility among them. */
+const heldFields = (fields, visibility) => {
+  const all = { ...fields, visibility };
+  const kept = {};
+  for (const name of PendingUpdate.HELD_FIELDS) {
+    if (all[name] !== undefined) kept[name] = all[name];
+  }
+  return kept;
+};
 
 /** The ids that still name a listing. A listing deleted while the edit waited drops out. */
 const existingIds = (ids) => {
@@ -89,7 +128,97 @@ const apply = db.transaction((world, {
   return thumbnailFile && world.thumbnail_file ? world.thumbnail_file : null;
 });
 
+/**
+ * Read the listing again, decide hold or apply, and write: one synchronous section, after the files are staged.
+ * The Supporter-only flag, the content target and the replaced thumbnail come from this read.
+ */
+const settle = db.transaction((worldId, user, {
+  fields, thumbnailFile, contentFile, markPicks, visibility, dependencies, compatibility
+}) => {
+  const listing = World.findById(worldId);
+  if (!listing) throw new ListingGone(worldId);
+  const held = holds(listing, user);
+
+  // A held edit keeps visibility among its fields; a live one sets it apart.
+  const kept = held ? heldFields(fields, visibility) : fields;
+  const empty = !thumbnailFile && !contentFile && Object.keys(kept).length === 0
+    && (held || visibility === undefined) && dependencies === undefined && compatibility === undefined;
+  if (empty) return { outcome: EMPTY, held, listing };
+
+  if (held) {
+    const { update, replacedFiles } = PendingUpdate.submit(worldId, {
+      fields: kept, contentFile, thumbnailFile, dependencies, compatibility, markPicks
+    });
+    return { outcome: HELD, held, listing, replacedFiles, pending: PendingUpdate.payloadFor(listing, update) };
+  }
+
+  const replacedThumbnail = apply(listing, {
+    fields, thumbnailFile, contentFile, markPicks, visibility, dependencies, compatibility
+  });
+  return { outcome: APPLIED, held, listing, replacedThumbnail };
+});
+
 const ListingEdit = {
+  APPLIED,
+  HELD,
+  EMPTY,
+  ListingGone,
+  holds,
+
+  /**
+   * What a held side edit answers beside the approved values.
+   *
+   * @param {string} worldId - World ID
+   * @returns {Object} `{ has_pending_update, pending_update }`
+   */
+  pendingFields: (worldId) => ({
+    has_pending_update: true,
+    pending_update: PendingUpdate.payloadFor(World.findById(worldId), PendingUpdate.findByWorldId(worldId))
+  }),
+
+  /**
+   * Hold or apply one Listing edit. The files are staged in the pending directory first; a refusal or a
+   * failure leaves no staged file and changes nothing.
+   *
+   * @param {string} worldId - World ID
+   * @param {Object} user - Who is editing
+   * @param {Object} edit - `{ fields, thumbnail, contentData, markPicks, visibility, dependencies,
+   *   compatibility }`; `thumbnail` and `contentData` as the request sent them, `markPicks` parsed
+   * @returns {Promise<Object>} `{ outcome, held, listing, world?, pending? }`: `listing` is the row the
+   *   decision read, `world` the new row when applied, `pending` the payload when held
+   * @throws {ListingGone} When the listing is gone at the fresh read
+   */
+  submit: async (worldId, user, {
+    fields = {}, thumbnail, contentData, markPicks = [], visibility, dependencies, compatibility
+  }) => {
+    const staged = [];
+    let settled;
+    try {
+      const thumbnailFile = thumbnail ? await savePendingThumbnail(thumbnail) : null;
+      if (thumbnailFile) staged.push(thumbnailFile);
+      const contentFile = contentData ? await savePendingContent(contentData) : null;
+      if (contentFile) staged.push(contentFile);
+
+      settled = settle(worldId, user, {
+        fields, thumbnailFile, contentFile, markPicks, visibility, dependencies, compatibility
+      });
+    } catch (error) {
+      for (const file of staged) await deletePendingFile(file);
+      throw error;
+    }
+
+    const { outcome, held, listing } = settled;
+    if (outcome === HELD) {
+      for (const file of settled.replacedFiles) await deletePendingFile(file);
+      return { outcome, held, listing, pending: settled.pending };
+    }
+    if (outcome === APPLIED) {
+      if (settled.replacedThumbnail) await deleteThumbnail(settled.replacedThumbnail);
+      return { outcome, held, listing, world: World.findById(worldId) };
+    }
+    return { outcome, held, listing };
+  },
+
   /**
    * Apply the Pending update on a listing. A failure leaves the update waiting with its held files.
    *

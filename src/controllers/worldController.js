@@ -44,7 +44,9 @@ const { appVersionOf } = require('../utils/appVersion');
 const Dependency = require('../models/Dependency');
 const Compatibility = require('../models/Compatibility');
 const { judgingContest, contestLockedBody } = require('../utils/judgingContest');
-const { submissionFor, reviewEnabled, holdsEdit, pendingFields } = require('../utils/listingReview');
+const { submissionFor, reviewEnabled } = require('../utils/listingReview');
+const ListingEdit = require('../models/ListingEdit');
+const { holds: holdsEdit, pendingFields } = ListingEdit;
 const { MODERATION_STATES, isApproved } = require('../config/listingReview');
 const PendingUpdate = require('../models/PendingUpdate');
 const MarkPicks = require('../models/MarkPicks');
@@ -58,7 +60,7 @@ const { isSupporterOnlyNow, readEndDate, TIMED_KINDS } = require('../utils/suppo
 const { linkedImageRefusal } = require('../utils/linkedImages');
 const { formatOf } = require('../utils/contentFormat');
 const { refuseNewer } = require('../utils/formatGate');
-const { savePendingContent, savePendingThumbnail, deletePendingFile, readPendingContent } = require('../utils/fileStorage');
+const { readPendingContent } = require('../utils/fileStorage');
 const {
   idList, dependencyRefusal, compatibilityRefusal, visibilityError, attachRelationships
 } = require('../utils/linkedContent');
@@ -84,40 +86,6 @@ const linkedImagesBeforeFlag = async (world) => {
 
   const update = PendingUpdate.findByWorldId(world.id);
   return update && update.content_file ? linkedImageRefusal(await readPendingContent(update.content_file)) : null;
-};
-
-/**
- * Write an edit into the listing's pending update instead of onto the listing. The files go to the
- * pending directory; nothing players are served changes.
- *
- * @param {string} worldId - World ID
- * @param {Object} edit - `{ thumbnail, contentData, updateData, dependencies, compatibility }` as the
- *   update route built them
- */
-const holdUpdate = async (worldId, { thumbnail, contentData, markPicks, updateData, dependencies, compatibility }) => {
-  const fields = {};
-  for (const name of PendingUpdate.HELD_FIELDS) {
-    if (updateData[name] !== undefined) fields[name] = updateData[name];
-  }
-
-  const saved = [];
-  try {
-    const thumbnailFile = thumbnail ? await savePendingThumbnail(thumbnail) : null;
-    if (thumbnailFile) saved.push(thumbnailFile);
-    const contentFile = contentData ? await savePendingContent(contentData) : null;
-    if (contentFile) saved.push(contentFile);
-
-    if (!thumbnailFile && !contentFile && Object.keys(fields).length === 0
-      && dependencies === undefined && compatibility === undefined) return;
-
-    const { replacedFiles } = PendingUpdate.submit(worldId, {
-      fields, contentFile, thumbnailFile, dependencies, compatibility, markPicks: MarkPicks.parse(markPicks)
-    });
-    for (const file of replacedFiles) await deletePendingFile(file);
-  } catch (error) {
-    for (const file of saved) await deletePendingFile(file);
-    throw error;
-  }
 };
 
 /**
@@ -1010,56 +978,22 @@ exports.updateWorld = async (req, res, next) => {
     if (rulesFor(kind).stampsAppVersion && contentData) updateData.app_version = appVersionOf(contentData);
     if (contentData) updateData.format = formatOf(kind, contentData);
 
-    // On an approved listing, the author's edit waits for a mod unless they skip review. Once an update
-    // waits, every edit of theirs joins it, so its approval never overwrites a newer live edit.
-    const holds = holdsEdit(world, req.user);
-    const autoApproved = isApproved(world) && req.user.id === world.author_id && !holds && reviewEnabled();
-    let replacedThumbnail = null;
-
+    // Submit decides hold or apply from its own fresh read, after the files are staged.
     try {
-      if (holds) {
-        await holdUpdate(world.id, {
-          thumbnail,
-          contentData,
-          markPicks: kind === 'world' ? req.body.markPicks : undefined,
-          updateData: { ...updateData, visibility: linked.visibility },
-          dependencies: linked.sourceIds,
-          compatibility: linked.worldIds
-        });
-      } else {
-        if (thumbnail) {
-          // The old file goes only once the row names the new one, so a refused image costs nothing.
-          updateData.thumbnail_file = await saveThumbnail(thumbnail);
-          updateData.placeholder = 0;
-          replacedThumbnail = world.thumbnail_file;
-        }
+      const submitted = await ListingEdit.submit(world.id, req.user, {
+        fields: updateData,
+        thumbnail,
+        contentData,
+        markPicks: kind === 'world' ? MarkPicks.parse(req.body.markPicks) : [],
+        visibility: linked.visibility,
+        dependencies: linked.sourceIds,
+        compatibility: linked.worldIds
+      });
+      if (submitted.world) world = submitted.world;
 
-        // If content data is provided, update it
-        if (contentData) {
-          // Save new content
-          await saveWorldContent(world.id, contentData, { supporterOnly: Boolean(world.supporter_only) });
-          // The picks belong to the content: new content replaces them, or clears them when none come.
-          if (kind === 'world') MarkPicks.set(world.id, MarkPicks.parse(req.body.markPicks));
-        }
-      }
-
-      if (!holds) {
-        // Neither declaration touches the row: visibility changes nothing a downloader receives, and a
-        // compatibility offer is about somebody else's world. A changed dependency set does, so it counts
-        // toward the revision bump below.
-        if (linked.visibility) World.setVisibility(world.id, linked.visibility);
-        if (linked.worldIds) Compatibility.replaceFor(world.id, linked.worldIds);
-        const dependenciesChanged = linked.sourceIds ? Dependency.replaceFor(world.id, linked.sourceIds) : false;
-
-        // Update world in database. New content alone is an update too — it is the whole of what a
-        // downloader receives — so the row's date and revision move with it even when no field changed.
-        if (contentData || dependenciesChanged || Object.keys(updateData).length > 0) {
-          world = World.update(req.params.id, updateData);
-          if (replacedThumbnail) await deleteThumbnail(replacedThumbnail);
-        }
-      }
-
-      if (autoApproved) {
+      // Only the auto-approval follows the fresh decision; the other after-effects read the first read.
+      const { listing } = submitted;
+      if (!submitted.held && isApproved(listing) && req.user.id === listing.author_id && reviewEnabled()) {
         AuditLog.tryRecord({
           action: 'listing_auto_approved',
           actor: req.user,
@@ -1108,6 +1042,9 @@ exports.updateWorld = async (req, res, next) => {
         data: fullWorld
       });
     } catch (error) {
+      if (error instanceof ListingEdit.ListingGone) {
+        return res.status(404).json({ success: false, error: 'World not found' });
+      }
       // If the error is related to content size, return a 400 error
       if (error.message && error.message.includes('exceeds maximum size')) {
         return res.status(400).json({

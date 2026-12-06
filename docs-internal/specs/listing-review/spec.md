@@ -182,7 +182,7 @@ Answered for ticket 06:
   - changelog operations in order (Q25);
   - the pending content file name and thumbnail file name;
   - `submitted_at` and `queued_at`.
-- Pending files live in their own folder, apart from the public worlds and thumbnails folders. Content is overwritten in place as `${worldId}.json`, and the thumbnail gets a new name on each update. So pending files need their own names, or approval and rejection could delete live files.
+- Pending files live in their own folder, apart from the public worlds and thumbnails folders. Live content keeps the name `${worldId}.json`, and the thumbnail gets a new name on each update. So pending files need their own names, or approval and rejection could delete live files.
 - On an approved listing, these writes go to the pending update and create it if it does not exist: the main update, the dependencies route, the compatibility route, the spoiler route, and the changelog create, edit and delete routes. The visibility, dependency and compatibility writes inside `updateWorld` go there too. An author or staff member who skips review writes at once, as today.
 - On a `pending` or `rejected` listing, every write changes the listing in place, because the listing is hidden.
 - Approval applies everything in one transaction, the same way the writes apply today. The fields change, the files replace the live files, `revision` goes up once, and `updated_at` becomes now. Then the pending row and the pending files are deleted.

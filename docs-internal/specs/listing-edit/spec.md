@@ -90,6 +90,14 @@ Rulings for ticket 01:
 - The check that every held file exists stays, before the claim. A lost held file is the common failure, and it then fails before any file moves, without the move-back.
 - A failed approval goes to the error handler and answers 500, like the missing-file case. No new status or body.
 
+Rulings for ticket 02:
+
+- Every Submit outcome, Empty included, carries the hold decision from its fresh read. The update route logs `listing_auto_approved` from that decision, so the log follows B5. An Empty outcome still logs, as today.
+- The update route's other three after-effects still read their "before" values from the route's own first read.
+- A listing that is gone at Submit's fresh read: Submit deletes its staged files, and the route answers 404 with the body of its own not-found check.
+- The hold rule and the pending payload helper leave the review util in this ticket. The side-edit routes call the module's versions with no behavior change, and tickets 03 and 04 then send those routes through Submit.
+- A live edit with content on a Kind that is not a world clears the live mark picks through the apply, as approval does. Such a listing has none.
+
 ### The module's interface
 
 Four entry points.

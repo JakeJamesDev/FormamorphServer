@@ -757,6 +757,25 @@ Over the cap, the route answers `429` with `code: "REVIEW_FULL"` and `params: { 
 > ⚠️ A names-only Resubmission brings back its old files without a check, once per rejection. Only a mod's
 > reject can start it.
 
+## Listing edits
+
+`src/models/ListingEdit.js` takes the update route's **Listing edit** and decides hold or apply. Its `holds` is
+the one hold rule; the Review cap uses it too.
+
+1. 📥 **Stage.** The thumbnail and content are written to the pending directory under fresh names.
+2. 🔍 **Decide.** The listing row is read again, then held or applied in one synchronous section.
+3. ✅ **Apply.** One transaction writes the rows, then moves the thumbnail, then moves the content over the
+   live file in one rename. The old thumbnail goes after the commit.
+
+| Case | Result |
+|---|---|
+| 🚫 Refused image or content past the cap | The route's usual `400`. No row changes, no file stays. |
+| 💥 A failure part-way | Every row rolls back, the thumbnail moves back, the staged files are deleted. |
+| ⏳ Held | The edit joins the **Pending update**; the files it replaced there are deleted. |
+
+> ⚠️ A process crash between staging and the decision leaves a staged file in the pending directory. No
+> sweep removes it, and the Storage report counts it.
+
 ## Request log
 
 The API writes one line per request, in two classes:
