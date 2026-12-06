@@ -1,3 +1,4 @@
+const { v4: uuidv4 } = require('uuid');
 const db = require('../config/db');
 const Changelog = require('./Changelog');
 const Compatibility = require('./Compatibility');
@@ -133,7 +134,7 @@ const apply = db.transaction((world, {
  * The Supporter-only flag, the content target and the replaced thumbnail come from this read.
  */
 const settle = db.transaction((worldId, user, {
-  fields, thumbnailFile, contentFile, markPicks, visibility, dependencies, compatibility, spoiler
+  fields, thumbnailFile, contentFile, markPicks, visibility, dependencies, compatibility, spoiler, changelog
 }) => {
   const listing = World.findById(worldId);
   if (!listing) throw new ListingGone(worldId);
@@ -143,20 +144,23 @@ const settle = db.transaction((worldId, user, {
   const kept = held ? heldFields(fields, visibility) : fields;
   const empty = !thumbnailFile && !contentFile && Object.keys(kept).length === 0
     && (held || visibility === undefined) && dependencies === undefined && compatibility === undefined
-    && spoiler === undefined;
+    && spoiler === undefined && changelog.length === 0;
   if (empty) return { outcome: EMPTY, held, listing };
 
   if (held) {
     const { update, replacedFiles } = PendingUpdate.submit(worldId, {
-      fields: kept, contentFile, thumbnailFile, dependencies, compatibility, spoiler, markPicks
+      fields: kept, contentFile, thumbnailFile, dependencies, compatibility, spoiler, markPicks, changelog
     });
-    return { outcome: HELD, held, listing, replacedFiles, pending: PendingUpdate.payloadFor(listing, update) };
+    return {
+      outcome: HELD, held, listing, replacedFiles, pending: PendingUpdate.payloadFor(listing, update), entries: changelog
+    };
   }
 
   const replacedThumbnail = apply(listing, {
-    fields, thumbnailFile, contentFile, markPicks, visibility, dependencies, compatibility, spoiler
+    fields, thumbnailFile, contentFile, markPicks, visibility, dependencies, compatibility, spoiler, changelog
   });
-  return { outcome: APPLIED, held, listing, replacedThumbnail };
+  const entries = changelog.map((op) => (op.op === 'delete' ? null : Changelog.findById(op.id) || null));
+  return { outcome: APPLIED, held, listing, replacedThumbnail, entries };
 });
 
 const ListingEdit = {
@@ -184,14 +188,18 @@ const ListingEdit = {
    * @param {string} worldId - World ID
    * @param {Object} user - Who is editing
    * @param {Object} edit - `{ fields, thumbnail, contentData, markPicks, visibility, dependencies,
-   *   compatibility, spoiler }`; `thumbnail` and `contentData` as the request sent them, `markPicks` parsed
-   * @returns {Promise<Object>} `{ outcome, held, listing, world?, pending? }`: `listing` is the row the
-   *   decision read, `world` the new row when applied, `pending` the payload when held
+   *   compatibility, spoiler, changelog }`; `thumbnail` and `contentData` as the request sent them, `markPicks` parsed,
+   *   `changelog` as `{ op, id?, title?, body?, date? }` operations, a create's id made here
+   * @returns {Promise<Object>} `{ outcome, held, listing, world?, pending?, entries? }`: `listing` is the row
+   *   the decision read, `world` the new row when applied, `pending` the payload when held, `entries` one per
+   *   changelog operation: the stored row (null for a delete) when applied, the sent operation when held
    * @throws {ListingGone} When the listing is gone at the fresh read
    */
   submit: async (worldId, user, {
-    fields = {}, thumbnail, contentData, markPicks = [], visibility, dependencies, compatibility, spoiler
+    fields = {}, thumbnail, contentData, markPicks = [], visibility, dependencies, compatibility, spoiler,
+    changelog = []
   }) => {
+    const operations = changelog.map((op) => (op.op === 'create' ? { ...op, id: uuidv4() } : op));
     const staged = [];
     let settled;
     try {
@@ -201,23 +209,44 @@ const ListingEdit = {
       if (contentFile) staged.push(contentFile);
 
       settled = settle(worldId, user, {
-        fields, thumbnailFile, contentFile, markPicks, visibility, dependencies, compatibility, spoiler
+        fields, thumbnailFile, contentFile, markPicks, visibility, dependencies, compatibility, spoiler,
+        changelog: operations
       });
     } catch (error) {
       for (const file of staged) await deletePendingFile(file);
       throw error;
     }
 
-    const { outcome, held, listing } = settled;
+    const { outcome, held, listing, entries } = settled;
     if (outcome === HELD) {
       for (const file of settled.replacedFiles) await deletePendingFile(file);
-      return { outcome, held, listing, pending: settled.pending };
+      return { outcome, held, listing, pending: settled.pending, entries };
     }
     if (outcome === APPLIED) {
       if (settled.replacedThumbnail) await deleteThumbnail(settled.replacedThumbnail);
-      return { outcome, held, listing, world: World.findById(worldId) };
+      return { outcome, held, listing, world: World.findById(worldId), entries };
     }
     return { outcome, held, listing };
+  },
+
+  /**
+   * The changelog entry ids this editor's edit acts on: the approved ones, plus held creates and minus held
+   * deletes when the edit would be held.
+   *
+   * @param {Object} world - The listing row
+   * @param {Object} user - Who is editing
+   * @returns {Set<string>} Entry IDs
+   */
+  changelogEntryIds: (world, user) => {
+    const ids = new Set(Changelog.getByWorldId(world.id).map((row) => row.id));
+    if (!holds(world, user)) return ids;
+
+    const update = PendingUpdate.findByWorldId(world.id);
+    for (const op of update ? update.changelog : []) {
+      if (op.op === 'create') ids.add(op.id);
+      if (op.op === 'delete') ids.delete(op.id);
+    }
+    return ids;
   },
 
   /**

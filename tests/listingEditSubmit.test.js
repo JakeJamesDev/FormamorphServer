@@ -28,6 +28,14 @@ const publish = (user, over = {}) =>
 const edit = (id, user, body) => request(app).put(`/api/worlds/${id}`).set(authHeader(user)).send(body);
 const approve = (id, user) => request(app).post(`/api/reviews/${id}/approve`).set(authHeader(user));
 const reject = (id, user, body = {}) => request(app).post(`/api/reviews/${id}/reject`).set(authHeader(user)).send(body);
+const ENTRY = { title: 'Update 1', body: 'The drowned quarter is walkable now.', date: '2026-08-01' };
+const addEntry = (id, user, over = {}) =>
+  request(app).post(`/api/worlds/${id}/changelog`).set(authHeader(user)).send({ ...ENTRY, ...over });
+const editEntry = (id, entryId, user, body) =>
+  request(app).put(`/api/worlds/${id}/changelog/${entryId}`).set(authHeader(user)).send(body);
+const deleteEntry = (id, entryId, user) =>
+  request(app).delete(`/api/worlds/${id}/changelog/${entryId}`).set(authHeader(user));
+const entryIdsOf = (id) => db.prepare('SELECT id FROM world_changelog WHERE world_id = ?').all(id).map((row) => row.id);
 
 const OTHER_PNG =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
@@ -265,6 +273,8 @@ const snapshot = (id) => {
     held: Boolean(heldOf(id)),
     dependencies: Dependency.sourceIdsFor(id),
     compatibility: Compatibility.worldIdsFor(id),
+    changelog: db.prepare('SELECT title, body, entry_date FROM world_changelog WHERE world_id = ? ORDER BY title')
+      .all(id),
     content: fs.readFileSync(liveContentPath(row), 'utf8'),
     thumbnail: fs.readFileSync(thumbnailPath(row.thumbnail_file)).toString('base64')
   };
@@ -297,6 +307,18 @@ const PARITY = [
   {
     name: 'the compatibility route', kind: 'entity', path: 'compatibility',
     body: ({ world }) => ({ worldIds: [world] }), raises: false
+  },
+  {
+    name: 'a changelog create', kind: 'world', entry: true, status: 201, raises: false,
+    send: (id, user) => addEntry(id, user, { title: 'Update 2', date: '2026-08-02' })
+  },
+  {
+    name: 'a changelog edit', kind: 'world', entry: true, raises: false,
+    send: (id, user) => editEntry(id, entryIdsOf(id)[0], user, { ...ENTRY, title: 'Update 1, revised' })
+  },
+  {
+    name: 'a changelog delete', kind: 'world', entry: true, raises: false,
+    send: (id, user) => deleteEntry(id, entryIdsOf(id)[0], user)
   }
 ];
 
@@ -304,8 +326,10 @@ const sideEdit = (path, id, user, body) =>
   request(app).put(`/api/worlds/${id}/${path}`).set(authHeader(user)).send(body);
 
 describe('the same edit, live and through approval', () => {
-  it.each(PARITY)('writes the same listing for $name', async ({ kind, seed: over = {}, body: bodyFor, raises, standIn = false, path: route }) => {
-    const send = route ? (id, user, body) => sideEdit(route, id, user, body) : edit;
+  it.each(PARITY)('writes the same listing for $name', async ({
+    kind, seed: over = {}, body: bodyFor, path: route, send: sendFor, entry = false, status = 200, raises,
+    standIn = false
+  }) => {
     await setReview(false);
     const author = person('author');
     const other = person('other');
@@ -317,12 +341,16 @@ describe('the same edit, live and through approval', () => {
     const seed = { name: 'Sedge Landing', kind, ...(kind === 'world' ? { markPicks: LIVE_PICKS } : {}), ...over };
     const liveId = (await publish(author, seed)).body.data.id;
     const heldId = (await publish(author, seed)).body.data.id;
+    if (entry) {
+      for (const id of [liveId, heldId]) expect((await addEntry(id, author)).status).toBe(201);
+    }
+    const send = sendFor || ((id, user) => (route ? sideEdit(route, id, user, body) : edit(id, user, body)));
     const start = snapshot(liveId);
     expect(snapshot(heldId)).toEqual(start);
 
-    expect((await send(liveId, author, body)).status).toBe(200);
+    expect((await send(liveId, author)).status).toBe(status);
     await setReview(true);
-    expect((await send(heldId, author, body)).status).toBe(200);
+    expect((await send(heldId, author)).status).toBe(status);
     const waiting = snapshot(heldId);
     expect(waiting.held).toBe(true);
     expect({ ...waiting, held: false, heldPicks: [] }).toEqual(start);
@@ -333,5 +361,45 @@ describe('the same edit, live and through approval', () => {
     expect(live.row.revision).toBe(start.row.revision + (raises ? 1 : 0));
     expect([start.row.placeholder, live.row.placeholder]).toEqual(standIn ? [1, 0] : [0, 0]);
     expect(live).not.toEqual(start);
+  });
+});
+
+describe('a changelog edit through Submit', () => {
+  /** An approved listing with one approved entry; `held` turns review on so the author's edits wait. */
+  const seedEntry = async (held) => {
+    await setReview(false);
+    const author = person('author');
+    const id = (await publish(author, { name: 'Sedge Landing' })).body.data.id;
+    const entryId = (await addEntry(id, author)).body.data.id;
+    await setReview(held);
+    return { author, id, entryId };
+  };
+  const BAD_BODY = { title: '', body: '', date: 'yesterday' };
+
+  it.each([['live', false], ['held', true]])('answers 404 before the body check for a missing entry, %s', async (_, held) => {
+    const { author, id, entryId } = await seedEntry(held);
+
+    expect((await editEntry(id, 'no-such-entry', author, BAD_BODY)).status).toBe(404);
+    expect((await editEntry(id, entryId, author, BAD_BODY)).status).toBe(400);
+    expect((await deleteEntry(id, entryId, author)).status).toBe(200);
+    expect((await editEntry(id, entryId, author, BAD_BODY)).status).toBe(404);
+    expect(Boolean(heldOf(id))).toBe(held);
+  });
+
+  it.each([['live', false], ['held then approved', true]])('leaves the Revision and the update date, %s', async (_, held) => {
+    const { author, id, entryId } = await seedEntry(held);
+    const past = '2020-01-01T00:00:00.000Z';
+    db.prepare('UPDATE worlds SET updated_at = ? WHERE id = ?').run(past, id);
+    const revision = rowOf(id).revision;
+
+    const created = await addEntry(id, author, { title: 'Update 2' });
+    expect(created.status).toBe(201);
+    expect((await editEntry(id, entryId, author, { ...ENTRY, title: 'Update 1, revised' })).status).toBe(200);
+    expect((await deleteEntry(id, created.body.data.id, author)).status).toBe(200);
+    const kept = await addEntry(id, author, { title: 'Update 3' });
+    if (held) expect((await approve(id, mod())).status).toBe(200);
+
+    expect([rowOf(id).revision, rowOf(id).updated_at]).toEqual([revision, past]);
+    expect(entryIdsOf(id).sort()).toEqual([entryId, kept.body.data.id].sort());
   });
 });
