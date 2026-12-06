@@ -164,11 +164,13 @@ const SupporterTotal = {
   }),
 
   /**
-   * The supporter counts of the last day from `from` to `to` that has them, or null.
+   * The supporter counts of the last day from `from` to `to` that has them, or null. The status counts are null
+   * when that day was stored before they were counted.
    *
    * @param {string} from - 'YYYY-MM-DD', inclusive
    * @param {string} to - 'YYYY-MM-DD', inclusive
-   * @returns {{ day: string, members: Object<string, number>, linked: Object<string, number> }|null}
+   * @returns {{ day: string, members: Object<string, number>, linked: Object<string, number>,
+   *   pendingCancel: Object<string, number>|null, declined: number|null, former: number|null, free: number|null }|null}
    */
   lastCountsBetween: (from, to) => {
     const day = db.prepare(`
@@ -176,8 +178,7 @@ const SupporterTotal = {
     `).pluck().get(from, to);
     if (!day) return null;
 
-    const { members, linked } = SupporterTotal.countsOn(day);
-    return { day, members, linked };
+    return { day, ...SupporterTotal.countsOn(day) };
   },
 
   /**

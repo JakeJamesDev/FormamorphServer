@@ -1366,6 +1366,10 @@ The 7 days that end on the end day (`week`) against the 7 before (`weekBefore`).
 | `day` | The day the counts are from. Earlier than the week's last day when that day's reads failed. |
 | `members` | Patreon members per Tier in the campaign member list. A member whose Tier IDs map to none of ours is left out. |
 | `linked` | Linked accounts per Tier. `members` minus `linked` is roughly the patrons who never linked. |
+| `pendingCancel` | Members in `pending_cancel` per Tier, all three Tiers, zero included |
+| `declined`, `former`, `free` | Members in each Member status, over the whole member list |
+
+- 🩺 **Status counts.** They come from the same last day as `members`, so the week and the week before show the direction of each. A day stored before the status counts has null for all four, never zero. A week with no stored day is null as a whole. `history[].supporters` carries the same fields.
 
 - 📥 **Where they come from.** Each member read that sets the links, the hourly reconcile or a webhook's read, stores both counts for its UTC day, all three Tiers, zero included. The last read of a day is its value. A failed read, or one that a later delivery voids, stores nothing. A failed count write logs and keeps the read's link writes. Nothing is stored while `tier_history` is off; the turn-on day's reads are stored.
 
