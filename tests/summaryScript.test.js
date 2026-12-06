@@ -31,11 +31,12 @@ const liveDatabase = () => {
 
 const hash = (file) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 
-/** Run the script as the scheduled task does, on a development shell, with no local `.env`. */
-const runSummary = (file, args) => {
+/** Run the script as the scheduled task does, on a development shell, with no local `.env` unless `envFile` names one. */
+const runSummary = (file, args, envFile = null) => {
   const dir = path.dirname(file);
-  const env = { ...process.env, ENV_FILE: path.join(dir, 'missing.env'), DB_PATH: file, NODE_ENV: 'development' };
+  const env = { ...process.env, ENV_FILE: envFile || path.join(dir, 'missing.env'), DB_PATH: file, NODE_ENV: 'development' };
   delete env.DB_READONLY;
+  for (const key of Object.keys(env)) if (key.startsWith('PATREON_')) delete env[key];
   const result = spawnSync(process.execPath, [path.join(ROOT, 'src/utils/runSummary.js'), ...args], {
     cwd: dir, env, encoding: 'utf8', timeout: 15000
   });
@@ -86,6 +87,20 @@ describe('npm run summary', () => {
     expect(code, stderr).toBe(0);
     expect(JSON.parse(stdout)).toMatchObject({ kind: 'daily', endDay, end: { day: endDay, paused: false } });
     expect(hash(file)).toBe(before);
+  });
+
+  it('reads the Patreon setup from the env file, so the daily Patreon section is not null', () => {
+    const { file } = liveDatabase();
+    const envFile = path.join(scratchDir('fms-summary-env-'), 'server.env');
+    fs.writeFileSync(envFile, [
+      'PATREON_CLIENT_ID=test-client', 'PATREON_CLIENT_SECRET=test-secret', 'PATREON_REDIRECT_URI=http://localhost/callback',
+      'PATREON_CREATOR_ACCESS_TOKEN=test-token', 'PATREON_CAMPAIGN_ID=1'
+    ].join('\n'));
+
+    const { code, stdout, stderr } = runSummary(file, ['--kind', 'daily'], envFile);
+
+    expect(code, stderr).toBe(0);
+    expect(JSON.parse(stdout).patreon).toMatchObject({ reconcileFailures: 0, oldestUnconfirmedDays: null });
   });
 
   it('prints the weekly Summary for the day --until names and leaves the database file unchanged', () => {

@@ -10,6 +10,9 @@
  * Opens the database read-only. `--silent` keeps npm's own banner off standard output.
  */
 
+// First: the config modules read the environment when they load.
+require('../config/loadEnv');
+
 const { SUMMARY_KINDS, PERIOD_KINDS } = require('../config/summary');
 const { isPastDay } = require('./summaryPeriods');
 
@@ -24,7 +27,6 @@ if (kindFlag !== '--kind' || !SUMMARY_KINDS.includes(kind) || !(args.length === 
   process.exit(1);
 }
 
-require('../config/loadEnv');
 process.env.DB_READONLY = '1';
 
 try {
