@@ -228,6 +228,38 @@ describe('POST /api/worlds', () => {
   });
 });
 
+describe('PUT /api/worlds/:id thumbnail', () => {
+  it('keeps the old thumbnail when the update sends one the server refuses', async () => {
+    const user = createUser();
+    const created = await create(user, { name: 'Keeps its art' });
+    const id = created.body.data.id;
+    const { thumbnailUrl } = (await request(app).get(`/api/worlds/${id}`)).body.data;
+
+    const res = await request(app)
+      .put(`/api/worlds/${id}`)
+      .set(authHeader(user))
+      .send({ thumbnail: 'data:image/bmp;base64,AAAA' });
+
+    expect(res.status).toBe(400);
+    expect((await request(app).get(`/api/worlds/${id}`)).body.data.thumbnailUrl).toBe(thumbnailUrl);
+    expect((await request(app).get(thumbnailUrl)).status).toBe(200);
+  });
+
+  it('removes the old thumbnail once the new one is stored', async () => {
+    const user = createUser();
+    const created = await create(user, { name: 'New art' });
+    const id = created.body.data.id;
+    const { thumbnailUrl: before } = (await request(app).get(`/api/worlds/${id}`)).body.data;
+
+    const res = await request(app).put(`/api/worlds/${id}`).set(authHeader(user)).send({ thumbnail: TINY_PNG });
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.thumbnailUrl).not.toBe(before);
+    expect((await request(app).get(res.body.data.thumbnailUrl)).status).toBe(200);
+    expect((await request(app).get(before)).status).toBe(404);
+  });
+});
+
 describe('GET /api/worlds/:id', () => {
   it('404s an unknown id', async () => {
     const res = await request(app).get('/api/worlds/does-not-exist');

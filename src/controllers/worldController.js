@@ -1014,6 +1014,7 @@ exports.updateWorld = async (req, res, next) => {
     // waits, every edit of theirs joins it, so its approval never overwrites a newer live edit.
     const holds = holdsEdit(world, req.user);
     const autoApproved = isApproved(world) && req.user.id === world.author_id && !holds && reviewEnabled();
+    let replacedThumbnail = null;
 
     try {
       if (holds) {
@@ -1026,17 +1027,11 @@ exports.updateWorld = async (req, res, next) => {
           compatibility: linked.worldIds
         });
       } else {
-        // If thumbnail is provided, update it
         if (thumbnail) {
-          // Delete old thumbnail
-          if (world.thumbnail_file) {
-            await deleteThumbnail(world.thumbnail_file);
-          }
-
-          // Save new thumbnail
-          const thumbnailFile = await saveThumbnail(thumbnail);
-          updateData.thumbnail_file = thumbnailFile;
+          // The old file goes only once the row names the new one, so a refused image costs nothing.
+          updateData.thumbnail_file = await saveThumbnail(thumbnail);
           updateData.placeholder = 0;
+          replacedThumbnail = world.thumbnail_file;
         }
 
         // If content data is provided, update it
@@ -1060,6 +1055,7 @@ exports.updateWorld = async (req, res, next) => {
         // downloader receives — so the row's date and revision move with it even when no field changed.
         if (contentData || dependenciesChanged || Object.keys(updateData).length > 0) {
           world = World.update(req.params.id, updateData);
+          if (replacedThumbnail) await deleteThumbnail(replacedThumbnail);
         }
       }
 
