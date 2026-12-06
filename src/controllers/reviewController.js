@@ -6,6 +6,7 @@ const { canModerate, isStaff, STAFF_PROTECTED } = require('../config/roles');
 const { quarantineDays } = require('../config/quarantine');
 const { authorPayload } = require('../utils/authorPayload');
 const PendingUpdate = require('../models/PendingUpdate');
+const ListingEdit = require('../models/ListingEdit');
 const MarkPicks = require('../models/MarkPicks');
 const { judgingContest, contestLockedBody } = require('../utils/judgingContest');
 const { THUMBNAIL_CONTENT_TYPES, readPendingContent, readPendingBytes } = require('../utils/fileStorage');
@@ -247,7 +248,7 @@ exports.approve = async (req, res, next) => {
       const judging = judgingContest(target.world);
       if (judging) return res.status(409).json(contestLockedBody(judging));
 
-      const updated = await PendingUpdate.approve(target.world.id);
+      const updated = await ListingEdit.approve(target.world.id);
       if (!updated) return res.status(409).json(NOT_PENDING);
 
       recordDecision('update_approved', req.user, target);

@@ -1,16 +1,14 @@
 const db = require('../config/db');
-const Changelog = require('./Changelog');
 const Compatibility = require('./Compatibility');
 const { parseModels } = require('../utils/modelList');
 const MarkPicks = require('./MarkPicks');
-const { promotePendingFiles, pendingFilesExist, deletePendingFile, deleteThumbnail } = require('../utils/fileStorage');
+const { deletePendingFile } = require('../utils/fileStorage');
 
 /**
  * Pending update model: an author's edit to an approved listing, held until a mod decides on it.
  *
- * Players keep the approved listing, files included, the whole time. Approval writes the held fields onto
- * the listing and moves the held files over the live ones; rejection and discard only delete the held
- * row and files.
+ * Players keep the approved listing, files included, the whole time. Approval runs through the Listing
+ * edit module; rejection and discard only delete the held row and files.
  */
 
 /** The worlds columns a pending update may hold, and how each reads in `pending_update.fields`. */
@@ -50,32 +48,8 @@ const parseRow = (row) => (row ? {
 // Required on use: Dependency reads World, which reads this model.
 const Dependency = () => require('./Dependency');
 
-/** The ids that still name a listing. A listing deleted while the update waited drops out. */
-const existingIds = (ids) => {
-  const exists = db.prepare('SELECT 1 FROM worlds WHERE id = ?');
-  return ids.filter((id) => exists.get(id));
-};
-
 /** Whether two id lists hold the same set. The stored order follows the declaration date, not the list. */
 const sameSet = (a, b) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
-
-/**
- * Replay held changelog operations in order. A create past the cap is skipped; an edit or delete whose
- * entry is gone changes nothing. An op only ever names this listing's entries: the routes check that.
- *
- * @param {string} worldId - World ID
- * @param {Array<Object>} ops - `{ op, id, title?, body?, date? }` in call order
- */
-const replayChangelog = (worldId, ops) => {
-  for (const op of ops) {
-    if (op.op === 'create') {
-      if (Changelog.countFor(worldId) >= Changelog.MAX_ENTRIES) continue;
-      Changelog.create({ id: op.id, world_id: worldId, title: op.title, body: op.body, entry_date: op.date });
-    }
-    if (op.op === 'edit') Changelog.update(op.id, { title: op.title, body: op.body, entry_date: op.date });
-    if (op.op === 'delete') Changelog.delete(op.id);
-  }
-};
 
 /** A held value read the way the listing payload reads it, for an equality check and for display. */
 const readField = (name, value) => {
@@ -175,69 +149,6 @@ const PendingUpdate = {
     MarkPicks.discardHeld(worldId);
     if (update) await PendingUpdate.deleteFiles([update]);
     return update;
-  },
-
-  /**
-   * Apply a pending update to its listing: every held field, side edit and changelog operation, and both
-   * files. At most one revision raise, with `updated_at`.
-   *
-   * @param {string} worldId - World ID
-   * @returns {Promise<Object|null>} The updated world row, or null when no update waited
-   */
-  approve: async (worldId) => {
-    // Required here: World reads this model for its payloads.
-    const World = require('./World');
-    const before = World.findById(worldId);
-
-    const applied = db.transaction(() => {
-      const waiting = PendingUpdate.findByWorldId(worldId);
-      if (!waiting) return null;
-      // Checked before the claim, so a lost held file never applies half an update.
-      if (!pendingFilesExist(waiting)) throw new Error(`The held files of the update to ${worldId} are missing`);
-
-      const update = PendingUpdate.claim(worldId);
-      if (!update) return null;
-
-      // Each part applies with its live route's side effects: only what a download installs raises the revision.
-      const { visibility, ...data } = update.fields;
-      if (update.thumbnail_file) {
-        data.thumbnail_file = update.thumbnail_file;
-        data.placeholder = 0;
-      }
-
-      const dependenciesChanged = update.dependencies
-        ? Dependency().replaceFor(worldId, existingIds(update.dependencies))
-        : false;
-      if (Object.keys(data).length > 0 || update.content_file || dependenciesChanged) World.update(worldId, data);
-      // The picks belong to the content: held content brings its picks, or clears the live ones.
-      if (update.content_file) MarkPicks.promote(worldId);
-      if (visibility !== undefined) World.setVisibility(worldId, visibility);
-      if (update.spoiler !== null) World.updateSpoilerStatus(worldId, update.spoiler);
-      if (update.compatibility) Compatibility.replaceFor(worldId, existingIds(update.compatibility));
-      replayChangelog(worldId, update.changelog);
-      return update;
-    })();
-
-    if (!applied) return null;
-
-    // In the same tick as the commit, so nothing reads the new row before its files are in place. The old
-    // thumbnail goes only once the new one is live.
-    let moved = false;
-    try {
-      promotePendingFiles({
-        content: applied.content_file,
-        contentTarget: before.content_file || `${worldId}.json`,
-        thumbnail: applied.thumbnail_file,
-        supporterOnly: Boolean(before.supporter_only)
-      });
-      moved = true;
-    } catch (error) {
-      console.error(`Approved the update to ${worldId} but could not move its files:`, error);
-    }
-
-    if (moved && applied.thumbnail_file && before.thumbnail_file) await deleteThumbnail(before.thumbnail_file);
-
-    return World.findById(worldId);
   },
 
   /**

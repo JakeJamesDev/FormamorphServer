@@ -83,6 +83,13 @@ Rulings from the discussion:
 
 R1 to R4 come from an adversarial review and a mediator's check of each claim, on 2026-12-06.
 
+Rulings for ticket 01:
+
+- The module sits beside the Pending update model. The apply takes the edit as a value with staged file names only, and the listing row read in the same transaction.
+- The code order is dependencies, then the one row write, then the mark picks. That is the spec's order, because steps 1 and 3 are one write that needs "the set changed".
+- The check that every held file exists stays, before the claim. A lost held file is the common failure, and it then fails before any file moves, without the move-back.
+- A failed approval goes to the error handler and answers 500, like the missing-file case. No new status or body.
+
 ### The module's interface
 
 Four entry points.

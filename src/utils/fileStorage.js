@@ -425,21 +425,27 @@ const pendingFileBytes = (update) => [update.content_file, update.thumbnail_file
   .filter(Boolean)
   .reduce((sum, fileName) => sum + sizeOf(storedPath(pendingStorageDir, fileName)), 0);
 
+// The staged file moves are synchronous, so a caller can run them inside a transaction.
+
+/** Move a staged thumbnail into the thumbnails directory under its own name. */
+const moveStagedThumbnail = (fileName) => {
+  fs.renameSync(storedPath(pendingStorageDir, fileName), storedPath(thumbnailsStorageDir, fileName));
+};
+
+/** Move a live thumbnail back to its staged name in the pending directory. */
+const restageThumbnail = (fileName) => {
+  fs.renameSync(storedPath(thumbnailsStorageDir, fileName), storedPath(pendingStorageDir, fileName));
+};
+
 /**
- * Move an approved update's files over the live ones. Synchronous, so no request reads the listing
- * between the row change and the file change.
+ * Move staged content over the live file named `target`, in one rename.
  *
- * @param {Object} files - `{ content, contentTarget, thumbnail, supporterOnly }`; `content` replaces the
- *   live file named `contentTarget` (in the private area for a Supporter-only listing), and `thumbnail`
- *   moves into the thumbnails directory under its own name
+ * @param {string} fileName - The staged filename
+ * @param {string} target - The live filename
+ * @param {boolean} supporterOnly - Whether the live file is in the Supporter-only area
  */
-const promotePendingFiles = ({ content, contentTarget, thumbnail, supporterOnly = false }) => {
-  if (content) {
-    fs.renameSync(path.join(pendingStorageDir, path.basename(content)), path.join(contentDirFor(supporterOnly), path.basename(contentTarget)));
-  }
-  if (thumbnail) {
-    fs.renameSync(path.join(pendingStorageDir, path.basename(thumbnail)), path.join(thumbnailsStorageDir, path.basename(thumbnail)));
-  }
+const moveStagedContent = (fileName, target, supporterOnly) => {
+  fs.renameSync(storedPath(pendingStorageDir, fileName), storedPath(contentDirFor(supporterOnly), target));
 };
 
 // A name inside `directory`; basename strips any traversal segment.
@@ -565,7 +571,9 @@ module.exports = {
   pendingFilesExist,
   listingFileBytes,
   pendingFileBytes,
-  promotePendingFiles,
+  moveStagedThumbnail,
+  restageThumbnail,
+  moveStagedContent,
   pendingStorageDir,
   saveWorldContent,
   moveWorldContent,

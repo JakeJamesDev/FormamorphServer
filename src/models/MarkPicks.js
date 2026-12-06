@@ -62,12 +62,6 @@ const MarkPicks = {
     return row ? parse(JSON.parse(row.picks)) : [];
   },
 
-  /** Make the held picks the live ones, or clear the live ones when none are held. The held row goes. */
-  promote: db.transaction((worldId) => {
-    MarkPicks.set(worldId, MarkPicks.get(worldId, { held: true }));
-    MarkPicks.discardHeld(worldId);
-  }),
-
   /** Drop the picks of a held update. */
   discardHeld: (worldId) => {
     db.prepare('DELETE FROM world_mark_picks WHERE world_id = ? AND held = 1').run(worldId);
