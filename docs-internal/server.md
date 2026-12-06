@@ -1343,6 +1343,7 @@ The 7 days that end on the end day (`week`) against the 7 before (`weekBefore`).
 - 🪜 **Funnel.** A week before the first stored funnel day is null. There is no conversion ratio: the totals count events.
 - 💸 **Per-Tier use.** A week with any day past the usage retention cutoff is null, never a partial sum.
 - 🚨 **Callout.** `cancellations_rise`: the week's `canceled` count is more than twice the week before, with at least 3. `value` is the count, `limit` twice the earlier count. It is raised only when the earlier week is recorded from its first day.
+- 🚨 **Pledge event Callouts.** `cancel_requests_rise` and `declined_charges_rise`: the week's `cancelRequests` or `declinedCharges` is more than twice the week before, with at least 3 (`cancelRequestsRise` and `declinedChargesRise` in `CALLOUT_LIMITS`). `value` is the count, `limit` twice the earlier count. Neither is raised when either week is null. A week the last read covers only in part still compares: a missing tail only undercounts.
 
 `tierChanges.week` and `tierChanges.weekBefore` each hold:
 

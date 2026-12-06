@@ -163,6 +163,7 @@ The work ships in four parts, in this order:
 - `declined_charges_rise`: the week's declined charges are more than 2 times the week before, and at least 3.
 - Both are weekly Callouts. Both limits live with the other Callout limits.
 - Neither raises when either week has a null count.
+- A partly covered week counts as it is. Coverage is one range from the first event to the last read day, so only the current week can miss its last days, and that can only lower its count (ruling 17).
 
 ### Privacy policy
 

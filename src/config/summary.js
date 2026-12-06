@@ -37,7 +37,9 @@ const CALLOUT_LIMITS = {
   refusalsRise: { multiple: 2, minRefusals: 20 },
   pledgeUnconfirmedNear: { limitDays: 3 },
   crashReports: { limit: 2 },
-  cancellationsRise: { multiple: 2, minCancellations: 3 }
+  cancellationsRise: { multiple: 2, minCancellations: 3 },
+  cancelRequestsRise: { multiple: 2, minEvents: 3 },
+  declinedChargesRise: { multiple: 2, minEvents: 3 }
 };
 
 /** Each open bug status, by who the bug waits on. */

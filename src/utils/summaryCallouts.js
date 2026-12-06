@@ -146,12 +146,27 @@ const cancellationsRise = ({ week, weekBefore }) => {
   return canceled >= minCancellations && canceled > limit ? [callout('cancellations_rise', canceled, limit)] : [];
 };
 
+/** A null week raises nothing. A partly covered week still compares: a missing tail only undercounts. */
+const eventsRise = (code, key, { minEvents, multiple }, { week, weekBefore }) => {
+  if (!week || !weekBefore) return [];
+  const count = week[key];
+  const limit = multiple * weekBefore[key];
+
+  return count >= minEvents && count > limit ? [callout(code, count, limit)] : [];
+};
+
+const pledgeEventCallouts = (pledgeEvents) => [
+  ...eventsRise('cancel_requests_rise', 'cancelRequests', LIMITS.cancelRequestsRise, pledgeEvents),
+  ...eventsRise('declined_charges_rise', 'declinedCharges', LIMITS.declinedChargesRise, pledgeEvents)
+];
+
 /**
  * The Callouts of the `weekly` Summary.
  *
  * @param {Object} tierChanges - Both weeks' Tier changes, each null with no recorded day
+ * @param {Object} pledgeEvents - Both weeks' Pledge event totals, each null when no read covered the week
  * @returns {Object[]}
  */
-const weeklyCallouts = (tierChanges) => cancellationsRise(tierChanges);
+const weeklyCallouts = (tierChanges, pledgeEvents) => [...cancellationsRise(tierChanges), ...pledgeEventCallouts(pledgeEvents)];
 
 module.exports = { dailyCallouts, weeklyCallouts };

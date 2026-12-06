@@ -1,6 +1,6 @@
 # 05: Callouts for cancel requests and declined charges
 
-Status: ready-for-agent
+Status: ready-for-human
 Blocked by: 04
 Recommended model: Claude Sonnet 5.5 (`claude-sonnet-5-5`)
 Reasoning effort: medium
@@ -14,11 +14,19 @@ Both read the Pledge event totals through ticket 04's read. See "Callouts" in th
 
 ## Acceptance criteria
 
-- [ ] `cancel_requests_rise` is raised with the week's count as its value and 2 times the week before as its limit.
-- [ ] `declined_charges_rise` is raised under the same rule on declined charges.
-- [ ] Each has a test at its limit and a test just under it. Each has a test at 2 events against 0, which raises nothing.
-- [ ] Neither is raised when either week has a null count.
-- [ ] Both limits live with the other Callout limits.
-- [ ] `cancellations_rise` does not change.
-- [ ] The tests seed the database, build the weekly Summary, and read its Callouts.
-- [ ] The internal server doc lists the two codes with their limits.
+- [x] `cancel_requests_rise` is raised with the week's count as its value and 2 times the week before as its limit. Verified: `raises more than twice the week before` (value 5, limit 4).
+- [x] `declined_charges_rise` is raised under the same rule on declined charges. Verified: same test, `declined` case.
+- [x] Each has a test at its limit and a test just under it. Each has a test at 2 events against 0, which raises nothing. Verified: `raises nothing at exactly twice`, `below twice`, `at 2 events against 0`, plus `raises at the minimum of 3`.
+- [x] Neither is raised when either week has a null count. Verified: `earlier week is null` and `week is null`; the null guard removed turned both red.
+- [x] Both limits live with the other Callout limits. Verified: `cancelRequestsRise`, `declinedChargesRise` in `CALLOUT_LIMITS`.
+- [x] `cancellations_rise` does not change. Verified: `summaryWeeklyTrends` passes unchanged.
+- [x] The tests seed the database, build the weekly Summary, and read its Callouts. Verified: reconcile seeds, `buildSummary('weekly')` reads.
+- [x] The internal server doc lists the two codes with their limits. Verified: `docs-internal/server.md`, Pledge event Callouts.
+
+## Landed
+
+Spec ruling 17: a week the last read covers in part still compares. Test: `still raises when the last read ended inside the week`.
+
+**Not verified**: none.
+
+**For you**: none.

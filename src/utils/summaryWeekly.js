@@ -90,19 +90,20 @@ const weeklySections = (endDay, now) => {
   const history = Array.from({ length: HISTORY_WEEKS }, (_, index) =>
     historyWeekOf(weeksEnding(shiftDay(endDay, -WEEK_DAYS * (index + 2)), WEEK_DAYS).week));
 
+  const pledgeEvents = {
+    week: SupporterTotal.eventTotalsBetween(weeks.week.from, weeks.week.to),
+    weekBefore: SupporterTotal.eventTotalsBetween(weeks.weekBefore.from, weeks.weekBefore.to)
+  };
+
   return {
-    callouts: weeklyCallouts(tierChanges),
+    callouts: weeklyCallouts(tierChanges, pledgeEvents),
     tierChanges,
     supporters: {
       week: SupporterTotal.lastCountsBetween(weeks.week.from, weeks.week.to),
       weekBefore: SupporterTotal.lastCountsBetween(weeks.weekBefore.from, weeks.weekBefore.to)
     },
     history,
-    pledgeEvents: {
-      week: SupporterTotal.eventTotalsBetween(weeks.week.from, weeks.week.to),
-      weekBefore: SupporterTotal.eventTotalsBetween(weeks.weekBefore.from, weeks.weekBefore.to),
-      months: cancelRequestMonths(endDay)
-    },
+    pledgeEvents: { ...pledgeEvents, months: cancelRequestMonths(endDay) },
     canceledSupporters: canceledSupportersOf(weeks.week, firstDay, now),
     pendingCancels: pendingCancelsOf(weeks.week, firstDay, now),
     ...trendSections(weeks, now)
