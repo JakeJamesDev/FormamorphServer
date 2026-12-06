@@ -1,6 +1,7 @@
 # Spec: Listing Edit
 
-Status: ready-for-agent
+Status: done
+Status note: Closed 2026-12-06. Tickets 01 to 04, last landing 16e1060. Review: spec text corrected; one unused helper and one doc line fixed in 389233f; 2 gaps deferred to Open Items. Closed red on time under load (2 tests in 2 files, 117.8 s beside the review); those files pass alone. Not deployed.
 Spec session: listing-edit — spec
 
 ## Problem Statement
@@ -106,9 +107,9 @@ Rulings for ticket 04:
 
 ### The module's interface
 
-Four entry points.
+Four entry points. The module also exports the three outcome names and the error that Submit throws when the listing is gone.
 
-**Submit** takes the listing, the editor, and one Listing edit. The edit may hold any of these parts:
+**Submit** takes the listing id, the editor, and one Listing edit. It takes the id because it reads the row again. The edit may hold any of these parts:
 
 - fields: name, description, tags, models, model license, app version, format
 - a thumbnail and content, as the request sent them
@@ -127,7 +128,7 @@ It returns one outcome:
 
 A refusal the file checks raise, such as a bad image type or content past the size cap, leaves nothing written and no file behind. The route maps it to the same status as today.
 
-- For a changelog operation, Submit makes a create's entry id on both paths and takes the entry date under one name. Its outcome carries the entry: the stored row when Applied, the sent entry when Held.
+- For a changelog operation, Submit makes a create's entry id on both paths and takes the entry date under one name. Its outcome carries one entry per operation, in the operations' order: the stored row when Applied, the sent operation when Held.
 - A Held Submit deletes the held files that its merge replaced, as today.
 
 **Approve** takes a listing id. It applies the Pending update and returns the new row, or nothing when none waits. It moves here from the Pending update model.
@@ -182,7 +183,7 @@ No other reply, status, row or file changes.
 
 1. Build the module around Approve: move approval in and extract the apply. Only B3 changes.
 2. Send the update route's live path through staging and the apply. B1, B2 and B4 land here, with the parity tests.
-3. Send the five side edits through Submit. The hold-or-apply rule and the pending payload helper move into the module. Changelog entry ids lands here.
+3. Send the five side edits through Submit. Changelog entry ids lands here. The hold-or-apply rule moved into the module in step 2, and Submit's outcome carries the pending payload.
 
 ## Testing Decisions
 
@@ -219,3 +220,8 @@ A good test here asserts what a caller can see: the reply, the listing's rows, i
 - An empty update by the author still resubmits a rejected listing, extends the Quarantine, logs, and records the Signal. A run on 2026-12-06 showed it. Seen and left.
 - On Windows, a move over a content file fails with `EPERM` while a download reads it. Under R1 that is a failed request with nothing changed. Linux production is not affected. A test that downloads and edits at the same time can trip on it.
 - A commit that fails after the content move would leave new content under an old row. SQLite makes this very unlikely, and no step can undo an overwrite.
+
+## Open Items
+
+- 2026-12-06: the update route reads the review setting a second time for the `listing_auto_approved` entry, after Submit's awaits. A setting change in that window gives a wrong or missing audit entry. `src/controllers/worldController.js:995`
+- 2026-12-06: the changelog routes do not map the listing-gone error to 404, as the other routes do. No request can reach it today, because Submit has no await before its fresh read when the edit has no file. `src/controllers/changelogController.js:113`
