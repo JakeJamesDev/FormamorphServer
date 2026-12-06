@@ -479,6 +479,17 @@ Webhook deliveries are signals, because Patreon sends no delivery id:
 - A failed delivery read logs and does not count toward the alert. The next hourly run repairs it.
 - ⚠️ Unverified: the member list may lag behind a webhook. A new tier could then wait for a later read.
 
+### The daily history read
+
+Once per UTC day, the reconcile reads the member list again with each member's pledge history, and stores the Pledge event totals (see the weekly `pledgeEvents` section).
+
+- 🕐 **When.** After the first hourly or boot run of the day whose member read sets the links. A webhook's read never starts it. A read that a delivery voided does not either.
+- 📦 **Size.** It asks for the pledge events only, with no member field and no user, and still runs close to 1 MB. The hourly read never asks for the history.
+- ✅ **Success.** The internal setting `patreon_history_read_day` holds the day the last successful read started. No other read runs that day.
+- ❌ **Failure.** The log shows `Patreon history read failed:` with Patreon's error. Nothing is stored, no link changes, and `reconcileFailures` stays as it was, so no alert follows. The next hourly run reads again.
+- 🔕 **Off.** No request is made while `tier_history` is off. A read during which `tier_history` turns off stores nothing and counts as not done.
+- 🗂️ **Backfill.** The first read on a server with no stored totals fills every past day that Patreon still has. There is no import.
+
 ## Testing Formamorph AI with the testing key
 
 `npm run live:hosted-ai` sends real calls through the real app on this machine. Only the upstream call
@@ -1361,7 +1372,26 @@ The 7 days that end on the end day (`week`) against the 7 before (`weekBefore`).
 
 - 🔒 **Day Close.** The retention sweep closes each past UTC day once, in order, before it deletes old Tier change rows, and returns the count as `days`. It starts on the first full day after `tier_history` was turned on and catches up on every day missed while the server was down. A day older than the 30-day Tier change retention is never closed and reads null. A failed close does not hold back the delete. A day nets each Spend subject's changes, with the cause of its last change. A closed day with no change is zero; a day never closed is not counted.
 - ⚖️ **Day against week.** A pledge that ends before midnight and returns after it is one `canceled` and one `new` in the day totals, but nothing in a week's net count. The two report weeks state the net count; `history` is for trends.
-- 🗄️ **Storage.** `supporter_totals`, one row per day and name (`members:<tier>`, `linked:<tier>`, `status:pending_cancel:<tier>`, `status:declined`, `status:former`, `status:free`, `change:<kind>:<before>:<after>`, `closed`). Kept forever, with no id. `HISTORY_WEEKS` in `config/summary` sets the history length.
+- 🗄️ **Storage.** `supporter_totals`, one row per day and name (`members:<tier>`, `linked:<tier>`, `status:pending_cancel:<tier>`, `status:declined`, `status:former`, `status:free`, `change:<kind>:<before>:<after>`, `closed`, `events:<kind>`). Kept forever, with no id. `HISTORY_WEEKS` in `config/summary` sets the history length.
+
+#### Pledge event totals
+
+`pledgeEvents.week` and `pledgeEvents.weekBefore` each hold the week's Pledge event totals from the daily history read, or null when no read covered any day of it:
+
+| Part | Content |
+|---|---|
+| `from`, `to` | The week's first and last day |
+| `coveredFrom`, `coveredThrough` | The first and last day a read covered. Inside the week when the first event, or the last successful read, falls inside it. |
+| `pledgeStarts` | `pledge_start` events |
+| `cancelRequests` | `pledge_delete` events: a member canceled, and may keep paid access until the period ends |
+| `upgrades`, `downgrades` | `pledge_upgrade` and `pledge_downgrade` events |
+| `declinedCharges` | Events with payment status `Declined`, whatever their type |
+
+`pledgeEvents.months` lists `{ month, through, cancelRequests }`: the end day's month through the end day, then the 11 calendar months before it, newest first (`SUMMARY_MONTHS`). A month no read covered is null.
+
+- 👥 **Whole campaign.** The totals cover every member's history, linked or not, with no id. An unknown event type counts as nothing.
+- 🔁 **Repair.** Each read rewrites every day from the first event through today, and clears the days before it, so a late, corrected, or dropped event fixes itself on the next day's read. A covered day with no event is zero.
+- 🗄️ **Storage.** `events:pledge_start`, `events:cancel_request`, `events:upgrade`, `events:downgrade`, and `events:declined_charge` in `supporter_totals`.
 
 #### Canceled supporters
 

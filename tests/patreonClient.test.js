@@ -105,6 +105,55 @@ describe('the Patreon client', () => {
     expect(fetch.mock.calls[0][1].headers.Authorization).toBe('Bearer test-creator-token');
   });
 
+  it('reads every page of the pledge history as events only, with no member and no user', async () => {
+    const event = (id, date, type, paymentStatus) =>
+      ({ type: 'pledge-event', id, attributes: { date, type, payment_status: paymentStatus, amount_cents: 500 } });
+    const fetch = stubFetch(
+      {
+        data: [memberResource('1', [], null)],
+        included: [
+          event('e1', '2024-03-01T10:00:00.000+00:00', 'pledge_start', null),
+          event('e2', '2024-04-01T10:00:00.000+00:00', 'subscription', 'Declined'),
+          { type: 'user', id: '1', attributes: { full_name: 'never read' } }
+        ],
+        meta: { pagination: { cursors: { next: 'cursor-2' } } }
+      },
+      {
+        data: [memberResource('2', [], null)],
+        included: [
+          event('e2', '2024-04-01T10:00:00.000+00:00', 'subscription', 'Declined'),
+          event('e3', '2024-05-01T10:00:00.000+00:00', 'pledge_delete', null),
+          { type: 'pledge-event', id: 'e4', attributes: { type: 'pledge_start' } }
+        ],
+        meta: { pagination: { cursors: { next: null } } }
+      }
+    );
+
+    const events = await httpClient.pledgeHistory('test-creator-token');
+
+    expect(events).toEqual([
+      { date: '2024-03-01T10:00:00.000+00:00', type: 'pledge_start', paymentStatus: null },
+      { date: '2024-04-01T10:00:00.000+00:00', type: 'subscription', paymentStatus: 'Declined' },
+      { date: '2024-05-01T10:00:00.000+00:00', type: 'pledge_delete', paymentStatus: null }
+    ]);
+    const first = new URL(fetch.mock.calls[0][0]);
+    expect(first.pathname).toBe('/api/oauth2/v2/campaigns/test-campaign/members');
+    expect(first.searchParams.get('include')).toBe('pledge_history');
+    expect(first.searchParams.get('fields[pledge-event]')).toBe('date,type,payment_status');
+    expect(first.searchParams.has('fields[member]')).toBe(false);
+    expect(new URL(fetch.mock.calls[1][0]).searchParams.get('page[cursor]')).toBe('cursor-2');
+  });
+
+  it('asks for no pledge history in the member read', async () => {
+    const fetch = stubFetch({ data: [], meta: { pagination: { cursors: { next: null } } } });
+
+    await httpClient.members('test-creator-token');
+
+    const query = new URL(fetch.mock.calls[0][0]).searchParams;
+    expect(query.get('include').split(',')).not.toContain('pledge_history');
+    expect(query.has('fields[pledge-event]')).toBe(false);
+  });
+
   it('sends the User-Agent on every request', async () => {
     const fetch = stubFetch(
       { access_token: 'a' },

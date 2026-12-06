@@ -107,6 +107,11 @@ The work ships in four parts, in this order:
 - A failed read changes neither field.
 - Unlink and erasure delete them with the row.
 - The Member status records no change history. A Tier change is still the only row written on a change.
+- The Paid-through date is stored as a UTC day, with no time of day (ruling 12).
+- Both fields are current state, so they are written while `tier_history` is off, as the Tier is (ruling 13).
+- A webhook's ending delivery sets both fields to null with the Tier, and the read it asks for sets them again (ruling 14).
+- A new link stores both fields from its first member read. A failed read or an absent member stores null for both (ruling 15).
+- The weekly **Pending cancels** list the links in `pending_cancel` when the Summary is built, not at the end of the week. An entry holds a label, the Tier (null with no mapped Tier), the tenure range, the Paid-through day, and the use figures. The entries are in order of the Paid-through day. The section is a count and the entries, or null (ruling 16).
 
 ### Supporter totals
 
@@ -130,7 +135,10 @@ The work ships in four parts, in this order:
 
 - Counts per UTC day, with no id, stored with the Supporter totals: pledge starts, cancel requests (`pledge_delete`), upgrades, downgrades, and declined charges (a charge event with payment status `Declined`).
 - Each history read rewrites the counts for every day its events cover, today included. A day with no event in a covered range reads zero. A day before the first event reads null.
-- Nothing is stored while `tier_history` is off.
+- Nothing is stored while `tier_history` is off. The history read is not made at all then (ruling 8).
+- A declined charge is any event with payment status `Declined`, whatever its type. The live read saw five event types (`pledge_start`, `subscription`, `pledge_delete`, `pledge_upgrade`, `pledge_downgrade`) but did not join the type to the payment status. An unknown type is counted as nothing (ruling 9).
+- The day of the last successful history read is a Setting that staff cannot change (ruling 10).
+- A member read that a webhook delivery voids starts no history read (ruling 11).
 
 ### Summaries
 
@@ -145,6 +153,8 @@ The work ships in four parts, in this order:
 - The daily counts sit inside the Patreon section, as one entry with the end day, the week before, and the mean. The rest of that section still ignores the end day (ruling 2).
 - The mean of a figure covers the 7 days that end on the end day. A day with no stored count is skipped, and the mean is null when no day has one (ruling 3).
 - A day stored before this feature has members and linked counts and null status counts (ruling 4).
+- The weekly status counts sit in the existing supporters entries of the week and the week before, beside the members and linked counts. They are not a new section (ruling 6).
+- The weekly Summary has the `former` count. The daily Summary does not (ruling 7).
 - A `pending_cancel` member with no mapped Tier is in no per-Tier count, the same as the members per Tier (ruling 5).
 
 ### Callouts

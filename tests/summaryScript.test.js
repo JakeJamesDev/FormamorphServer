@@ -107,6 +107,15 @@ describe('npm run summary', () => {
       canceledSupporters: null,
       supporters: { week: null, weekBefore: null },
       history: Array(12).fill(null),
+      pledgeEvents: {
+        week: null,
+        weekBefore: null,
+        months: [
+          ['2026-11', '2026-11-20'], ['2026-10', '2026-10-31'], ['2026-09', '2026-09-30'], ['2026-08', '2026-08-31'],
+          ['2026-07', '2026-07-31'], ['2026-06', '2026-06-30'], ['2026-05', '2026-05-31'], ['2026-04', '2026-04-30'],
+          ['2026-03', '2026-03-31'], ['2026-02', '2026-02-28'], ['2026-01', '2026-01-31'], ['2025-12', '2025-12-31']
+        ].map(([month, through]) => ({ month, through, cancelRequests: null }))
+      },
       activeInstalls: {
         week: emptyInstalls('2026-11-14', '2026-11-20'),
         weekBefore: emptyInstalls('2026-11-07', '2026-11-13'),

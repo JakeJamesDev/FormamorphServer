@@ -15,6 +15,8 @@ const { parsedMember } = require('./memberStatus');
  * reads the whole campaign member list as `memberFrom` shapes it; the Member status is derived above the seam.
  * `refresh` trades the creator refresh token for a new pair. The creator token pair is kept above the seam, so
  * a fake client runs the same refresh rules. `tierTitles` reads each tier's display title and answers `{ via, titles }`, `titles` being Patreon tier ID to title.
+ * `pledgeHistory(accessToken)` reads every member's pledge events as `pledgeEventsFrom` shapes them, with no
+ * member or user.
  */
 
 /** Thrown when Patreon answers 401: the token is expired or revoked. */
@@ -32,6 +34,12 @@ const MEMBER_PAGE_SIZE = 1000;
 
 /** The member fields each read requests. */
 const MEMBER_FIELDS = 'pledge_relationship_start,patron_status,next_charge_date,will_pay_amount_cents,is_gifted';
+
+/** What the hourly member read asks for. */
+const MEMBER_QUERY = { include: 'currently_entitled_tiers,user', 'fields[member]': MEMBER_FIELDS };
+
+/** What the daily history read asks for: the pledge events only, with no member field and no user. */
+const HISTORY_QUERY = { include: 'pledge_history', 'fields[pledge-event]': 'date,type,payment_status' };
 
 const REQUEST_TIMEOUT_MS = 15000;
 
@@ -124,22 +132,33 @@ const tierPricesFrom = (page) => Object.fromEntries(
 );
 
 /**
+ * The pledge events of a reply's `included` list, by resource ID so a repeat is kept once.
+ *
+ * @param {Object} page - A JSON:API reply
+ * @returns {Map<string, { date: string, type: string|null, paymentStatus: string|null }>} Events with a date
+ */
+const pledgeEventsFrom = (page) => new Map(
+  (page?.included || [])
+    .filter((resource) => resource?.type === 'pledge-event' && typeof resource.attributes?.date === 'string')
+    .map((resource) => [String(resource.id), {
+      date: resource.attributes.date,
+      type: resource.attributes.type || null,
+      paymentStatus: resource.attributes.payment_status || null
+    }])
+);
+
+/**
  * Read the whole member list one page at a time.
  *
  * @param {string} accessToken - The creator token
- * @param {Object} fields - Extra query values for the call
+ * @param {Object} memberQuery - The query values for the call
  * @param {(page: Object) => void} onPage - Called with each reply
  */
-const eachMemberPage = async (accessToken, fields, onPage) => {
+const eachMemberPage = async (accessToken, memberQuery, onPage) => {
   let cursor = null;
 
   do {
-    const query = new URLSearchParams({
-      include: 'currently_entitled_tiers,user',
-      'fields[member]': MEMBER_FIELDS,
-      'page[count]': String(MEMBER_PAGE_SIZE),
-      ...fields
-    });
+    const query = new URLSearchParams({ 'page[count]': String(MEMBER_PAGE_SIZE), ...memberQuery });
     if (cursor) query.set('page[cursor]', cursor);
 
     const page = await request(`${API_BASE}/campaigns/${PATREON_CAMPAIGN_ID}/members?${query}`, {
@@ -181,7 +200,7 @@ const httpClient = {
   members: async (accessToken) => {
     const members = [];
 
-    await eachMemberPage(accessToken, {}, (page) => {
+    await eachMemberPage(accessToken, MEMBER_QUERY, (page) => {
       for (const member of page.data || []) {
         const parsed = memberFrom(member);
         if (parsed) members.push(parsed);
@@ -208,12 +227,22 @@ const httpClient = {
 
     const titles = {};
     const prices = {};
-    await eachMemberPage(accessToken, { 'fields[tier]': 'title,amount_cents' }, (page) => {
+    await eachMemberPage(accessToken, { ...MEMBER_QUERY, 'fields[tier]': 'title,amount_cents' }, (page) => {
       Object.assign(titles, tierTitlesFrom(page));
       Object.assign(prices, tierPricesFrom(page));
     });
 
     return { via: 'members', titles, prices };
+  },
+
+  pledgeHistory: async (accessToken) => {
+    const events = new Map();
+
+    await eachMemberPage(accessToken, HISTORY_QUERY, (page) => {
+      for (const [id, event] of pledgeEventsFrom(page)) events.set(id, event);
+    });
+
+    return [...events.values()];
   },
 
   refresh: async (refreshToken) => {
@@ -342,6 +371,13 @@ const withCreatorToken = async (read) => {
 const listMembers = async () => (await withCreatorToken((accessToken) => client.members(accessToken))).map(parsedMember);
 
 /**
+ * Every pledge event of every campaign member, read with the creator token. No member or user comes with them.
+ *
+ * @returns {Promise<Array<{ date: string, type: string|null, paymentStatus: string|null }>>} Events
+ */
+const listPledgeEvents = () => withCreatorToken((accessToken) => client.pledgeHistory(accessToken));
+
+/**
  * The Patreon title of each tier, read with the creator token.
  *
  * @returns {Promise<{ via: 'campaign'|'members', titles: Object<string, string> }>} Titles by tier ID
@@ -353,6 +389,7 @@ module.exports = {
   authorizeUrl,
   identifyMember,
   listMembers,
+  listPledgeEvents,
   listTierTitles,
   memberFrom,
   tierTitlesFrom,

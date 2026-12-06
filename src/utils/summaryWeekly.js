@@ -1,9 +1,9 @@
 const TierChange = require('../models/TierChange');
 const SupporterTotal = require('../models/SupporterTotal');
 const { utcDay } = require('../config/time');
-const { WEEK_DAYS, HISTORY_WEEKS } = require('../config/summary');
+const { WEEK_DAYS, HISTORY_WEEKS, SUMMARY_MONTHS } = require('../config/summary');
 const { CHANGE_KINDS } = require('../config/tierHistory');
-const { shiftDay, dayStart, recordedFromIn, weeksEnding } = require('./summaryPeriods');
+const { shiftDay, dayStart, recordedFromIn, weeksEnding, monthEnd, monthBefore } = require('./summaryPeriods');
 const { netChanges } = require('./tierChanges');
 const { trendSections } = require('./summaryTrends');
 const { weeklyCallouts } = require('./summaryCallouts');
@@ -63,12 +63,23 @@ const historyWeekOf = ({ from, to }) => {
 };
 
 /**
+ * Cancel requests per month: the end day's month through the end day, then each earlier month, newest first.
+ * A month no history read covered is null.
+ */
+const cancelRequestMonths = (endDay) => Array.from({ length: SUMMARY_MONTHS }, (_, index) => {
+  const month = monthBefore(endDay.slice(0, 7), index);
+  const through = index === 0 ? endDay : monthEnd(month);
+  return { month, through, cancelRequests: SupporterTotal.eventTotalsBetween(`${month}-01`, through)?.cancelRequests ?? null };
+});
+
+/**
  * The period sections of the `weekly` Summary: the 7 days that end on the end day against the 7 before.
  *
  * @param {string} endDay - 'YYYY-MM-DD', a past UTC day
  * @param {Date} now - The clock
  * @returns {{ callouts: Object[], tierChanges: { week: Object|null, weekBefore: Object|null },
  *   supporters: { week: Object|null, weekBefore: Object|null }, history: Array<Object|null>,
+ *   pledgeEvents: { week: Object|null, weekBefore: Object|null, months: Object[] },
  *   activeInstalls: Object, builds: Object, funnel: Object, hostedAi: Object, canceledSupporters: Object|null }}
  */
 const weeklySections = (endDay, now) => {
@@ -86,6 +97,11 @@ const weeklySections = (endDay, now) => {
       weekBefore: SupporterTotal.lastCountsBetween(weeks.weekBefore.from, weeks.weekBefore.to)
     },
     history,
+    pledgeEvents: {
+      week: SupporterTotal.eventTotalsBetween(weeks.week.from, weeks.week.to),
+      weekBefore: SupporterTotal.eventTotalsBetween(weeks.weekBefore.from, weeks.weekBefore.to),
+      months: cancelRequestMonths(endDay)
+    },
     canceledSupporters: canceledSupportersOf(weeks.week, firstDay, now),
     ...trendSections(weeks, now)
   };

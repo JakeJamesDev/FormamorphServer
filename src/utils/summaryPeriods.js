@@ -30,6 +30,9 @@ const weeksEnding = (endDay, length) => ({
 /** The last day of a `YYYY-MM` month. */
 const monthEnd = (month) => utcDay(new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)));
 
+/** The `YYYY-MM` month `count` months before a `YYYY-MM` month. */
+const monthBefore = (month, count) => utcDay(new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1 - count, 1))).slice(0, 7);
+
 /** The last full UTC day before `now`. */
 const lastFullDay = (now) => shiftDay(utcDay(now), -1);
 
@@ -52,5 +55,5 @@ const medianOf = (values) => {
 };
 
 module.exports = {
-  shiftDay, dayStart, daysEnding, daysIn, recordedFromIn, weeksEnding, monthEnd, lastFullDay, isPastDay, meanOf, medianOf
+  shiftDay, dayStart, daysEnding, daysIn, recordedFromIn, weeksEnding, monthEnd, monthBefore, lastFullDay, isPastDay, meanOf, medianOf
 };

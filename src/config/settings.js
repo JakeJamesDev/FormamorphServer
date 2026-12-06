@@ -44,6 +44,10 @@ const PATREON_TIER_NAMES = 'patreon_tier_names';
 
 /** Internal: how many hourly Patreon reconciles in a row have failed. */
 const PATREON_RECONCILE_FAILURES = 'patreon_reconcile_failures';
+
+/** Internal: the UTC day of the last successful Patreon history read, 'YYYY-MM-DD', or null. */
+const PATREON_HISTORY_READ_DAY = 'patreon_history_read_day';
+
 const PATREON_TIER_PRICES = 'patreon_tier_prices';
 
 /** Internal: the one Hidden Gems download backfill's run, `{ ranAt, backups, downloads }`. Null until it runs. */
@@ -90,6 +94,8 @@ const SETTINGS = {
   [HOSTED_BALANCE_ALERTED]: { default: false, internal: true },
   // Written only by `utils/reconcilePatreon`: the run of failed hourly reconciles, so a restart keeps the count.
   [PATREON_RECONCILE_FAILURES]: { default: 0, internal: true },
+  // Written only by `utils/reconcilePatreon`, so the history read runs once per UTC day across restarts.
+  [PATREON_HISTORY_READ_DAY]: { default: null, internal: true },
   // Written only by `utils/backfillDownloadDays`, so a second run is refused.
   [HIDDEN_GEM_BACKFILL]: { default: null, internal: true },
   // Written only by `utils/mailHealth`: the last good SES account read, kept through a failed one.
@@ -133,6 +139,7 @@ module.exports = {
   HIDDEN_GEM_BACKFILL,
   PATREON_CREATOR_TOKENS,
   PATREON_RECONCILE_FAILURES,
+  PATREON_HISTORY_READ_DAY,
   PATREON_TIER_NAMES,
   PATREON_TIER_PRICES,
   SETTINGS_PATH,

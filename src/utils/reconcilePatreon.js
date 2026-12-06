@@ -1,14 +1,16 @@
 const { hourly } = require('./hourly');
-const { listMembers } = require('./patreon');
+const { listMembers, listPledgeEvents } = require('./patreon');
 const { refreshTierNames } = require('./tierNames');
 const { alertAdmins } = require('./hostedAlerts');
 const db = require('../config/db');
 const PatreonLink = require('../models/PatreonLink');
 const SupporterTotal = require('../models/SupporterTotal');
 const Setting = require('../models/Setting');
+const TierChange = require('../models/TierChange');
 const { patreonConfigured, tierStateOf } = require('../config/patreon');
 const { PLEDGE_CONFIRMED_DAYS } = require('../config/hostedAi');
-const { PATREON_RECONCILE_FAILURES } = require('../config/settings');
+const { PATREON_RECONCILE_FAILURES, PATREON_HISTORY_READ_DAY } = require('../config/settings');
+const { utcDay } = require('../config/time');
 
 /** Consecutive failed hourly reconciles that raise the admin alert. */
 const ALERT_AFTER_FAILURES = 3;
@@ -19,6 +21,7 @@ const READ_WAIT_MS = 5000;
 let readInFlight = null;
 let readTimer = null;
 let readAgain = false;
+let historyInFlight = null;
 
 /** Set every link from the list and store the day's supporter and status counts; a failed count keeps the links. */
 const setLinksAndCounts = db.transaction((members, readAt) => {
@@ -76,6 +79,28 @@ const requestMemberRead = () => {
   readTimer.unref();
 };
 
+// The day a read starts on is the day it marks done, so a read across midnight leaves the new day to its own read.
+const readHistory = async () => {
+  try {
+    const day = utcDay(new Date());
+    if (!TierChange.recordingSince() || Setting.get(PATREON_HISTORY_READ_DAY) === day) return;
+
+    const events = await listPledgeEvents();
+    if (SupporterTotal.storeEventTotals(events, new Date().toISOString())) Setting.set(PATREON_HISTORY_READ_DAY, day);
+  } catch (error) {
+    console.error('Patreon history read failed:', error);
+  }
+};
+
+/**
+ * Read the pledge history and store the Pledge event totals, once per UTC day. A call during a read joins it.
+ * A failed read only logs, so the next run reads again. No request while `tier_history` is off. Never throws.
+ */
+const readHistoryOnce = () => {
+  historyInFlight ??= readHistory().finally(() => { historyInFlight = null; });
+  return historyInFlight;
+};
+
 /** Count one failed hourly run, and alert the admins once, on the run that reaches the threshold. */
 const recordFailure = async () => {
   const failures = (Setting.get(PATREON_RECONCILE_FAILURES) || 0) + 1;
@@ -98,6 +123,8 @@ const recordFailure = async () => {
  *
  * Counts failed runs: the third in a row alerts the admins once, and a success clears the count.
  *
+ * After a read that set the links, reads the pledge history once per UTC day. Its failure is not counted.
+ *
  * Never throws. A server without Patreon set up does nothing and counts nothing.
  *
  * @returns {Promise<number|null>} How many links were set, or null when nothing ran
@@ -107,10 +134,10 @@ const reconcilePatreon = async () => {
 
   await refreshTierNames();
 
+  let set;
   try {
-    const set = await refreshLinksFromMembers();
+    set = await refreshLinksFromMembers();
     if (Setting.get(PATREON_RECONCILE_FAILURES)) Setting.set(PATREON_RECONCILE_FAILURES, 0);
-    return set;
   } catch (error) {
     console.error('Patreon reconcile failed:', error);
     try {
@@ -120,6 +147,9 @@ const reconcilePatreon = async () => {
     }
     return null;
   }
+
+  if (set !== null) await readHistoryOnce();
+  return set;
 };
 
 const startPatreonReconciler = () => hourly(reconcilePatreon);

@@ -11,11 +11,26 @@ const { PENDING_CANCEL, DECLINED, FORMER, FREE } = require('../utils/memberStatu
  *
  * Names: `members:<tier>`, `linked:<tier>`, `status:pending_cancel:<tier>`, and `status:<declined|former|free>`
  * from the day's last member read; `closed` and `change:<kind>:<tier before>:<tier after>` from Day Close, with
- * `none` for no Tier.
+ * `none` for no Tier; `events:<kind>` from the daily history read, the Pledge event totals.
  */
 
 /** The Member statuses counted whole, without a Tier. */
 const WHOLE_STATUSES = [DECLINED, FORMER, FREE];
+
+/**
+ * Each Pledge event total: its stored kind, its key in a read, and whether an event counts toward it. A declined
+ * charge counts any type; any other type counts toward nothing.
+ */
+const EVENT_KINDS = [
+  { kind: 'pledge_start', key: 'pledgeStarts', counts: ({ type }) => type === 'pledge_start' },
+  { kind: 'cancel_request', key: 'cancelRequests', counts: ({ type }) => type === 'pledge_delete' },
+  { kind: 'upgrade', key: 'upgrades', counts: ({ type }) => type === 'pledge_upgrade' },
+  { kind: 'downgrade', key: 'downgrades', counts: ({ type }) => type === 'pledge_downgrade' },
+  { kind: 'declined_charge', key: 'declinedCharges', counts: ({ paymentStatus }) => paymentStatus === 'Declined' }
+];
+
+/** Stored name to read key. */
+const EVENT_KEY_OF = new Map(EVENT_KINDS.map(({ kind, key }) => [`events:${kind}`, key]));
 
 const NONE = 'none';
 const CLOSED = 'closed';
@@ -54,6 +69,64 @@ const SupporterTotal = {
     }
     for (const status of WHOLE_STATUSES) upsert(day, `status:${status}`, count((member) => member.status === status));
   }),
+
+  /**
+   * Store the Pledge event totals of every day from the first event through today, zeros included, in place of
+   * what those days held. A day before the first event is cleared. Nothing is stored while `tier_history` is off.
+   *
+   * @param {Array<{ date: string, type: string|null, paymentStatus: string|null }>} events - The whole history
+   * @param {string} at - ISO time of the read
+   * @returns {boolean} Whether recording was on, so the read counts as done
+   */
+  storeEventTotals: db.transaction((events, at) => {
+    if (!TierChange.recordingSince()) return false;
+
+    const byDay = new Map();
+    for (const event of events) {
+      if (Number.isNaN(Date.parse(event.date))) continue;
+      const day = utcDay(new Date(event.date));
+      for (const { kind, counts } of EVENT_KINDS) {
+        if (!counts(event)) continue;
+        const dayCounts = byDay.get(day) || new Map();
+        dayCounts.set(kind, (dayCounts.get(kind) || 0) + 1);
+        byDay.set(day, dayCounts);
+      }
+    }
+
+    const days = [...byDay.keys()].sort();
+    const first = days[0] ?? null;
+    db.prepare(`DELETE FROM supporter_totals WHERE name LIKE 'events:%' AND (? IS NULL OR day < ?)`).run(first, first);
+    if (!first) return true;
+
+    const today = utcDay(new Date(at));
+    const last = days[days.length - 1] > today ? days[days.length - 1] : today;
+    for (let day = first; day <= last; day = shiftDay(day, 1)) {
+      for (const { kind } of EVENT_KINDS) upsert(day, `events:${kind}`, byDay.get(day)?.get(kind) || 0);
+    }
+    return true;
+  }),
+
+  /**
+   * The Pledge event totals from `from` to `to`, summed over the days a history read covered, or null when it
+   * covered none.
+   *
+   * @param {string} from - 'YYYY-MM-DD', inclusive
+   * @param {string} to - 'YYYY-MM-DD', inclusive
+   * @returns {{ from: string, to: string, coveredFrom: string, coveredThrough: string, pledgeStarts: number,
+   *   cancelRequests: number, upgrades: number, downgrades: number, declinedCharges: number }|null}
+   */
+  eventTotalsBetween: (from, to) => {
+    const rows = db.prepare(`
+      SELECT day, name, count FROM supporter_totals WHERE day >= ? AND day <= ? AND name LIKE 'events:%'
+    `).all(from, to);
+    if (!rows.length) return null;
+
+    const totals = Object.fromEntries(EVENT_KINDS.map(({ key }) => [key, 0]));
+    for (const { name, count } of rows) if (EVENT_KEY_OF.has(name)) totals[EVENT_KEY_OF.get(name)] += count;
+    const days = rows.map((row) => row.day).sort();
+
+    return { from, to, coveredFrom: days[0], coveredThrough: days[days.length - 1], ...totals };
+  },
 
   /**
    * Day Close: store the net Tier changes of each past UTC day, once, in order, from the first full day
