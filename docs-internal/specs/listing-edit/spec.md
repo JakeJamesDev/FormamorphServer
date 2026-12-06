@@ -9,7 +9,7 @@ A **Listing edit** has two implementations, and they do not agree.
 
 - The update route writes a live edit by hand: files first, then each table, with no transaction.
 - Approval of a **Pending update** applies the same edit a second way, in one transaction, with a safe file order.
-- Four rules exist in both places: a thumbnail clears the Stand-in flag, only what a download installs raises the **Revision**, mark picks follow the content, and visibility and Compatibility never raise the Revision.
+- Four rules exist in both places: a thumbnail clears the Stand-in flag, an edit to a field, the content or the dependency set raises the **Revision**, mark picks follow the content, and visibility and Compatibility never raise the Revision.
 - The copies already drifted once. The live path deleted the old thumbnail before it stored the new one, and a refused image left the listing without art. That defect is fixed, but the cause is still there.
 - A live edit that fails part-way can leave a new file with no row, or some tables written and others not.
 - Six routes each decide "hold or apply" for themselves: update, spoiler, required dependencies, compatibility, and the three changelog routes.
@@ -71,17 +71,21 @@ Rulings from the discussion:
 | Q2 | A live edit stages its files in the pending directory, then runs the same apply as approval. |
 | Q3 | The thumbnail order defect was fixed ahead of this spec, in 1083ece. Its two tests are acceptance cases here. |
 | Q4 | **Listing edit** is a glossary term. |
-| Q5 | Resubmission, the Quarantine extension, the `listing_auto_approved` entry and the publish Signal stay in the update route. Side edits still do none of them. |
+| Q5 | Resubmission, the Quarantine extension, the `listing_auto_approved` entry and the publish Signal stay in the update route, and run after any outcome. Side edits still do none of them. |
 | Q6 | A live edit is all-or-nothing, in one transaction. |
 | Q7 | A store that owns a listing's row and files for publish and removal is a separate effort. |
 | Q8 | One interface design, below. |
 | Q9 | Tests enter through HTTP. Only file-failure cases call the module directly. |
-| R1 | Files move inside the apply transaction, thumbnail first and content last. A failed move rolls the rows back. |
+| R1 | Files move inside the apply transaction, thumbnail first and content last. If the content move fails, the module moves the thumbnail back to its staged name, then the rows roll back. |
 | R2 | A live edit never writes to the listing's Pending update: not its row, not its held files, not its held mark picks. |
+| R3 | The changelog routes stay in Q1. The module answers which entry ids an edit acts on, so those routes never ask if the edit holds. |
+| R4 | Submit stages first, then reads the listing again and decides hold or apply in the same synchronous section as the apply. |
+
+R1 to R4 come from an adversarial review and a mediator's check of each claim, on 2026-12-06.
 
 ### The module's interface
 
-Three entry points.
+Four entry points.
 
 **Submit** takes the listing, the editor, and one Listing edit. The edit may hold any of these parts:
 
@@ -102,18 +106,25 @@ It returns one outcome:
 
 A refusal the file checks raise, such as a bad image type or content past the size cap, leaves nothing written and no file behind. The route maps it to the same status as today.
 
+- For a changelog operation, Submit makes a create's entry id on both paths and takes the entry date under one name. Its outcome carries the entry: the stored row when Applied, the sent entry when Held.
+- A Held Submit deletes the held files that its merge replaced, as today.
+
 **Approve** takes a listing id. It applies the Pending update and returns the new row, or nothing when none waits. It moves here from the Pending update model.
 
 **Holds** takes the listing and the editor and answers if an edit would be held. The Review cap gate uses it before the body parse. The rule itself does not change.
 
+**Changelog entry ids** takes the listing and the editor. It answers the entry ids this editor's edit acts on: the approved ones, plus held creates and minus held deletes when the edit would be held. The changelog routes use it for the entry cap and the 404, in today's check order.
+
 ### The one apply
+
+Submit stages its files first. Then, with no await in between, it reads the listing row again, decides hold or apply, and runs the merge or the apply. The Supporter-only flag, the content target and the replaced thumbnail come from that read.
 
 Both Submit and Approve end in the same apply. In one transaction, in this order:
 
 1. Write the fields. A thumbnail sets its file name and clears the Stand-in flag.
 2. Replace required dependencies, and note if the set changed.
-3. Raise the Revision and the update date when a field, content, or the dependency set changed. At most one raise.
-4. Set the mark picks when content came.
+3. Raise the Revision and the update date when the edit carries any field, content, or a dependency set that differs. A thumbnail counts as a field, and so does a value equal to the stored one. At most one raise.
+4. Set the mark picks when content came. The apply takes the picks as a value: the request's for a world's live edit, the held ones for an approval. Only Approve reads and discards held picks.
 5. Set visibility, the spoiler flag and compatibility. None of them raises the Revision.
 6. Replay the changelog operations.
 7. Move the staged thumbnail to its live name. Move the staged content over the live content.
@@ -121,14 +132,16 @@ Both Submit and Approve end in the same apply. In one transaction, in this order
 After the commit, delete the replaced thumbnail.
 
 - An id that no longer names a listing drops out of a dependency or compatibility list. Approval does this today; a live edit now does too, with no visible effect, because the route has already checked the ids.
-- The content move is the last step because it overwrites. A failure before it leaves the live files as they were.
-- On any failure, the module deletes the files the edit staged. For a failed approval the held files stay, with the Pending update.
+- Steps 1 and 3 are one write through the existing row writers. The apply adds no new writer.
+- The content move is the last step because it overwrites. If it fails, the thumbnail moves back to its staged name before the rows roll back.
+- On any failure, a live edit's staged files are deleted. A failed approval leaves both held files in the pending directory, so it can be retried.
 - Supporter-only content moves into the Supporter-only directory, as today.
 
 ### What stays where
 
 - **Routes** keep every request check: the right to edit, the contest lock, the Kind checks, the Bundled world and license gates, the linked-content checks, and each changelog route's own checks. They keep their reply shapes.
-- **The update route** keeps its four after-effects (Q5), in today's order, after an Applied or Held outcome.
+- **The update route** keeps its four after-effects (Q5), in today's order, after any outcome, Empty included.
+- **The changelog routes** keep their body checks and their check order: a missing entry answers 404 before the body is checked.
 - **The Pending update model** keeps the held row: merge, claim, drop, queue, files of an author, and the payload. Routes stop calling its merge directly.
 - **The route-level gates** do not change: sign-in, terms, Address pause, budget, editor, Review cap, parser.
 
@@ -140,6 +153,7 @@ After the commit, delete the replaced thumbnail.
 | B2 | How live content is replaced | Written in place | One atomic move |
 | B3 | An approval whose files cannot move | Rows committed, error logged, answer 200 | Rows rolled back, Pending update stays, the request fails |
 | B4 | Files of a failed live edit | A new thumbnail could stay on disk | Deleted |
+| B5 | When hold or apply is decided | Before the files are written, from a row read earlier | After staging, from a fresh read |
 
 No other reply, status, row or file changes.
 
@@ -147,7 +161,7 @@ No other reply, status, row or file changes.
 
 1. Build the module around Approve: move approval in and extract the apply. Only B3 changes.
 2. Send the update route's live path through staging and the apply. B1, B2 and B4 land here, with the parity tests.
-3. Send the five side edits through Submit. The hold-or-apply rule and the pending payload helper move into the module.
+3. Send the five side edits through Submit. The hold-or-apply rule and the pending payload helper move into the module. Changelog entry ids lands here.
 
 ## Testing Decisions
 
@@ -157,7 +171,10 @@ A good test here asserts what a caller can see: the reply, the listing's rows, i
 - **Parity table, through HTTP.** For each edit part and a mixed edit, send the same edit twice: once where it applies at once, once where it is held and then approved. Compare the listing row, Revision, Stand-in flag, mark picks, dependencies, compatibility, visibility and files. The update date and file names are excluded.
 - **The two thumbnail tests from 1083ece** stay and must pass at every step.
 - **Staff edit beside a Pending update, through HTTP.** A staff edit with content and mark picks applies, and the author's Pending update, held files and held picks are unchanged.
-- **File-failure cases, at the module's interface.** They use the real scratch directories and no mock file store. Cases: a staged file gone before the apply; a content move that fails after the thumbnail moved. Each asserts the rows are unchanged, the live files are unchanged, and no staged file stays. For approval, the Pending update still waits.
+- **A held file gone before approval** stays the existing HTTP test.
+- **File-failure cases, at the module's interface.** They use the real scratch directories and no mock file store. The case is a content move that fails after the thumbnail moved, for Submit and for Approve, obstructed by a directory at the live content name. Each asserts that the rows, the live thumbnail and the old thumbnail are unchanged. A live edit leaves no staged file. An approval keeps both held files and succeeds once the obstruction is removed.
+- **Changelog check order, through HTTP.** A missing entry with a bad body still answers 404, held and live.
+- **B5 has no test.** Its window needs the review setting, the author's trust or the listing's state to change during one request.
 - **Mutation checks.** For each of the four shared rules and for the old-thumbnail delete, break the rule once and confirm that a test goes red.
 - **Timing.** Each step reports the full suite time before and after. A slower run is a finding.
 
@@ -169,7 +186,8 @@ A good test here asserts what a caller can see: the reply, the listing's rows, i
 - Supporter-only flags and schedules.
 - Rejection and discard of a Pending update, apart from their calls moving with the model.
 - Any change to who is held, to the Review cap, or to the four after-effects.
-- A sweep for staged files that a crash leaves in the pending directory. The held path has the same exposure today.
+- A sweep for staged files that a crash leaves in the pending directory. A crashed live edit can now leave one there, and the Storage report and backups count it.
+- Any change to what an empty update does.
 - Any other defect found on the way. It gets named and waits for its own decision.
 
 ## Further Notes
@@ -177,4 +195,6 @@ A good test here asserts what a caller can see: the reply, the listing's rows, i
 - One watermark test timed out at 5 s in two full runs on 2026-12-06 and passed alone. It is not part of this work, but a full-suite gate can trip on it.
 - The riskiest step is step 2. The update route's reply reads the listing after the write, and its after-effects read values from before it.
 - Two small things in the update route were seen and left: a suspended-account check that the sign-in gate already covers, and a second right-to-edit check after the route-level one.
+- An empty update by the author still resubmits a rejected listing, extends the Quarantine, logs, and records the Signal. A run on 2026-12-06 showed it. Seen and left.
+- On Windows, a move over a content file fails with `EPERM` while a download reads it. Under R1 that is a failed request with nothing changed. Linux production is not affected. A test that downloads and edits at the same time can trip on it.
 - A commit that fails after the content move would leave new content under an old row. SQLite makes this very unlikely, and no step can undo an overwrite.
