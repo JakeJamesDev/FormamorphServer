@@ -1536,6 +1536,17 @@ The scheduled task in the Claude desktop app, weekly on Monday at 06:00 local, b
 
 ## Deploy log
 
+- **2026-12-06** — deployed `3699f73`: text corrections with review, moderation and the contributor
+  agreement; Formamorph AI calls through one Call module; listing edits through one module; Patreon member
+  status in links, the daily and weekly summaries and their callouts. All 4,754 tests passed in 52.2 s (54 s
+  wall). No new env key. Five schema steps applied on boot, so a backup was taken first:
+  `backups/pre-deploy-ccc9771-2026-12-06T21-35-17.938Z.db`, integrity `ok`. Service active with zero
+  restarts, boot logged `Server running on port` with no stack trace, public route 200. The contributor
+  agreement seeded on boot at `acceptance_version=1`. The Privacy Policy was published with no re-accept:
+  the dry run's `-` lines all matched the git diff, the write printed `published acceptance_version=9`, and
+  the public route serves the 5 December date line. `npm ci` warned that `better-sqlite3`'s install script
+  was not run; the service still opens the database.
+
 - **2026-12-04** — deployed `ccc9771`: the refused-request counts are kept 28 past days, not 30, so no count
   passes the policy's 30 days. The one source change is that constant; the deploy also carries two test
   fixes and the Abuse Limits close. All 4,543 tests passed in 48.6 s (50 s wall). No new env key, schema
