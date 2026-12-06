@@ -171,17 +171,6 @@ const ListingEdit = {
   holds,
 
   /**
-   * What a held side edit answers beside the approved values.
-   *
-   * @param {string} worldId - World ID
-   * @returns {Object} `{ has_pending_update, pending_update }`
-   */
-  pendingFields: (worldId) => ({
-    has_pending_update: true,
-    pending_update: PendingUpdate.payloadFor(World.findById(worldId), PendingUpdate.findByWorldId(worldId))
-  }),
-
-  /**
    * Hold or apply one Listing edit. The files are staged in the pending directory first; a refusal or a
    * failure leaves no staged file and changes nothing.
    *

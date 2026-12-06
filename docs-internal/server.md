@@ -759,8 +759,9 @@ Over the cap, the route answers `429` with `code: "REVIEW_FULL"` and `params: { 
 
 ## Listing edits
 
-`src/models/ListingEdit.js` takes the update route's **Listing edit** and decides hold or apply. Its `holds` is
-the one hold rule; the Review cap uses it too.
+`src/models/ListingEdit.js` takes every **Listing edit** and decides hold or apply: a full update, a spoiler,
+dependency or compatibility edit, and a changelog operation. Its `holds` is the one hold rule; the Review cap
+uses it too.
 
 1. 📥 **Stage.** The thumbnail and content are written to the pending directory under fresh names.
 2. 🔍 **Decide.** The listing row is read again, then held or applied in one synchronous section.
