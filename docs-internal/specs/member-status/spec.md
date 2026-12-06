@@ -94,7 +94,7 @@ The work ships in four parts, in this order:
 
 ### The member read
 
-- The hourly member read also requests the patron status, the last charge status, the next charge date, the next payment amount, and the gifted flag.
+- The hourly member read also requests the patron status, the next charge date, the next payment amount, and the gifted flag. It does not request the last charge status: no rule uses it (ruling 1).
 - The next payment amount is read only to derive the status. It is never stored and never appears in a Summary.
 - No lifetime or pledge amount is requested.
 - The parsed member gains `status` and `paidThrough`. `paidThrough` is the next charge date for a `pending_cancel` member and null for every other status.
@@ -142,6 +142,10 @@ The work ships in four parts, in this order:
   - **Pending cancels**: each link in `pending_cancel`, labeled `p1`, `p2`, ..., with its Tier, its tenure range, its Paid-through date as a day, and the same 14-day Formamorph AI use figures as a canceled supporter. No account, no Patreon user id, no username.
 - A count with no stored day is null, never zero.
 - A server without Patreon set up keeps a null section.
+- The daily counts sit inside the Patreon section, as one entry with the end day, the week before, and the mean. The rest of that section still ignores the end day (ruling 2).
+- The mean of a figure covers the 7 days that end on the end day. A day with no stored count is skipped, and the mean is null when no day has one (ruling 3).
+- A day stored before this feature has members and linked counts and null status counts (ruling 4).
+- A `pending_cancel` member with no mapped Tier is in no per-Tier count, the same as the members per Tier (ruling 5).
 
 ### Callouts
 

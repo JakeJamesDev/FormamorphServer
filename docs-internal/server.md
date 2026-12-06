@@ -1250,10 +1250,24 @@ The state sections follow. Each is read at run time, carries its `readAt`, and i
 
 | Section | Content | Null when |
 |---|---|---|
-| `patreon` | `reconcileFailures`: hourly reconciles failed in a row. `oldestUnconfirmedDays`: days, floored to a tenth, since the oldest `checked_at` among links with a Tier (`created_at` for a link never checked), null with no such link | Patreon is not set up |
+| `patreon` | `reconcileFailures`: hourly reconciles failed in a row. `oldestUnconfirmedDays`: days, floored to a tenth, since the oldest `checked_at` among links with a Tier (`created_at` for a link never checked), null with no such link. `supporters`: the end day's member counts, below | Patreon is not set up |
 | `mail` | `windowDays` (7), the window's `volume`, and `measured`, then `bounce` and `complaint`: `count`, `rate`, `level` (`alert`, `review`, `pause`, or null; null while not `measured`), and `limits` | No mail was sent in the 7 days |
 | `storage` | Each disk of the newest stored day: `id`, `usedFraction`, `daysUntilFull` (null with under 7 measured days or no rise). `readAt` is the storage check's time, so a stopped check shows as an old time. No disk or R2 read. | No disk was ever measured |
 | `queues` | `reportTargets` (targets with an open Report), `pendingListings`, `pendingUpdates` | Never |
+
+`patreon.supporters` is the one part of a state section that follows the end day. It holds `end` (the end day), `weekBefore` (the same weekday one week before), and `mean` (the 7 days that end on the end day, with `from` and `to`). Each holds the day's last member-read counts from the Supporter totals:
+
+| Figure | Content |
+|---|---|
+| `members` | Members in the member list per Tier |
+| `linked` | Linked accounts per Tier |
+| `pendingCancel` | `pending_cancel` members per Tier. A member with no mapped Tier is in none. |
+| `declined` | `declined` members, over the whole list |
+| `free` | `free` members, over the whole list |
+
+- ∅ **Null, never zero.** A figure is null on a day with no stored read: a failed read, `tier_history` off, or no read that day. On a day stored before the Member status was counted, `members` and `linked` read as stored and the status figures are null.
+- 📊 **Mean.** Each figure, per Tier where it has Tiers, is the mean of the days that stored it, and null when none did.
+- 🚫 **No amount.** The next payment amount is read only to derive the Member status. It is never stored and is in no Summary.
 
 ### Callouts
 
@@ -1347,7 +1361,7 @@ The 7 days that end on the end day (`week`) against the 7 before (`weekBefore`).
 
 - 🔒 **Day Close.** The retention sweep closes each past UTC day once, in order, before it deletes old Tier change rows, and returns the count as `days`. It starts on the first full day after `tier_history` was turned on and catches up on every day missed while the server was down. A day older than the 30-day Tier change retention is never closed and reads null. A failed close does not hold back the delete. A day nets each Spend subject's changes, with the cause of its last change. A closed day with no change is zero; a day never closed is not counted.
 - ⚖️ **Day against week.** A pledge that ends before midnight and returns after it is one `canceled` and one `new` in the day totals, but nothing in a week's net count. The two report weeks state the net count; `history` is for trends.
-- 🗄️ **Storage.** `supporter_totals`, one row per day and name (`members:<tier>`, `linked:<tier>`, `change:<kind>:<before>:<after>`, `closed`). Kept forever, with no id. `HISTORY_WEEKS` in `config/summary` sets the history length.
+- 🗄️ **Storage.** `supporter_totals`, one row per day and name (`members:<tier>`, `linked:<tier>`, `status:pending_cancel:<tier>`, `status:declined`, `status:former`, `status:free`, `change:<kind>:<before>:<after>`, `closed`). Kept forever, with no id. `HISTORY_WEEKS` in `config/summary` sets the history length.
 
 #### Canceled supporters
 

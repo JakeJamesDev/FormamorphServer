@@ -343,7 +343,7 @@ describe('the creator token', () => {
     members = [member('p1', ['tier-5'])];
     refreshDown = true;
 
-    await expect(listMembers()).resolves.toEqual(members);
+    await expect(listMembers()).resolves.toEqual([{ ...members[0], status: 'free', paidThrough: null }]);
 
     expect(memberCalls).toEqual(['test-creator-token']);
     expect(logged).toHaveBeenCalledTimes(1);

@@ -20,11 +20,13 @@ let readInFlight = null;
 let readTimer = null;
 let readAgain = false;
 
-/** Set every link from the list and store the day's supporter counts; a failed count keeps the links. */
+/** Set every link from the list and store the day's supporter and status counts; a failed count keeps the links. */
 const setLinksAndCounts = db.transaction((members, readAt) => {
   const set = PatreonLink.setAllTiers((id) => tierStateOf(members.get(id) || null), readAt);
   try {
-    SupporterTotal.storeCounts([...members.values()].map((member) => tierStateOf(member).tier), readAt);
+    SupporterTotal.storeCounts(
+      [...members.values()].map((member) => ({ tier: tierStateOf(member).tier, status: member.status })), readAt
+    );
   } catch (error) {
     console.error('Supporter count write failed:', error);
   }

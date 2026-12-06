@@ -5,15 +5,16 @@ const {
 const { PATREON_CREATOR_TOKENS } = require('../config/settings');
 const { DAY_MS } = require('../config/time');
 const Setting = require('../models/Setting');
+const { parsedMember } = require('./memberStatus');
 
 /**
  * The one module that calls Patreon, and the seam a test replaces.
  *
  * A client is `{ identify(code), members(accessToken), refresh(refreshToken) }`. `identify` exchanges the
  * OAuth code and returns only the Patreon user ID, so a member's tokens never leave this file. `members`
- * reads the whole campaign member list. `refresh` trades the creator refresh token for a new pair. The
- * creator token pair is kept above the seam, so a fake client runs the same refresh rules. `tierTitles` reads
- * each tier's display title and answers `{ via, titles }`, `titles` being Patreon tier ID to title.
+ * reads the whole campaign member list as `memberFrom` shapes it; the Member status is derived above the seam.
+ * `refresh` trades the creator refresh token for a new pair. The creator token pair is kept above the seam, so
+ * a fake client runs the same refresh rules. `tierTitles` reads each tier's display title and answers `{ via, titles }`, `titles` being Patreon tier ID to title.
  */
 
 /** Thrown when Patreon answers 401: the token is expired or revoked. */
@@ -28,6 +29,9 @@ const USER_AGENT = 'Formamorph - Account Server';
 
 /** The largest page the member list serves. */
 const MEMBER_PAGE_SIZE = 1000;
+
+/** The member fields each read requests. */
+const MEMBER_FIELDS = 'pledge_relationship_start,patron_status,next_charge_date,will_pay_amount_cents,is_gifted';
 
 const REQUEST_TIMEOUT_MS = 15000;
 
@@ -76,16 +80,22 @@ const request = async (url, init = {}) => {
  * One member resource, from a member-list page or a webhook body, in our shape.
  *
  * @param {Object} member - A JSON:API member resource
- * @returns {{ patreonUserId: string, tierIds: string[], pledgeStart: string|null }|null} Null without a user
+ * @returns {{ patreonUserId: string, tierIds: string[], pledgeStart: string|null, patronStatus: string|null,
+ *   nextPaymentCents: number|null, gifted: boolean, nextChargeDate: string|null }|null} Null without a user
  */
 const memberFrom = (member) => {
   const patreonUserId = member.relationships?.user?.data?.id;
   if (!patreonUserId) return null;
+  const attributes = member.attributes || {};
 
   return {
     patreonUserId: String(patreonUserId),
     tierIds: (member.relationships?.currently_entitled_tiers?.data || []).map((tier) => String(tier.id)),
-    pledgeStart: member.attributes?.pledge_relationship_start || null
+    pledgeStart: attributes.pledge_relationship_start || null,
+    patronStatus: attributes.patron_status || null,
+    nextPaymentCents: Number.isInteger(attributes.will_pay_amount_cents) ? attributes.will_pay_amount_cents : null,
+    gifted: attributes.is_gifted === true,
+    nextChargeDate: attributes.next_charge_date || null
   };
 };
 
@@ -126,7 +136,7 @@ const eachMemberPage = async (accessToken, fields, onPage) => {
   do {
     const query = new URLSearchParams({
       include: 'currently_entitled_tiers,user',
-      'fields[member]': 'pledge_relationship_start',
+      'fields[member]': MEMBER_FIELDS,
       'page[count]': String(MEMBER_PAGE_SIZE),
       ...fields
     });
@@ -324,11 +334,12 @@ const withCreatorToken = async (read) => {
 };
 
 /**
- * Every member of the campaign, read with the creator token.
+ * Every member of the campaign, read with the creator token, each with its Member status.
  *
- * @returns {Promise<Array<{ patreonUserId: string, tierIds: string[], pledgeStart: string|null }>>} Members
+ * @returns {Promise<Array<{ patreonUserId: string, tierIds: string[], pledgeStart: string|null, status: string,
+ *   paidThrough: string|null }>>} Members
  */
-const listMembers = () => withCreatorToken((accessToken) => client.members(accessToken));
+const listMembers = async () => (await withCreatorToken((accessToken) => client.members(accessToken))).map(parsedMember);
 
 /**
  * The Patreon title of each tier, read with the creator token.

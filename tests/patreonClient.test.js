@@ -19,9 +19,9 @@ const stubFetch = (...bodies) => {
   return fetch;
 };
 
-const memberResource = (userId, tierIds, pledgeStart) => ({
+const memberResource = (userId, tierIds, pledgeStart, attributes = {}) => ({
   type: 'member',
-  attributes: { pledge_relationship_start: pledgeStart },
+  attributes: { pledge_relationship_start: pledgeStart, ...attributes },
   relationships: {
     user: { data: { id: userId, type: 'user' } },
     currently_entitled_tiers: { data: tierIds.map((id) => ({ id, type: 'tier' })) }
@@ -55,7 +55,14 @@ describe('the Patreon client', () => {
   it('reads every page of the member list with the creator token', async () => {
     const fetch = stubFetch(
       {
-        data: [memberResource('1', ['tier-5'], '2025-01-01T00:00:00.000+00:00')],
+        data: [memberResource('1', ['tier-5'], '2025-01-01T00:00:00.000+00:00', {
+          patron_status: 'active_patron',
+          next_charge_date: '2026-12-15T08:00:00.000+00:00',
+          will_pay_amount_cents: 0,
+          is_gifted: false,
+          last_charge_status: 'Paid',
+          lifetime_support_cents: 9000
+        })],
         meta: { pagination: { cursors: { next: 'cursor-2' } } }
       },
       {
@@ -67,14 +74,32 @@ describe('the Patreon client', () => {
     const members = await httpClient.members('test-creator-token');
 
     expect(members).toEqual([
-      { patreonUserId: '1', tierIds: ['tier-5'], pledgeStart: '2025-01-01T00:00:00.000+00:00' },
-      { patreonUserId: '2', tierIds: ['tier-10', 'tier-other'], pledgeStart: null }
+      {
+        patreonUserId: '1',
+        tierIds: ['tier-5'],
+        pledgeStart: '2025-01-01T00:00:00.000+00:00',
+        patronStatus: 'active_patron',
+        nextPaymentCents: 0,
+        gifted: false,
+        nextChargeDate: '2026-12-15T08:00:00.000+00:00'
+      },
+      {
+        patreonUserId: '2',
+        tierIds: ['tier-10', 'tier-other'],
+        pledgeStart: null,
+        patronStatus: null,
+        nextPaymentCents: null,
+        gifted: false,
+        nextChargeDate: null
+      }
     ]);
     expect(fetch).toHaveBeenCalledTimes(2);
     const first = new URL(fetch.mock.calls[0][0]);
     expect(first.pathname).toBe('/api/oauth2/v2/campaigns/test-campaign/members');
     expect(first.searchParams.get('include')).toBe('currently_entitled_tiers,user');
-    expect(first.searchParams.get('fields[member]')).toBe('pledge_relationship_start');
+    expect(first.searchParams.get('fields[member]').split(',').sort()).toEqual(
+      ['is_gifted', 'next_charge_date', 'patron_status', 'pledge_relationship_start', 'will_pay_amount_cents']
+    );
     expect(first.searchParams.has('page[cursor]')).toBe(false);
     expect(new URL(fetch.mock.calls[1][0]).searchParams.get('page[cursor]')).toBe('cursor-2');
     expect(fetch.mock.calls[0][1].headers.Authorization).toBe('Bearer test-creator-token');

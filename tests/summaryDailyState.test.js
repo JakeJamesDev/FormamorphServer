@@ -106,7 +106,12 @@ describe('the daily Summary’s state sections', () => {
     const yesterday = daily();
     const earlier = daily({ endDay: '2026-11-01' });
 
-    for (const section of ['patreon', 'mail', 'storage', 'queues']) expect(earlier[section]).toEqual(yesterday[section]);
+    // The Patreon section's `supporters` are end-day counts, so only they differ.
+    const { supporters: earlierSupporters, ...earlierPatreon } = earlier.patreon;
+    const { supporters: yesterdaySupporters, ...yesterdayPatreon } = yesterday.patreon;
+    expect(earlierPatreon).toEqual(yesterdayPatreon);
+    expect(earlierSupporters.end.day).not.toBe(yesterdaySupporters.end.day);
+    for (const section of ['mail', 'storage', 'queues']) expect(earlier[section]).toEqual(yesterday[section]);
   });
 
   it('are null, and raise nothing, on a server with no Patreon setup, no mail history, and no storage measurement', () => {

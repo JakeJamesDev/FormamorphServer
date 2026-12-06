@@ -128,7 +128,7 @@ Linking a Patreon account is optional. If you link one, we store **your Patreon 
 
 We read our Patreon member list, and Patreon notifies us when a membership changes. We use these to keep your tier current.
 
-**We record each change of your linked tier:** your Patreon user id, the tier before and after, the date your pledge started, why it changed (Patreon, a link, or an unlink), and the time. We keep each record for 30 days. If you unlink or delete your account, the records stay until their 30 days end. They hold no account. We also keep **daily counts** of tier changes and supporters per tier. A count holds no id.
+**We record each change of your linked tier:** your Patreon user id, the tier before and after, the date your pledge started, why it changed (Patreon, a link, or an unlink), and the time. We keep each record for 30 days. If you unlink or delete your account, the records stay until their 30 days end. They hold no account. We also keep **daily counts** of tier changes and supporters per tier, and of members by membership state, such as canceled or with a failed charge. The counts cover our whole Patreon member list, linked or not, and hold no id.
 
 **While your flair is on, other people can see your tier and the date your pledge started**, beside your username and avatar. You can turn the flair off at any time.
 
