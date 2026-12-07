@@ -311,7 +311,9 @@ describe('the Patreon calls', () => {
     expect(await httpClient.tierTitles('token')).toEqual({
       via: 'members', titles: { 'tier-10': 'Patron' }, prices: { 'tier-10': 1000 }
     });
-    expect(decodeURIComponent(fetchMock.mock.calls[1][0])).toContain('fields[tier]=title,amount_cents');
+    const membersUrl = decodeURIComponent(fetchMock.mock.calls[1][0]);
+    expect(membersUrl).toContain('fields[tier]=title,amount_cents');
+    expect(membersUrl).not.toContain('fields[member]');
   });
 
   it('falls back when the campaign reply carries no title', async () => {

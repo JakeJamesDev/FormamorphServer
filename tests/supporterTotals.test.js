@@ -108,10 +108,11 @@ describe('supporter counts', () => {
     at('2026-11-05T10:00:00.000Z');
     await reconcilePatreon();
 
-    expect(supportersOf('2026-11-05')).toMatchObject({
+    expect(supportersOf('2026-11-05')).toEqual({
       day: '2026-11-05',
       members: { ...ZERO, supporter: 1, supporter_plus: 1 },
-      linked: { ...ZERO, supporter: 1 }
+      linked: { ...ZERO, supporter: 1 },
+      pendingCancel: ZERO, declined: 0, former: 0, free: 3
     });
   });
 

@@ -14,7 +14,8 @@ const { parsedMember } = require('./memberStatus');
  * OAuth code and returns only the Patreon user ID, so a member's tokens never leave this file. `members`
  * reads the whole campaign member list as `memberFrom` shapes it; the Member status is derived above the seam.
  * `refresh` trades the creator refresh token for a new pair. The creator token pair is kept above the seam, so
- * a fake client runs the same refresh rules. `tierTitles` reads each tier's display title and answers `{ via, titles }`, `titles` being Patreon tier ID to title.
+ * a fake client runs the same refresh rules. `tierTitles` reads each tier's display title and answers
+ * `{ via, titles }`, `titles` being Patreon tier ID to title.
  * `pledgeHistory(accessToken)` reads every member's pledge events as `pledgeEventsFrom` shapes them, with no
  * member or user.
  */
@@ -227,7 +228,7 @@ const httpClient = {
 
     const titles = {};
     const prices = {};
-    await eachMemberPage(accessToken, { ...MEMBER_QUERY, 'fields[tier]': 'title,amount_cents' }, (page) => {
+    await eachMemberPage(accessToken, { include: 'currently_entitled_tiers', 'fields[tier]': 'title,amount_cents' }, (page) => {
       Object.assign(titles, tierTitlesFrom(page));
       Object.assign(prices, tierPricesFrom(page));
     });

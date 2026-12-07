@@ -79,7 +79,7 @@ const requestMemberRead = () => {
   readTimer.unref();
 };
 
-// The day a read starts on is the day it marks done, so a read across midnight leaves the new day to its own read.
+/** The day a read starts on is the day it marks done, so a read across midnight leaves the new day to its own read. */
 const readHistory = async () => {
   try {
     const day = utcDay(new Date());
