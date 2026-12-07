@@ -261,7 +261,8 @@ const runCall = async (facts, reply, provider) => {
       budgetMicros: Math.round(config.limits.budget * MICROS_PER_DOLLAR),
       graceMicros: turnGrace(config, prices),
       window: config.limits.window,
-      margin: config.margin
+      margin: config.margin,
+      ratio: config.ratio
     });
     if (admitted.refusal) return refusal(admitted.refusal, admitted.extra);
     meter = { estimatedPromptTokens, ratio: config.ratio, prices, ceilingMicros: config.ceilingMicros };

@@ -1,6 +1,7 @@
 const Setting = require('../models/Setting');
 const {
-  HOSTED_AI, TIER_KEYS, MICROS_PER_DOLLAR, upstreamUrl, upstreamKey, userSecret, isPlainObject, warnThresholdsOf, breakdownThresholdOf
+  HOSTED_AI, TIER_KEYS, MICROS_PER_DOLLAR, upstreamUrl, upstreamKey, userSecret, isPlainObject, warnThresholdsOf, breakdownThresholdOf,
+  tierLimitsOf
 } = require('../config/hostedAi');
 
 const isPrice = (value) => typeof value === 'number' && value >= 0;
@@ -24,8 +25,8 @@ const activeConfig = (tier, turnModel = null) => {
   if (!settings.tokenRatio || !Number.isInteger(settings.tokenMargin)) return null;
   if (!settings.turnLimitSeconds || !settings.turnCallCap) return null;
   if (!settings.parallelLimit || !settings.perMinuteLimit || !(settings.dailyCeiling > 0)) return null;
-  const limits = isPlainObject(settings.tiers) && Object.hasOwn(settings.tiers, tier) ? settings.tiers[tier] : null;
-  if (!isPlainObject(limits)) return null;
+  const limits = tierLimitsOf(settings, tier);
+  if (!limits) return null;
   if (!upstreamUrl() || !upstreamKey() || !userSecret()) return null;
 
   return {

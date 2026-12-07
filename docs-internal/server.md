@@ -1245,10 +1245,11 @@ Each day:
 | `hostedAi.providerMicros` | The provider's spend. Null when not stored. |
 | `hostedAi.failed`, `failures` | Failed calls, and their count per cause |
 | `refusals` | Count and accounts per Refusal code |
+| `windowRefusals` | `window_exceeded` refusals: count and accounts per `promptType`, null for a call that sent none |
 | `paused` | Whether a Pause started |
 | `bugsFiled` | Bug reports filed on the day (`bugs`), and those in the `crash` category (`crashes`) |
 
-- 0️⃣ **A day nobody called is zero.** Usage and refusals are null only for a day older than the usage retention cutoff (`retentionDays` of the `hosted_ai` setting).
+- 0️⃣ **A day nobody called is zero.** Usage, refusals and window refusals are null only for a day older than the usage retention cutoff (`retentionDays` of the `hosted_ai` setting).
 - ➗ **The mean** covers measured days only. It has installs and the numeric `hostedAi` figures.
 
 `refusedRequests` sits beside `end` and covers the end day only. It lists the five highest per-network

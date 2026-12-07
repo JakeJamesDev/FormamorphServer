@@ -280,7 +280,7 @@ describe('the window', () => {
     return lastRow().estimated_prompt_tokens;
   };
 
-  it('refuses only past the window plus the margin, and carries the window', async () => {
+  it('refuses only past the window plus the margin, and carries the window, the estimate and the ratio', async () => {
     const body = chat({ messages: [{ role: 'user', content: 'x'.repeat(4000) }] });
     const estimate = await estimateOf(body);
     const at = (window) => ({ ...SETTINGS, tiers: { ...SETTINGS.tiers, supporter: { window, budget: BUDGET } } });
@@ -294,7 +294,12 @@ describe('the window', () => {
     expect(edge.status).toBe(200);
     expect(over.status).toBe(413);
     expect(over.body).toEqual({
-      success: false, code: 'window_exceeded', error: REFUSALS.window_exceeded.error, window: estimate - SETTINGS.tokenMargin - 1
+      success: false,
+      code: 'window_exceeded',
+      error: REFUSALS.window_exceeded.error,
+      window: estimate - SETTINGS.tokenMargin - 1,
+      estimatedPromptTokens: estimate,
+      tokenRatio: SETTINGS.tokenRatio
     });
   });
 

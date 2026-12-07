@@ -91,14 +91,14 @@ afterEach(() => {
 });
 
 describe('the prompt type list', () => {
-  it('holds the 22 prompt types', () => {
+  it('holds the 23 prompt types', () => {
     expect(new Set(PROMPT_TYPES)).toEqual(new Set([
-      'narration', 'thinking', 'director', 'character', 'storyboard', 'choices',
+      'narration', 'narratedMove', 'thinking', 'director', 'character', 'storyboard', 'choices',
       'statUpdates', 'locationChange', 'entityLocation', 'discoverEntity', 'timePassed', 'openingTime', 'weather', 'sceneTags',
       'inventory', 'summary', 'milestoneSelect', 'diary',
       'help', 'descriptionSummary', 'descriptionBridge', 'imageTags'
     ]));
-    expect(PROMPT_TYPES).toHaveLength(22);
+    expect(PROMPT_TYPES).toHaveLength(23);
   });
 });
 
@@ -231,6 +231,6 @@ describe('the breakdown in the admin spend read', () => {
     const { data } = (await adminSpend('p-nobody')).body;
 
     expect(Object.values(data.breakdown).every((share) => share === 0)).toBe(true);
-    expect(Object.keys(data.breakdown)).toHaveLength(23);
+    expect(Object.keys(data.breakdown)).toHaveLength(24);
   });
 });

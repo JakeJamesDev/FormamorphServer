@@ -2,7 +2,10 @@ const Policy = require('../models/Policy');
 const PatreonLink = require('../models/PatreonLink');
 const HostedGrant = require('../models/HostedGrant');
 const HostedUsage = require('../models/HostedUsage');
-const { TIER_KEYS, MICROS_PER_DOLLAR, PROMPT_TYPES, PLEDGE_CONFIRMED_MS } = require('../config/hostedAi');
+const Setting = require('../models/Setting');
+const {
+  HOSTED_AI, TIER_KEYS, MICROS_PER_DOLLAR, PROMPT_TYPES, PLEDGE_CONFIRMED_MS, tierLimitsOf
+} = require('../config/hostedAi');
 const { weekStart, resetAt } = require('./hostedMeter');
 const { pauseState } = require('./hostedPause');
 
@@ -138,6 +141,19 @@ const breakdownOf = (subject, now, listAll = false) => {
   return shares;
 };
 
+/**
+ * Whether a tier ranked above `tier` has a strictly larger configured window, or null without a tier.
+ *
+ * @param {Object|null} settings - The `hosted_ai` setting value
+ * @param {string|null} tier - The account's tier
+ * @returns {boolean|null}
+ */
+const largerTierOf = (settings, tier) => {
+  if (rank(tier) < 0) return null;
+  const own = tierLimitsOf(settings, tier)?.window;
+  return TIER_KEYS.slice(rank(tier) + 1).some((above) => tierLimitsOf(settings, above)?.window > own);
+};
+
 /** The week's UTC Monday as `YYYY-MM-DD`: the key a warning acknowledgment is kept under. */
 const weekKey = (now) => weekStart(now).slice(0, 10);
 
@@ -154,14 +170,18 @@ const weekKey = (now) => weekStart(now).slice(0, 10);
  * @returns {Object}
  */
 const hostedState = (user, config, owned, now) => {
+  const settings = Setting.get(HOSTED_AI);
+  const fitFields = (tier) => ({ tokenRatio: settings?.tokenRatio ?? null, largerTier: largerTierOf(settings, tier) });
+  const tier = owned ? owned.tier : null;
   const empty = {
-    tier: owned ? owned.tier : null, state: null, window: null, turnLimitSeconds: null, maxTokens: null, tokenMargin: null, model: null,
-    percentUsed: null, turnsLeft: null, resetAt: null, warnThresholds: null, breakdown: null, breakdownThreshold: null, acknowledged: []
+    tier, state: null, window: null, turnLimitSeconds: null, maxTokens: null, tokenMargin: null, model: null,
+    percentUsed: null, turnsLeft: null, resetAt: null, warnThresholds: null, breakdown: null, breakdownThreshold: null, acknowledged: [],
+    ...fitFields(tier)
   };
   if (!ageConfirmed(user.id)) return { ...empty, state: 'age-gate' };
   if (!owned) {
     const held = unconfirmedTier(user.id, now);
-    return held ? { ...empty, tier: held, state: 'unconfirmed' } : { ...empty, state: 'locked' };
+    return held ? { ...empty, ...fitFields(held), tier: held, state: 'unconfirmed' } : { ...empty, state: 'locked' };
   }
   if (!config) return { ...empty, state: 'paused' };
 

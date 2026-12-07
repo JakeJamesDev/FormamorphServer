@@ -51,7 +51,7 @@ const turnGrace = ({ turnCallCap, limits, margin, maxTokensCap }, prices) => tur
  * call or continuation.
  *
  * @param {Object} call - `{ subject, userId, tier, model, promptType, clientVersion, turnId, now, turnLimitMs, turnCallCap,
- *   budgetMicros, graceMicros, ceilingMicros, window, margin, estimatedPromptTokens, maxTokens, reserveMicros }`; `turnId` null on a turn's first call
+ *   budgetMicros, graceMicros, ceilingMicros, window, margin, ratio, estimatedPromptTokens, maxTokens, reserveMicros }`; `turnId` null on a turn's first call
  * @returns {{ refusal: string, extra?: Object }|{ rowId: number, turnId: string }}
  */
 const admitCall = db.transaction((call) => {
@@ -72,7 +72,10 @@ const admitCall = db.transaction((call) => {
   if (spend >= limit) return { refusal: 'budget_exhausted', extra: { resetAt: resetAt(now) } };
 
   if (call.estimatedPromptTokens > call.window + call.margin) {
-    return { refusal: 'window_exceeded', extra: { window: call.window } };
+    return {
+      refusal: 'window_exceeded',
+      extra: { window: call.window, estimatedPromptTokens: call.estimatedPromptTokens, tokenRatio: call.ratio }
+    };
   }
 
   // The check runs here because a reservation that reaches the ceiling starts the pause.

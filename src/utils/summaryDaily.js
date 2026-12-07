@@ -24,6 +24,7 @@ const dayReader = (from, to, now) => {
   const failures = HostedUsageReport.failureDays(since, before);
   const provider = new Map(HostedProviderSpend.between(from, to).map((row) => [row.day, row.provider_micros]));
   const refusals = HostedRefusal.days(from, to);
+  const windowRefusals = HostedRefusal.windowDays(from, to);
   const installs = installReader(from, to);
   const pastRetention = retentionReader(now);
   const bugsFiled = new Map(Feedback.bugsFiledDays(since, before).map((row) => [row.day, row]));
@@ -41,6 +42,8 @@ const dayReader = (from, to, now) => {
     activeInstalls: installs(day),
     hostedAi: { ...usageFigures(day), providerMicros: provider.get(day) ?? null },
     refusals: pastRetention(day) ? null : refusals.filter((row) => row.day === day).map(({ code, count, accounts }) => ({ code, count, accounts })),
+    windowRefusals: pastRetention(day) ? null : windowRefusals.filter((row) => row.day === day)
+      .map(({ promptType, count, accounts }) => ({ promptType, count, accounts })),
     paused: Boolean(HostedPause.forDay(day)),
     bugsFiled: { bugs: bugsFiled.get(day)?.bugs ?? 0, crashes: bugsFiled.get(day)?.crashes ?? 0 }
   });

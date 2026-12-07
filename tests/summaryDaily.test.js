@@ -24,9 +24,9 @@ const callouts = (code, options) => daily(options).callouts.filter((entry) => en
 const calls = (day, count, fields = {}) => seedHostedCalls({ started_at: at(day), ...fields }, count);
 const settings = (fields) => Setting.set(HOSTED_AI, fields);
 
-const refusals = (day, code, count, userId = null) => {
+const refusals = (day, code, count, userId = null, promptType = null) => {
   for (let index = 0; index < count; index += 1) {
-    HostedRefusal.record({ userId, subject: null, tier: null, code, at: new Date(at(day)) });
+    HostedRefusal.record({ userId, subject: null, tier: null, code, promptType, at: new Date(at(day)) });
   }
 };
 
@@ -76,6 +76,7 @@ describe('the daily Summary', () => {
         failures: [{ failure: 'upstream_status', calls: 2 }, { failure: 'idle_limit', calls: 1 }]
       },
       refusals: [{ code: 'budget_exhausted', count: 3, accounts: 1 }],
+      windowRefusals: [],
       paused: true,
       bugsFiled: { bugs: 0, crashes: 0 }
     });
@@ -105,6 +106,25 @@ describe('the daily Summary', () => {
     expect(summary.callouts.map((entry) => entry.value)).toEqual([null, null]);
   });
 
+  it('lists the day’s window refusals by prompt type, none as null, and no other code', () => {
+    const user = createUser();
+    refusals(END, 'window_exceeded', 3, user.id, 'narration');
+    refusals(END, 'window_exceeded', 1, null, 'narration');
+    refusals(END, 'window_exceeded', 2, user.id, 'help');
+    refusals(END, 'window_exceeded', 1, user.id);
+    refusals(END, 'budget_exhausted', 4, user.id);
+    refusals(LAST_WEEK, 'window_exceeded', 5, user.id, 'thinking');
+
+    const summary = daily();
+
+    expect(summary.end.windowRefusals).toEqual([
+      { promptType: null, count: 1, accounts: 1 },
+      { promptType: 'help', count: 2, accounts: 1 },
+      { promptType: 'narration', count: 4, accounts: 1 }
+    ]);
+    expect(summary.weekBefore.windowRefusals).toEqual([{ promptType: 'thinking', count: 5, accounts: 1 }]);
+  });
+
   it('reads a day nobody called as zero, and counts it in the mean', () => {
     calls(END, 7);
 
@@ -128,6 +148,7 @@ describe('the daily Summary', () => {
 
     expect(summary.weekBefore.hostedAi).toMatchObject({ calls: null, turns: null, accounts: null, costMicros: null, failed: null, failures: null });
     expect(summary.weekBefore.refusals).toBeNull();
+    expect(summary.weekBefore.windowRefusals).toBeNull();
     expect(summary.mean.hostedAi.calls).toBe(2);
   });
 

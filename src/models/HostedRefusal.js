@@ -7,17 +7,30 @@ const HostedRefusal = {
   /**
    * Count one refusal on its UTC day's total: a new total, or one more on the existing one.
    *
-   * @param {Object} refusal - `{ userId, subject, tier, code, at }`; `subject` and `tier` may be null
+   * @param {Object} refusal - `{ userId, subject, tier, code, promptType, at }`; `subject`, `tier` and `promptType` may be null
    */
-  record: ({ userId, subject, tier, code, at }) => {
+  record: ({ userId, subject, tier, code, promptType, at }) => {
     const instant = at.toISOString();
     db.prepare(`
-      INSERT INTO hosted_refusals (day, user_id, subject, tier, code, count, first_at, last_at)
-      VALUES (@day, @userId, @subject, @tier, @code, 1, @instant, @instant)
-      ON CONFLICT (day, user_id, code, tier) DO UPDATE SET
+      INSERT INTO hosted_refusals (day, user_id, subject, tier, code, prompt_type, count, first_at, last_at)
+      VALUES (@day, @userId, @subject, @tier, @code, @promptType, 1, @instant, @instant)
+      ON CONFLICT (day, user_id, code, tier, prompt_type) DO UPDATE SET
         count = count + 1, last_at = excluded.last_at, subject = excluded.subject
-    `).run({ day: instant.slice(0, 10), userId, subject: subject ?? null, tier: tier ?? '', code, instant });
+    `).run({ day: instant.slice(0, 10), userId, subject: subject ?? null, tier: tier ?? '', code, promptType: promptType ?? '', instant });
   },
+
+  /**
+   * Window refusals per UTC day and prompt type from a day, with the distinct accounts. No type reads null.
+   *
+   * @param {string} sinceDay - 'YYYY-MM-DD', inclusive
+   * @param {string} [toDay] - 'YYYY-MM-DD', inclusive; no end by default
+   * @returns {{ day: string, promptType: string|null, count: number, accounts: number }[]}
+   */
+  windowDays: (sinceDay, toDay = '9999-12-31') => db.prepare(`
+    SELECT day, NULLIF(prompt_type, '') AS promptType, SUM(count) AS count, COUNT(DISTINCT user_id) AS accounts
+    FROM hosted_refusals WHERE code = 'window_exceeded' AND day >= ? AND day <= ?
+    GROUP BY day, prompt_type ORDER BY day, prompt_type
+  `).all(sinceDay, toDay),
 
   /**
    * Refusals per UTC day and code from a day, with the distinct accounts. An erased total counts, its account does not.

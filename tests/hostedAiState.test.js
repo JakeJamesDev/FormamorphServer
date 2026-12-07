@@ -153,7 +153,9 @@ describe('the hosted state route', () => {
       warnThresholds: [75, 90],
       breakdown: {},
       breakdownThreshold: 10,
-      acknowledged: []
+      acknowledged: [],
+      tokenRatio: 4,
+      largerTier: true
     });
     const reset = new Date(res.body.data.resetAt);
     expect([reset.getUTCDay(), reset.getUTCHours(), reset.getUTCMinutes()]).toEqual([1, 0, 0]);
@@ -263,6 +265,70 @@ describe('the hosted state route', () => {
 
     // 700 spent; 9,300 left at the 2,000 fallback.
     expect((await state(user)).body.data).toMatchObject({ turnsLeft: 4 });
+  });
+});
+
+describe('the window fit fields', () => {
+  const withWindows = (supporterWindow, plusWindow, topWindow) => Setting.set(HOSTED_AI, {
+    ...SETTINGS,
+    tiers: {
+      supporter: { ...SETTINGS.tiers.supporter, window: supporterWindow },
+      supporter_plus: { ...SETTINGS.tiers.supporter_plus, window: plusWindow },
+      supporter_top: { ...SETTINGS.tiers.supporter_top, window: topWindow }
+    }
+  });
+  const fields = async (user) => {
+    const { tokenRatio, largerTier } = (await state(user)).body.data;
+    return { tokenRatio, largerTier };
+  };
+
+  it('says a larger tier exists below the top tier, and none on the top tier', async () => {
+    expect(await fields(supporter('supporter'))).toEqual({ tokenRatio: 4, largerTier: true });
+    expect(await fields(supporter('supporter_plus'))).toEqual({ tokenRatio: 4, largerTier: true });
+    expect(await fields(supporter('supporter_top'))).toEqual({ tokenRatio: 4, largerTier: false });
+  });
+
+  it('counts only a higher tier whose window is strictly larger', async () => {
+    withWindows(4000, 4000, 2000);
+    expect((await fields(supporter('supporter'))).largerTier).toBe(false);
+
+    withWindows(4000, 4000, 4001);
+    expect((await fields(supporter('supporter'))).largerTier).toBe(true);
+  });
+
+  it('says no larger tier when the account tier has no window to compare', async () => {
+    const { supporter: _left, ...tiers } = SETTINGS.tiers;
+    Setting.set(HOSTED_AI, { ...SETTINGS, tiers });
+
+    expect(await state(supporter('supporter')).then((res) => res.body.data)).toMatchObject({ state: 'paused', largerTier: false });
+  });
+
+  it('carries a changed ratio on the next read', async () => {
+    Setting.set(HOSTED_AI, { ...SETTINGS, tokenRatio: 2.75 });
+
+    expect((await fields(supporter('supporter'))).tokenRatio).toBe(2.75);
+  });
+
+  it('carries both in the null state: no tier, no model, an unconfirmed pledge', async () => {
+    const pledge = account();
+    PatreonLink.link({ userId: pledge.id, patreonUserId: `p-${rnd()}`, tier: 'supporter_plus', pledgeStart: null, checkedAt: null });
+    const topPledge = account();
+    PatreonLink.link({ userId: topPledge.id, patreonUserId: `p-${rnd()}`, tier: 'supporter_top', pledgeStart: null, checkedAt: null });
+
+    expect(await state(account()).then((res) => res.body.data)).toMatchObject({ state: 'locked', window: null, tokenRatio: 4, largerTier: null });
+    expect(await state(pledge).then((res) => res.body.data)).toMatchObject({ state: 'unconfirmed', window: null, tokenRatio: 4, largerTier: true });
+    expect((await fields(topPledge)).largerTier).toBe(false);
+
+    Setting.set(HOSTED_AI, { ...SETTINGS, models: [], activeModel: null });
+    expect(await state(supporter('supporter')).then((res) => res.body.data)).toMatchObject({
+      state: 'paused', window: null, tokenRatio: 4, largerTier: true
+    });
+  });
+
+  it('reads a null ratio while the admin has not set one', async () => {
+    Setting.set(HOSTED_AI, { ...SETTINGS, tokenRatio: null });
+
+    expect(await state(supporter('supporter')).then((res) => res.body.data)).toMatchObject({ state: 'paused', tokenRatio: null, largerTier: true });
   });
 });
 

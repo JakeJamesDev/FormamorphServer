@@ -12,7 +12,7 @@ const PatreonLink = require('../src/models/PatreonLink');
 const HostedRefusal = require('../src/models/HostedRefusal');
 const { eraseUser } = require('../src/utils/eraseUser');
 const { sweepHostedUsage } = require('../src/utils/sweepHostedUsage');
-const { HOSTED_AI, REFUSALS, refusalBody } = require('../src/config/hostedAi');
+const { HOSTED_AI, REFUSALS, refusalBody, PROMPT_TYPE_HEADER } = require('../src/config/hostedAi');
 const { DAY_MS } = require('../src/config/time');
 
 /**
@@ -166,7 +166,7 @@ describe('refusal totals', () => {
 
     expect(stored()).toEqual([{
       id: expect.any(Number), day: today(), user_id: user.id, subject: 'p-looping', tier: 'supporter_plus', code: 'rate_limited',
-      count: 21, first_at: start.toISOString(), last_at: new Date(start.getTime() + 30 * 1000).toISOString()
+      prompt_type: '', count: 21, first_at: start.toISOString(), last_at: new Date(start.getTime() + 30 * 1000).toISOString()
     }]);
   });
 
@@ -192,6 +192,69 @@ describe('refusal totals', () => {
 
     expect(logged).toHaveBeenCalledTimes(2);
     expect(logged).toHaveBeenCalledWith('Hosted refusal record failed:', expect.any(Error));
+  });
+});
+
+describe('window refusals by prompt type', () => {
+  // 'Hello' as one user message is 35 characters of JSON, so 9 tokens at the ratio of 4.
+  const tooSmall = () => configure({ tiers: { ...SETTINGS.tiers, supporter: { window: 5, budget: BUDGET } } });
+  const sendTyped = (user, promptType) => {
+    const req = request(app).post(ROUTE).set(authHeader(user));
+    if (promptType !== undefined) req.set(PROMPT_TYPE_HEADER, promptType);
+    return req.send(chat());
+  };
+  const totals = () => stored().map(({ code, prompt_type: promptType, count }) => ({ code, promptType, count }));
+
+  it('answers with the window, the estimate and the ratio, and the message unchanged', async () => {
+    tooSmall();
+
+    const res = await sendTyped(supporter(), 'narration');
+
+    expect(res.status).toBe(413);
+    expect(res.body).toEqual({ ...refusalBody('window_exceeded'), window: 5, estimatedPromptTokens: 9, tokenRatio: 4 });
+  });
+
+  it('merges two refusals of one type, one account, one day into a total of 2', async () => {
+    tooSmall();
+    const user = supporter();
+
+    await sendTyped(user, 'narration');
+    await sendTyped(user, 'narration');
+    await sendTyped(user, 'help');
+
+    expect(totals()).toEqual([
+      { code: 'window_exceeded', promptType: 'narration', count: 2 },
+      { code: 'window_exceeded', promptType: 'help', count: 1 }
+    ]);
+  });
+
+  it('stores no type as the empty string and merges it, an unknown type included', async () => {
+    tooSmall();
+    const user = supporter();
+
+    await sendTyped(user);
+    await sendTyped(user, 'notAPromptType');
+
+    expect(totals()).toEqual([{ code: 'window_exceeded', promptType: '', count: 2 }]);
+  });
+
+  it('records a narratedMove refusal as narratedMove', async () => {
+    tooSmall();
+
+    await sendTyped(supporter(), 'narratedMove');
+
+    expect(totals()).toEqual([{ code: 'window_exceeded', promptType: 'narratedMove', count: 1 }]);
+  });
+
+  it('keeps no type on any other refusal', async () => {
+    configure({ perMinuteLimit: 1 });
+    const user = supporter();
+    await sendTyped(user, 'narration');
+
+    await sendTyped(user, 'narration');
+    await sendTyped(user, 'help');
+
+    expect(totals()).toEqual([{ code: 'rate_limited', promptType: '', count: 2 }]);
   });
 });
 
@@ -317,5 +380,25 @@ describe('the hostedRefusals schema step', () => {
       .toEqual([['day', 'user_id', 'code', 'tier']]);
     expect(fresh.prepare('PRAGMA foreign_key_list(hosted_refusals)').all()).toEqual([]);
     fresh.close();
+  });
+});
+
+describe('the hostedRefusalPromptType schema step', () => {
+  it('adds the type to a table that already holds totals, keys on it, and runs once', () => {
+    const live = new Database(':memory:');
+    require('../src/schema/steps/hostedRefusals').apply(live);
+    live.prepare(`
+      INSERT INTO hosted_refusals (day, user_id, subject, tier, code, count, first_at, last_at)
+      VALUES ('2026-12-01', 'u1', 'p1', 'supporter', 'window_exceeded', 3, 'a', 'b')
+    `).run();
+    const step = require('../src/schema/steps/hostedRefusalPromptType');
+
+    expect(step.apply(live)).toBe(true);
+    expect(step.apply(live)).toBe(false);
+    expect(live.prepare('SELECT prompt_type, count FROM hosted_refusals').all()).toEqual([{ prompt_type: '', count: 3 }]);
+    const unique = live.prepare('PRAGMA index_list(hosted_refusals)').all().filter((index) => index.unique && index.origin === 'c');
+    expect(unique.map((index) => live.prepare(`PRAGMA index_info(${index.name})`).all().map((column) => column.name)))
+      .toEqual([['day', 'user_id', 'code', 'tier', 'prompt_type']]);
+    live.close();
   });
 });

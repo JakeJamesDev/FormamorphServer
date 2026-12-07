@@ -405,6 +405,9 @@ signed-in account. None returns a dollar amount to a player.
 (`narration`, `choices`, `statUpdates` and so on).
 - A known type is stored on the usage row. An absent or unknown one is stored as null, and the call is still admitted.
 - The header is in CORS allowed headers and never goes upstream.
+- A `window_exceeded` refusal keeps the type on its Refusal total; every other refusal stores none.
+
+**Window refusal.** A prompt over the window plus `tokenMargin` gets `413 { success, code: "window_exceeded", error, window, estimatedPromptTokens, tokenRatio }`. The estimate is the characters of the upstream messages and tools as JSON, divided by `tokenRatio` and rounded up.
 
 **`GET /api/hosted-ai/state`** answers `200 { success, data }` for any signed-in account:
 
@@ -416,6 +419,8 @@ signed-in account. None returns a dollar amount to a player.
 | `turnLimitSeconds` | Seconds a turn id stays valid after its first call: the `turnLimitSeconds` setting. `null` with no config. |
 | `maxTokens` | The cap on a call's `max_tokens`. |
 | `tokenMargin` | Tokens added to the window before `window_exceeded`. |
+| `tokenRatio` | Characters per token in the window estimate: the `tokenRatio` setting, or `null` while it is unset. Filled in every state. |
+| `largerTier` | Whether a tier ranked above the account's has a larger configured window. `false` on the top tier, `null` with no tier. Filled in every state. |
 | `model` | `{ id, capabilities }` of the active model. `id` changes when the admin switches model, so a client caches capability by it. |
 | `percentUsed` | Whole percent of this UTC week's allowance (the week starts Monday 00:00 UTC), 0 to 100. |
 | `turnsLeft` | About how many turns the allowance still buys, or `null`. It divides what remains by the average cost of the subject's recent turns, summed by turn id. Only turns with a narration call count. With fewer settled narration turns than `turnSample.min` it uses the tier's `turnCost`. |
@@ -425,7 +430,7 @@ signed-in account. None returns a dollar amount to a player.
 | `breakdownThreshold` | The share, in whole percent, at which a client names a single prompt under its group: the `breakdownThreshold` setting (1 to 100), or the server default `10` while it is unset. |
 | `acknowledged` | Warning thresholds this account acknowledged this week. |
 
-With `locked`, `unconfirmed`, `age-gate` or `paused` for want of a model, every field but `tier` and `state` is `null` (`breakdown` and `breakdownThreshold` too) and
+With `locked`, `unconfirmed`, `age-gate` or `paused` for want of a model, every field but `tier`, `state`, `tokenRatio` and `largerTier` is `null` (`breakdown` and `breakdownThreshold` too) and
 `acknowledged` is `[]`. A `paused` day keeps every field filled.
 
 **`POST /api/hosted-ai/warnings/:threshold/ack`** acknowledges a warning for the current UTC week, for this

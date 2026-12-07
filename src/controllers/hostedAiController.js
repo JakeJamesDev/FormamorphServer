@@ -17,12 +17,15 @@ const { recordedVersion } = require('../config/clientVersion');
 
 /**
  * Answer a refusal and count it on its Refusal total. `upstream_error` is a provider failure, not a refusal.
- * A failed count never changes the answer.
+ * A failed count never changes the answer. Only a window refusal keeps its prompt type.
  */
 const refuse = (req, res, code, extra = {}) => {
   if (code !== 'upstream_error') {
     try {
-      HostedRefusal.record({ userId: req.user.id, subject: req.hosted?.subject, tier: req.hosted?.tier, code, at: new Date() });
+      const promptType = code === 'window_exceeded' ? promptTypeOf(req.get(PROMPT_TYPE_HEADER)) : null;
+      HostedRefusal.record({
+        userId: req.user.id, subject: req.hosted?.subject, tier: req.hosted?.tier, code, promptType, at: new Date()
+      });
     } catch (error) {
       // A database error carries no player text.
       console.error('Hosted refusal record failed:', error);

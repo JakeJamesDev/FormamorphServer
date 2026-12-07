@@ -88,7 +88,7 @@ const PROMPT_TYPE_HEADER = 'X-Formamorph-Prompt-Type';
 
 /** Every prompt type a usage row can record. */
 const PROMPT_TYPES = Object.freeze([
-  'narration',
+  'narration', 'narratedMove',
   'thinking', 'director', 'character', 'storyboard',
   'choices',
   'statUpdates', 'locationChange', 'entityLocation', 'discoverEntity', 'timePassed', 'openingTime', 'weather', 'sceneTags',
@@ -245,6 +245,12 @@ const validateTiers = (tiers) => {
   return null;
 };
 
+/** A tier's `{ window, budget, turnCost }` from a `hosted_ai` setting value, or null. */
+const tierLimitsOf = (settings, tier) => {
+  const limits = isPlainObject(settings?.tiers) && Object.hasOwn(settings.tiers, tier) ? settings.tiers[tier] : null;
+  return isPlainObject(limits) ? limits : null;
+};
+
 /** No model and no limits until an admin writes them, so an unconfigured proxy refuses every call. */
 const HOSTED_AI_DEFAULT = Object.freeze({
   models: [],
@@ -286,6 +292,7 @@ module.exports = {
   MICROS_PER_DOLLAR,
   usageRetentionCutoff,
   TIER_KEYS,
+  tierLimitsOf,
   TURN_HEADER,
   USAGE_HEADER,
   REFUSALS,
