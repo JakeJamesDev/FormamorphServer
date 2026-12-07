@@ -1,6 +1,7 @@
 # Spec: Member Status
 
-Status: ready-for-agent
+Status: done
+Status note: Closed 2026-12-06. Tickets 01–05, last landing 3699f73. Review: spec text corrected; four findings fixed in 4b4dee7. Gates green on 2026-12-06: 4,755 tests in 55.0 s. Not deployed: the two fixes after the landings (5cbbcab, 4b4dee7).
 Spec session: member-status — spec
 
 ## Problem Statement
@@ -133,12 +134,14 @@ The work ships in four parts, in this order:
 
 ### Pledge event totals
 
-- Counts per UTC day, with no id, stored with the Supporter totals: pledge starts, cancel requests (`pledge_delete`), upgrades, downgrades, and declined charges (a charge event with payment status `Declined`).
+- Counts per UTC day, with no id, stored with the Supporter totals: pledge starts, cancel requests (`pledge_delete`), upgrades, downgrades, and declined charges (an event with payment status `Declined`).
 - Each history read rewrites the counts for every day its events cover, today included. A day with no event in a covered range reads zero. A day before the first event reads null.
 - Nothing is stored while `tier_history` is off. The history read is not made at all then (ruling 8).
 - A declined charge is any event with payment status `Declined`, whatever its type. The live read saw five event types (`pledge_start`, `subscription`, `pledge_delete`, `pledge_upgrade`, `pledge_downgrade`) but did not join the type to the payment status. An unknown type is counted as nothing (ruling 9).
 - The day of the last successful history read is a Setting that staff cannot change (ruling 10).
 - A member read that a webhook delivery voids starts no history read (ruling 11).
+- A read with no events, or one whose earliest event is later than before, clears the stored days before its first event. Those days read null again.
+- A weekly week entry of the totals carries `coveredFrom` and `coveredThrough`: the first and the last day of the week that a read covered.
 
 ### Summaries
 
@@ -146,14 +149,16 @@ The work ships in four parts, in this order:
 - The weekly Summary gains:
   - The same counts at the end of the week and at the end of the week before.
   - The week's Pledge event totals against the week before.
-  - Cancel requests per month, over the months the Summary already reports.
+  - Cancel requests per month, over the 12 calendar months that end with the end month.
   - **Pending cancels**: each link in `pending_cancel`, labeled `p1`, `p2`, ..., with its Tier, its tenure range, its Paid-through date as a day, and the same 14-day Formamorph AI use figures as a canceled supporter. No account, no Patreon user id, no username.
 - A count with no stored day is null, never zero.
 - A server without Patreon set up keeps a null section.
+- The Summary script reads the env file before it loads any config, so the Patreon setup in that file counts.
 - The daily counts sit inside the Patreon section, as one entry with the end day, the week before, and the mean. The rest of that section still ignores the end day (ruling 2).
 - The mean of a figure covers the 7 days that end on the end day. A day with no stored count is skipped, and the mean is null when no day has one (ruling 3).
 - A day stored before this feature has members and linked counts and null status counts (ruling 4).
 - The weekly status counts sit in the existing supporters entries of the week and the week before, beside the members and linked counts. They are not a new section (ruling 6).
+- The weekly history weeks carry the same status counts, so the report can show their trend (ruling 18).
 - The weekly Summary has the `former` count. The daily Summary does not (ruling 7).
 - A `pending_cancel` member with no mapped Tier is in no per-Tier count, the same as the members per Tier (ruling 5).
 
@@ -204,5 +209,6 @@ A good test here drives the feature from outside and reads what a consumer reads
 - Two points were not confirmed and belong to the first tickets that touch them:
   - That every `active_patron` with no charge is gifted. The read counted the same number of each but did not join them.
   - That the next charge date of a `pending_cancel` member is the day its access ends.
+- The first history read in production succeeded on 2026-12-06 and stored event totals from 2025-09-17. The real reply needs no `user` include.
 - Whether a Patreon webhook delivery fires on a cancel request was not tested. The hourly read does not depend on it.
 - Patreon's own member export marks a canceled member's Tier as "Free" in some rows and keeps the paid Tier in others. The API fields above do not have that split, so the export is not a reference for the counts.
