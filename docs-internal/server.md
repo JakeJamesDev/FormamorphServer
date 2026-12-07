@@ -1536,6 +1536,12 @@ The scheduled task in the Claude desktop app, weekly on Monday at 06:00 local, b
 
 ## Deploy log
 
+- **2026-12-07** — deployed `36c8cf4`: member status close-review fixes in the Patreon helpers and the
+  summary script, which now reads the env file before it loads its config. All 4,755 tests passed in 57.0 s
+  (61 s wall). No new env key, schema step or policy change, so no backup. Service active with zero
+  restarts, boot logged `Server running on port` after `SIGTERM` with no stack trace, public route 200.
+  `npm ci` again warned that `better-sqlite3`'s install script was not run.
+
 - **2026-12-06** — deployed `3699f73`: text corrections with review, moderation and the contributor
   agreement; Formamorph AI calls through one Call module; listing edits through one module; Patreon member
   status in links, the daily and weekly summaries and their callouts. All 4,754 tests passed in 52.2 s (54 s
