@@ -88,6 +88,7 @@ const STEPS = [
   require('./steps/translationModeration'),
   require('./steps/linkMemberStatus'),
   require('./steps/hostedRefusalPromptType'),
+  require('./steps/accountLanguage'),
   require('./indexes')
 ];
 

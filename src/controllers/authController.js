@@ -34,6 +34,7 @@ const accountSummary = (user) => ({
   suspendedUntil: user.suspended_until,
   accountType: user.account_type,
   avatarUrl: avatarUrlFor(user.avatar_file),
+  language: user.language ?? null,
   usernameRename: usernameRename(user)
 });
 

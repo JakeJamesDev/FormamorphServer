@@ -9,6 +9,7 @@
  */
 
 const { DAY_MS } = require('./time');
+const { isLanguageTag } = require('./languageTag');
 
 /** The setting that gates collection. */
 const ACTIVE_INSTALLS = 'active_installs';
@@ -31,9 +32,6 @@ const NO_CLIENT = Object.freeze({
 /** What a send stores for a language it did not carry or that failed its check. */
 const UNKNOWN_LANGUAGE = 'unknown';
 
-/** A language code with an optional region: `fr`, `pt-BR`, `es-419`. At most 7 characters. */
-const DEVICE_LANGUAGE = /^[a-z]{2,3}(-[A-Z]{2}|-[0-9]{3})?$/;
-
 /** The client's AI Language suggestions as ISO 639-1 codes, and `other` for anything typed. */
 const AI_LANGUAGES = new Set([
   'en', 'es', 'fr', 'de', 'it', 'pt', 'nl', 'ru', 'pl', 'uk', 'zh', 'ja', 'ko', 'ar', 'hi', 'tr', 'vi', 'id',
@@ -50,7 +48,7 @@ const sentLanguages = (body) => {
   const { deviceLanguage, aiLanguage } = body !== null && typeof body === 'object' ? body : {};
 
   return {
-    deviceLanguage: typeof deviceLanguage === 'string' && DEVICE_LANGUAGE.test(deviceLanguage) ? deviceLanguage : UNKNOWN_LANGUAGE,
+    deviceLanguage: isLanguageTag(deviceLanguage) ? deviceLanguage : UNKNOWN_LANGUAGE,
     aiLanguage: typeof aiLanguage === 'string' && AI_LANGUAGES.has(aiLanguage) ? aiLanguage : UNKNOWN_LANGUAGE
   };
 };

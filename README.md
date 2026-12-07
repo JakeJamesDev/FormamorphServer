@@ -570,9 +570,10 @@ Node's own `require` for that reason; take `app` and `db` from there.
 
 ### User Management
 - `GET /api/users/:id/worlds` - Get worlds created by a specific user (accepts `?kind=`)
-- `GET /api/users/me` - Get current user profile
+- `GET /api/users/me` - Get current user profile, with its `language` (null until reported)
+- `PUT /api/users/me/language` - Report the client's UI Language as the Account Language: body `{ "language": "ru" }`, a language code with an optional region (`pt-BR`, `es-419`). The last report wins. Answers `{ success, language }`; anything else answers 400 `ACCOUNT_LANGUAGE_INVALID`. `GET /api/auth/me` also carries `language`
 - `GET /api/users/me/worlds` - Get worlds created by the current user (accepts `?kind=`)
-- `GET /api/users` - Get all users (admin only)
+- `GET /api/users` - Get all users (staff only). Each row carries `language`, the Account Language or null; `email` is for admins only
 - `PUT /api/users/:id/status` - Update user status and account type (admin only)
 - `GET /api/users/:id/mail-history` - One account's mail, newest first, and its marker (staff only): `{ emailMarker, emailMarkedAt, mails: [{ kind, status, sentAt, statusAt, bounceType? }] }`. `bounceType` (`hard` or `soft`) is on bounced rows only. No address and no SES message id
 - `DELETE /api/users/:id/email-marker` - Take the address off the SES suppression list, then clear the marker (staff; a mod cannot clear an admin's). Answers `{ cleared }`: `false` for an unmarked account. Verification stays removed. A failed SES call answers 502 `MAIL_PROVIDER_FAILED` and keeps the marker. Each clear writes `email_marker_cleared` to the audit log

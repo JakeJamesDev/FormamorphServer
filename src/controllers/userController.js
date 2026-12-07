@@ -18,6 +18,8 @@ const Signal = require('../models/Signal');
 const AddressBlock = require('../models/AddressBlock');
 const { ASSIGNABLE_ROLES, STAFF_PROTECTED, canModerate, isAdmin, roleOf } = require('../config/roles');
 const { PLACEHOLDER_ID } = require('../config/accountDeletion');
+const { isLanguageTag } = require('../config/languageTag');
+const { sendCodedError } = require('../utils/codedError');
 const { MIN_SUSPENSION_DAYS, MAX_SUSPENSION_DAYS, validSuspensionDays, suspensionEnd } = require('../config/suspension');
 
 /**
@@ -66,6 +68,8 @@ exports.getUsers = async (req, res, next) => {
         accountType: user.account_type,
         // When an admin made them a trusted author; null when not.
         trustedAt: user.trusted_at,
+        // The Account Language; null until the client reports one.
+        language: user.language,
         avatarUrl: avatarUrlFor(user.avatar_file),
         createdAt: user.created_at,
         updatedAt: user.updated_at,
@@ -104,9 +108,31 @@ exports.getMe = async (req, res, next) => {
         suspendedUntil: user.suspended_until,
         accountType: user.account_type,
         avatarUrl: avatarUrlFor(user.avatar_file),
+        language: user.language,
         createdAt: user.created_at
       }
     });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * @desc    Report the UI Language the client shows, as the Account Language. The last report wins.
+ * @route   PUT /api/users/me/language
+ * @access  Private
+ */
+exports.setMyLanguage = async (req, res, next) => {
+  try {
+    const language = req.body?.language;
+    if (!isLanguageTag(language)) {
+      return sendCodedError(res, 400, {
+        code: 'ACCOUNT_LANGUAGE_INVALID', error: 'This is not a language tag.', params: {}
+      });
+    }
+
+    User.setLanguage(req.user.id, language);
+    res.status(200).json({ success: true, language });
   } catch (error) {
     next(error);
   }

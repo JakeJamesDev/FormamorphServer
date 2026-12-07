@@ -136,6 +136,7 @@ The words the code uses, so a reader and a reviewer mean the same thing by them.
 | **Version zero** | What a request with no readable build counts as. It is below every minimum, so a build too old to send the header is refused exactly like a build too old for the feature. |
 | **Minimum** | The version a route needs, with the feature name to show the player. Below it the server answers `426` with `CLIENT_UPDATE_REQUIRED`; a route with no minimum is untouched. |
 | **Route key** | How a minimum names its route: a method, a space, and a path, as in `POST /api/reports`. It covers that path and everything under it, so one entry gates a feature rather than each endpoint. |
+| **Account Language** | The language a signed-in client's interface last reported it shows, as a language code with an optional region (`ru`, `pt-BR`). The last report wins; null until the first. Staff and the owner read it; nobody else does. It goes when the account is erased. Not the **Device Language**, which is anonymous and rides on the Daily Send. |
 
 ## Active installs
 

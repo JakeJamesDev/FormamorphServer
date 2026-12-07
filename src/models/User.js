@@ -56,7 +56,17 @@ const User = {
   findById: (id) => {
     // `token_version` is here so a caller minting a token signs the current generation; every response
     // builds its own DTO field by field, so it never reaches a client.
-    return db.prepare('SELECT id, username, username_rename_required, email, email_verified_at, email_set_at, email_marker, email_marked_at, status, suspended_until, account_type, trusted_at, supporter_content_revoked_at, avatar_file, avatar_updated_at, feed_seen_at, token_version, created_at, updated_at FROM users WHERE id = ?').get(id);
+    return db.prepare('SELECT id, username, username_rename_required, email, email_verified_at, email_set_at, email_marker, email_marked_at, status, suspended_until, account_type, trusted_at, supporter_content_revoked_at, language, avatar_file, avatar_updated_at, feed_seen_at, token_version, created_at, updated_at FROM users WHERE id = ?').get(id);
+  },
+
+  /**
+   * Store the Account Language. The last report wins.
+   *
+   * @param {string} id - User ID
+   * @param {string} language - A checked language tag
+   */
+  setLanguage: (id, language) => {
+    db.prepare('UPDATE users SET language = ? WHERE id = ?').run(language, id);
   },
 
   /**
@@ -557,7 +567,7 @@ const User = {
       LEFT JOIN policies pp ON pp.id = pa.policy_id
     `;
 
-    let query = `SELECT u.id, u.username, u.email, u.status, u.suspended_until, u.account_type, u.trusted_at, u.avatar_file, u.created_at, u.updated_at ${from}`;
+    let query = `SELECT u.id, u.username, u.email, u.status, u.suspended_until, u.account_type, u.trusted_at, u.language, u.avatar_file, u.created_at, u.updated_at ${from}`;
     let countQuery = `SELECT COUNT(*) as count ${from}`;
     // The reserved `[deleted user]` row is left out of every page and every count. It is where a departed
     // account's work is parked rather than somebody staff have business with, and listing it would only

@@ -63,6 +63,8 @@ const apply = (database) => {
       trusted_at TEXT,
       -- When staff took this account's access to Supporter content away. Null when it has access.
       supporter_content_revoked_at TEXT,
+      -- The Account Language: the UI Language the client last reported. Null until a report.
+      language TEXT,
       -- Set when the name breaks the username rule or is a newer case twin; the rename route clears it.
       username_rename_required INTEGER NOT NULL DEFAULT 0,
       -- The name folded for every lookup; see \`foldedUsernameSql\`.

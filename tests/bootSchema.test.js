@@ -302,7 +302,7 @@ describe('the schema step', () => {
     const seeded = fresh.prepare("SELECT * FROM policies WHERE id = 'privacy_policy'").get();
     expect(seeded.enabled).toBe(0);
     expect(seeded.acceptance_version).toBe(2);
-    expect(seeded.body).toContain('**Last updated: 5 December 2026**');
+    expect(seeded.body).toContain('**Last updated: 7 December 2026**');
     expect(seeded.body).toContain('**Your email address is optional.**');
     expect(seeded.body).toContain('**Your text corrections.**');
     expect(seeded.body).toContain('Once verified, it can also receive password-reset links.');
@@ -524,6 +524,17 @@ describe('the schema step', () => {
 
     expect(migrate(legacy)).toContain('trustedAt');
     expect(legacy.prepare("SELECT trusted_at FROM users WHERE id = 'u1'").get()).toEqual({ trusted_at: null });
+    expect(migrate(legacy)).toEqual([]);
+
+    legacy.close();
+  });
+
+  it('gives every existing account an empty Account Language', () => {
+    const legacy = oldestDatabase();
+    legacy.prepare("INSERT INTO users (id, username, password) VALUES ('u1', 'author', 'x')").run();
+
+    expect(migrate(legacy)).toContain('accountLanguage');
+    expect(legacy.prepare("SELECT language FROM users WHERE id = 'u1'").get()).toEqual({ language: null });
     expect(migrate(legacy)).toEqual([]);
 
     legacy.close();

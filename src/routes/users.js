@@ -4,7 +4,7 @@ const {
   setMyAvatar, removeMyAvatar, removeUserAvatar, getUserProfile, getUserProfileByUsername,
   followUser, unfollowUser, getFollowing, getNotifications, getNotificationCount,
   getUserLikes, clearUserLikes, getLinkedAccounts, claimAnonymousLikes, trustUser, untrustUser,
-  revokeSupporterAccess, restoreSupporterAccess
+  revokeSupporterAccess, restoreSupporterAccess, setMyLanguage
 } = require('../controllers/userController');
 const {
   startPatreonLink, confirmPatreonLink, getPatreonStatus, setPatreonFlair, unlinkPatreon
@@ -39,6 +39,9 @@ router.get('/me/notifications/unread-count', protect, getNotificationCount);
 // somebody's ID.
 router.put('/me/avatar', avatarJson, protect, setMyAvatar);
 router.delete('/me/avatar', protect, removeMyAvatar);
+
+// Report the UI Language as the Account Language. Ahead of the `/:id` routes, like the rest of `/me`.
+router.put('/me/language', smallJson, protect, setMyLanguage);
 
 // Take the hearts this Install pressed while signed out. POST rather than PUT: it is not a state the
 // caller sets and could set again to the same effect, it is a move, and it reports how much it moved.
