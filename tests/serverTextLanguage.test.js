@@ -182,8 +182,8 @@ describe('event notice language', () => {
     const reader = createUser({ username: name('results') });
     setAccountLanguage(reader, 'qaa');
     const row = (place, worldName, authorName) => ({ place, world_name: worldName, author_name: authorName });
-    announceResults(contest(), [row(1, 'Sedge Landing', 'ilse'), row(2, 'Fen Gate', 'oren'), row(2, 'Reed Hall', 'mara'),
-      row(2, 'Mire Steps', 'tove'), row(3, 'Low Ford', 'ash')]);
+    // No tie here: qaa has no list rules of its own, so a joined place would read in the host's locale.
+    announceResults(contest(), [row(1, 'Sedge Landing', 'ilse'), row(2, 'Fen Gate', 'oren'), row(3, 'Low Ford', 'ash')]);
 
     const [results] = await inbox(reader);
     expect(results.subject).toBe('QAA Spring Build results');
@@ -191,8 +191,8 @@ describe('event notice language', () => {
       'QAA Spring Build judged.',
       [
         'QAA gold — Sedge Landing (QAA by ilse)',
-        'QAA silver — Fen Gate (QAA by oren) / Reed Hall (QAA by mara) QAA-and Mire Steps (QAA by tove)',
-        'Third place — Low Ford (QAA by ash)'
+        'QAA silver — Fen Gate (QAA by oren)',
+        'Third place: Low Ford (QAA by ash)'
       ].join('\n'),
       'QAA congratulations.'
     ].join('\n\n'));
@@ -210,6 +210,93 @@ describe('event notice language', () => {
     const [closing] = await inbox(reader);
     expect({ subject: closing.subject, body: closing.body })
       .toEqual({ subject: 'Spring Build is closed', body: 'Judging starts Monday.' });
+  });
+});
+
+describe('Russian notices from the shipped catalog', () => {
+  const Message = require('../src/models/Message');
+
+  beforeAll(() => setCatalogRoots(DEFAULT_ROOTS));
+  afterAll(() => setCatalogRoots([TEST_ROOT, ...DEFAULT_ROOTS]));
+
+  const russianReader = () => {
+    const user = createUser({ username: name('ru') });
+    setAccountLanguage(user, 'ru');
+    return user;
+  };
+
+  /** A notice row as an earlier build stored it: its kind and its values, with English text beside them. */
+  const storedNotice = (recipient, noticeKind, noticeParams) => Message.create({
+    senderId: null, recipientId: recipient.id, subject: 'English subject', body: 'English body', noticeKind, noticeParams
+  });
+
+  const readOne = async (user) => {
+    const [notice] = await inbox(user);
+    return { subject: notice.subject, body: notice.body };
+  };
+
+  it('writes a report notice as one whole sentence per target kind', async () => {
+    const reporter = russianReader();
+    storedNotice(reporter, 'reportResolved', { outcome: 'actioned', targetKind: 'listing', targetName: 'Sedge Landing', note: 'Staff note.' });
+
+    expect(await readOne(reporter)).toEqual({
+      subject: 'Ваша жалоба: приняты меры',
+      body: 'Спасибо за жалобу на публикацию «Sedge Landing». Мы её рассмотрели и приняли меры.\n\nStaff note.'
+    });
+  });
+
+  it.each([
+    ['comment', 'Buy boots', 'Спасибо за жалобу на комментарий «Buy boots». Мы её рассмотрели и не нашли нарушений правил.'],
+    ['profile', null, 'Спасибо за жалобу на профиль. Мы её рассмотрели и не нашли нарушений правил.'],
+    ['world', 'Odd', 'Спасибо за жалобу на материал «Odd». Мы её рассмотрели и не нашли нарушений правил.']
+  ])('reads a stored dismissed %s notice', async (targetKind, targetName, body) => {
+    const reporter = russianReader();
+    storedNotice(reporter, 'reportResolved', { outcome: 'dismissed', targetKind, targetName, note: null });
+
+    expect(await readOne(reporter)).toEqual({ subject: 'Ваша жалоба рассмотрена', body });
+  });
+
+  it('writes the podium a place per line, a tie joined by the Russian list rules', async () => {
+    const reader = russianReader();
+    const row = (place, worldName, authorName) => ({ place, world_name: worldName, author_name: authorName });
+    storedNotice(reader, 'eventResults', {
+      title: 'Spring Build',
+      placements: [row(1, 'Sedge Landing', 'ilse'), row(2, 'Fen Gate', 'oren'), row(2, 'Reed Hall', 'mara'),
+        row(2, 'Mire Steps', 'tove'), row(3, 'Low Ford', 'ash')]
+    });
+
+    expect(await readOne(reader)).toEqual({
+      subject: 'Конкурс «Spring Build»: результаты',
+      body: [
+        'Судейство конкурса «Spring Build» завершено.',
+        [
+          'Первое место: Sedge Landing (автор — ilse)',
+          'Второе место: Fen Gate (автор — oren), Reed Hall (автор — mara) и Mire Steps (автор — tove)',
+          'Третье место: Low Ford (автор — ash)'
+        ].join('\n'),
+        'Поздравляем и благодарим всех, кто участвовал.'
+      ].join('\n\n')
+    });
+  });
+
+  it('reads a stored closing notice', async () => {
+    const reader = russianReader();
+    storedNotice(reader, 'eventClosed', { title: 'Spring Build' });
+
+    expect(await readOne(reader)).toEqual({
+      subject: 'Конкурс «Spring Build» закрыт',
+      body: 'Приём работ на конкурс «Spring Build» закончился, началось судейство. Результаты объявят здесь.'
+    });
+  });
+
+  it('reads a stored cancel notice', async () => {
+    const reader = russianReader();
+    storedNotice(reader, 'eventCanceled', { title: 'Spring Build' });
+
+    expect(await readOne(reader)).toEqual({
+      subject: 'Конкурс «Spring Build» отменён',
+      body: 'Конкурс «Spring Build» отменён и больше не проводится.'
+    });
   });
 });
 

@@ -54,6 +54,25 @@ const accountMailHtml = ({ lead, label, link, note, fallback }) => {
   ].join('\n');
 };
 
+/** One mail kind's text in a language. */
+const mailText = (language, kind) => {
+  switch (kind) {
+    case 'verify': return {
+      subject: text(language, 'accountMail.verify.subject'),
+      lead: text(language, 'accountMail.verify.lead'),
+      button: text(language, 'accountMail.verify.button'),
+      note: text(language, 'accountMail.verify.note')
+    };
+    case 'reset': return {
+      subject: text(language, 'accountMail.reset.subject'),
+      lead: text(language, 'accountMail.reset.lead'),
+      button: text(language, 'accountMail.reset.button'),
+      note: text(language, 'accountMail.reset.note')
+    };
+    default: throw new Error(`No account mail kind ${kind}`);
+  }
+};
+
 /**
  * One account mail in the recipient's language: their Account Language, then the request's, then English.
  *
@@ -67,17 +86,15 @@ const accountMailHtml = ({ lead, label, link, note, fallback }) => {
  */
 const sendAccountMail = async ({ userId, email, kind, link, requestLanguage = null }) => {
   const language = pickLanguage({ account: User.findById(userId)?.language, request: requestLanguage });
-  const say = (key) => text(language, `accountMail.${kind}.${key}`);
-  const lead = say('lead');
-  const note = say('note');
+  const { subject, lead, button, note } = mailText(language, kind);
 
   await sendMail({
     to: email,
     userId,
     kind,
-    subject: say('subject'),
+    subject,
     text: [lead, '', link, '', note].join('\n'),
-    html: accountMailHtml({ lead, label: say('button'), link, note, fallback: text(language, 'accountMail.linkFallback') })
+    html: accountMailHtml({ lead, label: button, link, note, fallback: text(language, 'accountMail.linkFallback') })
   });
 };
 

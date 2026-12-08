@@ -686,7 +686,7 @@ describe('announcing a contest’s results', () => {
     expect(announcement.body.match(/First place:/g)).toHaveLength(1);
   });
 
-  it('reads three tied worlds as a list, with only the last one joined by “and”', async () => {
+  it('reads three tied worlds as a list, with the last one joined by “, and”', async () => {
     const { event, entrants, ids } = await judgeableMany(3);
     for (let i = 0; i < ids.length; i += 1) publishedAt(ids[i], `2025-11-0${i + 1}T00:00:00.000Z`);
 
@@ -696,7 +696,7 @@ describe('announcing a contest’s results', () => {
 
     expect(announcement.body).toContain(
       `First place: Entry 1 by ${entrants[0].username}, Entry 2 by ${entrants[1].username}`
-      + ` and Entry 3 by ${entrants[2].username}`
+      + `, and Entry 3 by ${entrants[2].username}`
     );
   });
 

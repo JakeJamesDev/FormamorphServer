@@ -1123,6 +1123,14 @@ Invoke-WebRequest -UseBasicParsing https://api.formamorph.ai/api/coref-contribut
 - **Missing key:** falls back to the English key. A key English lacks throws.
 - **Values and plurals:** `{{name}}` takes a value. A `count` value picks `key_<form>` by `Intl.PluralRules(language)`,
   then the plain key.
+- **Whole sentences:** each sentence holds its phrase as written, one key per kind, picked in a written-out
+  `switch` (`reportNotice.<outcome>.named.<kind>`, `eventNotice.results.firstPlace`). Never pass a translated
+  phrase into another sentence: Russian nouns change case with the sentence around them.
+- **Every key written out:** never build a key from a runtime value. The client's test gate finds a key's tests by
+  searching for it.
+- **Lists** join through `Intl.ListFormat(language, { type: 'conjunction' })`, never through separator keys.
+- **Stored notices** keep their values, not their text, so a key change re-renders old rows too. Keep the stored
+  `notice_params` shape, or map the old shape onto the new keys.
 - **Mail** picks its language when it is sent. Signed-out mail (register, reset) has only the request language
   until the account reports one.
 - **Inbox notices** store a kind and values (`messages.notice_kind`, `notice_params`). `GET /api/messages`

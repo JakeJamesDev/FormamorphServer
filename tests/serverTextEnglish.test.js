@@ -170,7 +170,7 @@ describe('English event notices', () => {
       subject: 'Spring Build — the results',
       body: [
         'Spring Build has been judged.',
-        'First place: Sedge Landing by ilse\nSecond place: Fen Gate by oren, Reed Hall by mara and Mire Steps by tove\nThird place: Low Ford by ash',
+        'First place: Sedge Landing by ilse\nSecond place: Fen Gate by oren, Reed Hall by mara, and Mire Steps by tove\nThird place: Low Ford by ash',
         'Congratulations, and thank you to everyone who entered.'
       ].join('\n\n')
     });

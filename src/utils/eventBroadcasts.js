@@ -50,47 +50,50 @@ const startBroadcast = (event) => compose({
   scope: 'pinned'
 });
 
-/** How a place reads, in a language. Staff text reads it in English. */
-const placeLabel = (place, language = ENGLISH) => text(language, `eventNotice.place.${place}`);
+/**
+ * The placement rows grouped by place, in the order the places first appear.
+ *
+ * Grouped rather than written one row at a time, because a per-row line would say "First place:" twice for a
+ * tie and read as two results rather than one shared honor.
+ *
+ * @param {Array<Object>} placements - Placement rows, ordered by place then position
+ * @returns {Array<{ place: number, rows: Array<Object> }>} One group per place held, gold first
+ */
+const byPlace = (placements) => {
+  const groups = new Map();
+  for (const row of placements) {
+    if (!groups.has(row.place)) groups.set(row.place, []);
+    groups.get(row.place).push(row);
+  }
+  return [...groups].map(([place, rows]) => ({ place, rows }));
+};
 
-/** One world, as it reads wherever the server names it. */
-const worldPhrase = ({ world_name: world, author_name: author }, language = ENGLISH) =>
+/** One world as a notice names it. */
+const worldPhrase = ({ world_name: world, author_name: author }, language) =>
   text(language, 'eventNotice.world', { world, author });
 
-/** Phrases joined the way a sentence joins them: "A", "A and B", "A, B and C". */
-const joinPhrases = (phrases, language = ENGLISH) => (phrases.length < 2
-  ? phrases.join('')
-  : text(language, 'eventNotice.listLast', {
-    list: phrases.slice(0, -1).join(text(language, 'eventNotice.listSeparator')),
-    last: phrases[phrases.length - 1]
-  }));
+/** One place's whole line, with its worlds already joined. */
+const placeLine = (place, worlds, language) => {
+  switch (place) {
+    case 1: return text(language, 'eventNotice.results.firstPlace', { worlds });
+    case 2: return text(language, 'eventNotice.results.secondPlace', { worlds });
+    case 3: return text(language, 'eventNotice.results.thirdPlace', { worlds });
+    default: throw new Error(`No podium place ${place}`);
+  }
+};
 
 /**
  * The podium as one line per place, with the worlds that share a place joined on that place's line.
  *
- * Grouped by place rather than written one row at a time, because a per-row line would say "First place:"
- * twice for a tie and read as two results rather than one shared honor.
- *
  * @param {Array<Object>} placements - Placement rows (`place`, `world_name`, `author_name`), ordered by place then position
- * @param {string} [language] - A catalog language
+ * @param {string} language - A catalog language
  * @returns {string[]} One line per place held, gold first
  */
-const placeLines = (placements, language = ENGLISH) => {
-  const order = [];
-  const phrases = new Map();
+const placeLines = (placements, language) => {
+  const list = new Intl.ListFormat(language, { type: 'conjunction' });
 
-  for (const row of placements) {
-    if (!phrases.has(row.place)) {
-      phrases.set(row.place, []);
-      order.push(row.place);
-    }
-    phrases.get(row.place).push(worldPhrase(row, language));
-  }
-
-  return order.map((place) => text(language, 'eventNotice.placeLine', {
-    place: placeLabel(place, language),
-    worlds: joinPhrases(phrases.get(place), language)
-  }));
+  return byPlace(placements)
+    .map(({ place, rows }) => placeLine(place, list.format(rows.map((row) => worldPhrase(row, language))), language));
 };
 
 /** The closing notice's text in one language. */
@@ -167,11 +170,8 @@ module.exports = {
   renderClosed,
   renderCanceled,
   renderResults,
-  placeLines,
-  worldPhrase,
-  joinPhrases,
+  byPlace,
   EVENT_NOTICES,
-  placeLabel,
   SUBJECT_MAX,
   BODY_MAX
 };

@@ -9,10 +9,9 @@
   "reportNotice": {
     "actioned": {
       "subject": "QAA report actioned",
-      "body": "QAA thanks for {{target}}."
-    },
-    "namedTarget": {
-      "listing": "QAA listing «{{name}}»"
+      "named": {
+        "listing": "QAA thanks for QAA listing «{{name}}»."
+      }
     }
   },
   "eventNotice": {
@@ -22,15 +21,10 @@
     "results": {
       "subject": "QAA {{title}} results",
       "lead": "QAA {{title}} judged.",
+      "firstPlace": "QAA gold — {{worlds}}",
+      "secondPlace": "QAA silver — {{worlds}}",
       "closing": "QAA congratulations."
     },
-    "place": {
-      "1": "QAA gold",
-      "2": "QAA silver"
-    },
-    "placeLine": "{{place}} — {{worlds}}",
-    "world": "{{world}} (QAA by {{author}})",
-    "listSeparator": " / ",
-    "listLast": "{{list}} QAA-and {{last}}"
+    "world": "{{world}} (QAA by {{author}})"
   }
 }

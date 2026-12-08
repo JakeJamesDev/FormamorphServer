@@ -17,23 +17,33 @@
   "reportNotice": {
     "actioned": {
       "subject": "Your report — action taken",
-      "body": "Thank you for reporting {{target}}. We reviewed it and took action."
+      "named": {
+        "listing": "Thank you for reporting the listing \"{{name}}\". We reviewed it and took action.",
+        "comment": "Thank you for reporting the comment \"{{name}}\". We reviewed it and took action.",
+        "profile": "Thank you for reporting the profile \"{{name}}\". We reviewed it and took action.",
+        "content": "Thank you for reporting the content \"{{name}}\". We reviewed it and took action."
+      },
+      "unnamed": {
+        "listing": "Thank you for reporting a listing. We reviewed it and took action.",
+        "comment": "Thank you for reporting a comment. We reviewed it and took action.",
+        "profile": "Thank you for reporting a profile. We reviewed it and took action.",
+        "content": "Thank you for reporting a content. We reviewed it and took action."
+      }
     },
     "dismissed": {
       "subject": "Your report — reviewed",
-      "body": "Thank you for reporting {{target}}. We reviewed it and found nothing that breaks the rules."
-    },
-    "namedTarget": {
-      "listing": "the listing \"{{name}}\"",
-      "comment": "the comment \"{{name}}\"",
-      "profile": "the profile \"{{name}}\"",
-      "content": "the content \"{{name}}\""
-    },
-    "unnamedTarget": {
-      "listing": "a listing",
-      "comment": "a comment",
-      "profile": "a profile",
-      "content": "a content"
+      "named": {
+        "listing": "Thank you for reporting the listing \"{{name}}\". We reviewed it and found nothing that breaks the rules.",
+        "comment": "Thank you for reporting the comment \"{{name}}\". We reviewed it and found nothing that breaks the rules.",
+        "profile": "Thank you for reporting the profile \"{{name}}\". We reviewed it and found nothing that breaks the rules.",
+        "content": "Thank you for reporting the content \"{{name}}\". We reviewed it and found nothing that breaks the rules."
+      },
+      "unnamed": {
+        "listing": "Thank you for reporting a listing. We reviewed it and found nothing that breaks the rules.",
+        "comment": "Thank you for reporting a comment. We reviewed it and found nothing that breaks the rules.",
+        "profile": "Thank you for reporting a profile. We reviewed it and found nothing that breaks the rules.",
+        "content": "Thank you for reporting a content. We reviewed it and found nothing that breaks the rules."
+      }
     }
   },
   "eventNotice": {
@@ -48,16 +58,11 @@
     "results": {
       "subject": "{{title}} — the results",
       "lead": "{{title}} has been judged.",
+      "firstPlace": "First place: {{worlds}}",
+      "secondPlace": "Second place: {{worlds}}",
+      "thirdPlace": "Third place: {{worlds}}",
       "closing": "Congratulations, and thank you to everyone who entered."
     },
-    "place": {
-      "1": "First place",
-      "2": "Second place",
-      "3": "Third place"
-    },
-    "placeLine": "{{place}}: {{worlds}}",
-    "world": "{{world}} by {{author}}",
-    "listSeparator": ", ",
-    "listLast": "{{list}} and {{last}}"
+    "world": "{{world}} by {{author}}"
   }
 }

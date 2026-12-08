@@ -18,43 +18,64 @@ const BODY_MAX = 4000;
 
 const clamp = (value, max) => (value.length <= max ? value : `${value.slice(0, max - 1)}…`);
 
-/** The target kinds with their own wording; any other reads as `content`. */
-const TARGET_KINDS = ['listing', 'comment', 'profile'];
-
 /** The catalog notice kind a resolution stores. */
 const REPORT_NOTICE = 'reportResolved';
 
-/**
- * What the reporter is told a report was about.
- *
- * Built from the snapshot rather than from the target, for the reason the snapshot exists: the notice
- * has to read the same after the content is gone, and content going is one of the ways a report ends.
- *
- * @param {{ targetKind: string, targetName: string|null }} target - The report's snapshot
- * @param {string} [language] - A catalog language
- * @returns {string} A phrase like `the listing "Sedge Landing"`
- */
-const targetPhrase = ({ targetKind, targetName }, language = ENGLISH) => {
-  const noun = TARGET_KINDS.includes(targetKind) ? targetKind : 'content';
+/** The opening sentence for an actioned report, one whole sentence per target kind; any other kind reads as content. */
+const actionedOpening = (language, targetKind, name) => {
+  const named = name !== null;
+  switch (targetKind) {
+    case 'listing': return named
+      ? text(language, 'reportNotice.actioned.named.listing', { name })
+      : text(language, 'reportNotice.actioned.unnamed.listing');
+    case 'comment': return named
+      ? text(language, 'reportNotice.actioned.named.comment', { name })
+      : text(language, 'reportNotice.actioned.unnamed.comment');
+    case 'profile': return named
+      ? text(language, 'reportNotice.actioned.named.profile', { name })
+      : text(language, 'reportNotice.actioned.unnamed.profile');
+    default: return named
+      ? text(language, 'reportNotice.actioned.named.content', { name })
+      : text(language, 'reportNotice.actioned.unnamed.content');
+  }
+};
 
-  return targetName
-    ? text(language, `reportNotice.namedTarget.${noun}`, { name: targetName })
-    : text(language, `reportNotice.unnamedTarget.${noun}`);
+/** The opening sentence for a dismissed report, one whole sentence per target kind; any other kind reads as content. */
+const dismissedOpening = (language, targetKind, name) => {
+  const named = name !== null;
+  switch (targetKind) {
+    case 'listing': return named
+      ? text(language, 'reportNotice.dismissed.named.listing', { name })
+      : text(language, 'reportNotice.dismissed.unnamed.listing');
+    case 'comment': return named
+      ? text(language, 'reportNotice.dismissed.named.comment', { name })
+      : text(language, 'reportNotice.dismissed.unnamed.comment');
+    case 'profile': return named
+      ? text(language, 'reportNotice.dismissed.named.profile', { name })
+      : text(language, 'reportNotice.dismissed.unnamed.profile');
+    default: return named
+      ? text(language, 'reportNotice.dismissed.named.content', { name })
+      : text(language, 'reportNotice.dismissed.unnamed.content');
+  }
 };
 
 /**
  * A resolution notice's text in one language.
+ *
+ * Named from the snapshot rather than from the target, so the notice reads the same after the content is gone.
  *
  * @param {{ outcome: string, targetKind: string, targetName: string|null, note: string|null }} params - Stored values
  * @param {string} language - A catalog language
  * @returns {{ subject: string, body: string }} The text
  */
 const renderResolution = ({ outcome, targetKind, targetName, note }, language) => {
-  const group = outcome === 'actioned' ? 'actioned' : 'dismissed';
-  const opening = text(language, `reportNotice.${group}.body`, { target: targetPhrase({ targetKind, targetName }, language) });
+  const name = targetName || null;
+  const [subject, opening] = outcome === 'actioned'
+    ? [text(language, 'reportNotice.actioned.subject'), actionedOpening(language, targetKind, name)]
+    : [text(language, 'reportNotice.dismissed.subject'), dismissedOpening(language, targetKind, name)];
 
   return {
-    subject: clamp(text(language, `reportNotice.${group}.subject`), SUBJECT_MAX),
+    subject: clamp(subject, SUBJECT_MAX),
     body: clamp([opening, note].filter(Boolean).join('\n\n'), BODY_MAX)
   };
 };
@@ -87,4 +108,4 @@ const resolutionNotice = (report, outcome, note = null) => {
   };
 };
 
-module.exports = { resolutionNotice, renderResolution, targetPhrase, REPORT_NOTICE, SUBJECT_MAX, BODY_MAX };
+module.exports = { resolutionNotice, renderResolution, REPORT_NOTICE, SUBJECT_MAX, BODY_MAX };

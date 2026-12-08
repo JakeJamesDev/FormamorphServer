@@ -52,93 +52,105 @@
       "state": "draft",
       "hash": "9cd2a194091e8abf"
     },
-    "eventNotice.listLast": {
-      "state": "draft",
-      "hash": "3d7b2ee19273143d"
-    },
-    "eventNotice.listSeparator": {
-      "state": "draft",
-      "hash": "0a07f659461970d8"
-    },
-    "eventNotice.place.1": {
-      "state": "draft",
-      "hash": "a51240c8d67ebdc5"
-    },
-    "eventNotice.place.2": {
-      "state": "draft",
-      "hash": "86ed97fdbd9d1e21"
-    },
-    "eventNotice.place.3": {
-      "state": "draft",
-      "hash": "75b3caa66ef8ee54"
-    },
-    "eventNotice.placeLine": {
-      "state": "draft",
-      "hash": "1d46eecd0580a1fa"
-    },
     "eventNotice.results.closing": {
       "state": "draft",
       "hash": "3d1ae239ad349dcb"
+    },
+    "eventNotice.results.firstPlace": {
+      "state": "draft",
+      "hash": "d3013e3d4c42e9a2"
     },
     "eventNotice.results.lead": {
       "state": "draft",
       "hash": "64f7f9b14784c019"
     },
+    "eventNotice.results.secondPlace": {
+      "state": "draft",
+      "hash": "365c080a19078322"
+    },
     "eventNotice.results.subject": {
       "state": "draft",
       "hash": "a003a3c87ed61f6b"
+    },
+    "eventNotice.results.thirdPlace": {
+      "state": "draft",
+      "hash": "defa50648719fa95"
     },
     "eventNotice.world": {
       "state": "draft",
       "hash": "ced4e627898a5d49"
     },
-    "reportNotice.actioned.body": {
+    "reportNotice.actioned.named.comment": {
       "state": "draft",
-      "hash": "9b039984ccee0346"
+      "hash": "c76e1edad529db97"
+    },
+    "reportNotice.actioned.named.content": {
+      "state": "draft",
+      "hash": "a94f777520826be1"
+    },
+    "reportNotice.actioned.named.listing": {
+      "state": "draft",
+      "hash": "e69a30ae84c7bef3"
+    },
+    "reportNotice.actioned.named.profile": {
+      "state": "draft",
+      "hash": "cbae266f74069db5"
     },
     "reportNotice.actioned.subject": {
       "state": "draft",
       "hash": "055818798bd11e1e"
     },
-    "reportNotice.dismissed.body": {
+    "reportNotice.actioned.unnamed.comment": {
       "state": "draft",
-      "hash": "ad70ac16625a2d90"
+      "hash": "411ff305544bb82b"
+    },
+    "reportNotice.actioned.unnamed.content": {
+      "state": "draft",
+      "hash": "16507de771aac4d7"
+    },
+    "reportNotice.actioned.unnamed.listing": {
+      "state": "draft",
+      "hash": "f55122b2d95a161d"
+    },
+    "reportNotice.actioned.unnamed.profile": {
+      "state": "draft",
+      "hash": "3300a58c18abc92d"
+    },
+    "reportNotice.dismissed.named.comment": {
+      "state": "draft",
+      "hash": "1cef34a61dfc5129"
+    },
+    "reportNotice.dismissed.named.content": {
+      "state": "draft",
+      "hash": "76a979decbc6b110"
+    },
+    "reportNotice.dismissed.named.listing": {
+      "state": "draft",
+      "hash": "10cda65702485877"
+    },
+    "reportNotice.dismissed.named.profile": {
+      "state": "draft",
+      "hash": "1ea63cb32c346c39"
     },
     "reportNotice.dismissed.subject": {
       "state": "draft",
       "hash": "3b352b9bb1bf5976"
     },
-    "reportNotice.namedTarget.comment": {
+    "reportNotice.dismissed.unnamed.comment": {
       "state": "draft",
-      "hash": "55b1ab387d2649b4"
+      "hash": "ea0ad2cee9183718"
     },
-    "reportNotice.namedTarget.content": {
+    "reportNotice.dismissed.unnamed.content": {
       "state": "draft",
-      "hash": "b7d2c6d7432f9a66"
+      "hash": "81d7adbd86f1cfb6"
     },
-    "reportNotice.namedTarget.listing": {
+    "reportNotice.dismissed.unnamed.listing": {
       "state": "draft",
-      "hash": "d0a3909a2e2d8a3f"
+      "hash": "0e1bc7f69c0f6e15"
     },
-    "reportNotice.namedTarget.profile": {
+    "reportNotice.dismissed.unnamed.profile": {
       "state": "draft",
-      "hash": "25ea53ef4cfabdf8"
-    },
-    "reportNotice.unnamedTarget.comment": {
-      "state": "draft",
-      "hash": "ff23dac3f565ddda"
-    },
-    "reportNotice.unnamedTarget.content": {
-      "state": "draft",
-      "hash": "d2d2acf640179223"
-    },
-    "reportNotice.unnamedTarget.listing": {
-      "state": "draft",
-      "hash": "f53dbd41ba3f28dd"
-    },
-    "reportNotice.unnamedTarget.profile": {
-      "state": "draft",
-      "hash": "4913b3ed7ccad051"
+      "hash": "a256250c2ed07627"
     }
   }
 }

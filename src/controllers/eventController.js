@@ -6,9 +6,19 @@ const { isStaff } = require('../config/roles');
 const { isApproved } = require('../config/listingReview');
 const { sweepEvents, cancelEvent, announceResults: postResultsBroadcast } = require('../utils/sweepEvents');
 const { saveEventPoster, deleteEventPoster } = require('../utils/fileStorage');
-const {
-  SUBJECT_MAX, BODY_MAX, placeLabel, placeLines, worldPhrase, joinPhrases
-} = require('../utils/eventBroadcasts');
+const { SUBJECT_MAX, BODY_MAX, byPlace } = require('../utils/eventBroadcasts');
+
+/** Staff-only English: how a place reads in a log line or a refusal. */
+const STAFF_PLACE = { 1: 'First place', 2: 'Second place', 3: 'Third place' };
+
+const placeLabel = (place) => STAFF_PLACE[place];
+
+const worldPhrase = ({ world_name: world, author_name: author }) => `${world} by ${author}`;
+
+/** Phrases joined the way a sentence joins them: "A", "A and B", "A, B and C". */
+const joinPhrases = (phrases) => (phrases.length < 2
+  ? phrases.join('')
+  : `${phrases.slice(0, -1).join(', ')} and ${phrases[phrases.length - 1]}`);
 
 /**
  * The public URL of an event's poster artwork, or null when it has none.
@@ -647,13 +657,14 @@ const readPodium = (event, body, actor) => {
 /**
  * The podium as one line, for a log entry and nothing else.
  *
- * The same place lines the broadcast writes, run together, so the log and the announcement describe a tie
- * in one form rather than two.
+ * Grouped by place as the broadcast is, so the log and the announcement show a tie on one line.
  *
  * @param {Array<Object>} placements - The stored placement rows, ordered by place then position
  * @returns {string} One line naming every place held
  */
-const podiumSnippet = (placements) => placeLines(placements).join('; ');
+const podiumSnippet = (placements) => byPlace(placements)
+  .map(({ place, rows }) => `${placeLabel(place)}: ${joinPhrases(rows.map(worldPhrase))}`)
+  .join('; ');
 
 /**
  * Which worlds an edit moved, and where each one came from.
