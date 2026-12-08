@@ -1,0 +1,144 @@
+{
+  "server": {
+    "accountMail.linkFallback": {
+      "state": "draft",
+      "hash": "4cbd5ae26ec71eaa"
+    },
+    "accountMail.reset.button": {
+      "state": "draft",
+      "hash": "cd92bf7b4a756702"
+    },
+    "accountMail.reset.lead": {
+      "state": "draft",
+      "hash": "d8ebf67c1ec83088"
+    },
+    "accountMail.reset.note": {
+      "state": "draft",
+      "hash": "5947a16ebe692d3a"
+    },
+    "accountMail.reset.subject": {
+      "state": "draft",
+      "hash": "b46dfab56fdbab8e"
+    },
+    "accountMail.verify.button": {
+      "state": "draft",
+      "hash": "4e5b5e6ab9d71754"
+    },
+    "accountMail.verify.lead": {
+      "state": "draft",
+      "hash": "fe9ed6ea5225cc10"
+    },
+    "accountMail.verify.note": {
+      "state": "draft",
+      "hash": "8532750d9f124921"
+    },
+    "accountMail.verify.subject": {
+      "state": "draft",
+      "hash": "ea6f7c985df2aac6"
+    },
+    "eventNotice.canceled.body": {
+      "state": "draft",
+      "hash": "7c24bea05d9d9248"
+    },
+    "eventNotice.canceled.subject": {
+      "state": "draft",
+      "hash": "ec7b0e0ee5cad88b"
+    },
+    "eventNotice.closed.body": {
+      "state": "draft",
+      "hash": "11f395d5f3428f5f"
+    },
+    "eventNotice.closed.subject": {
+      "state": "draft",
+      "hash": "9cd2a194091e8abf"
+    },
+    "eventNotice.listLast": {
+      "state": "draft",
+      "hash": "3d7b2ee19273143d"
+    },
+    "eventNotice.listSeparator": {
+      "state": "draft",
+      "hash": "0a07f659461970d8"
+    },
+    "eventNotice.place.1": {
+      "state": "draft",
+      "hash": "a51240c8d67ebdc5"
+    },
+    "eventNotice.place.2": {
+      "state": "draft",
+      "hash": "86ed97fdbd9d1e21"
+    },
+    "eventNotice.place.3": {
+      "state": "draft",
+      "hash": "75b3caa66ef8ee54"
+    },
+    "eventNotice.placeLine": {
+      "state": "draft",
+      "hash": "1d46eecd0580a1fa"
+    },
+    "eventNotice.results.closing": {
+      "state": "draft",
+      "hash": "3d1ae239ad349dcb"
+    },
+    "eventNotice.results.lead": {
+      "state": "draft",
+      "hash": "64f7f9b14784c019"
+    },
+    "eventNotice.results.subject": {
+      "state": "draft",
+      "hash": "a003a3c87ed61f6b"
+    },
+    "eventNotice.world": {
+      "state": "draft",
+      "hash": "ced4e627898a5d49"
+    },
+    "reportNotice.actioned.body": {
+      "state": "draft",
+      "hash": "9b039984ccee0346"
+    },
+    "reportNotice.actioned.subject": {
+      "state": "draft",
+      "hash": "055818798bd11e1e"
+    },
+    "reportNotice.dismissed.body": {
+      "state": "draft",
+      "hash": "ad70ac16625a2d90"
+    },
+    "reportNotice.dismissed.subject": {
+      "state": "draft",
+      "hash": "3b352b9bb1bf5976"
+    },
+    "reportNotice.namedTarget.comment": {
+      "state": "draft",
+      "hash": "55b1ab387d2649b4"
+    },
+    "reportNotice.namedTarget.content": {
+      "state": "draft",
+      "hash": "b7d2c6d7432f9a66"
+    },
+    "reportNotice.namedTarget.listing": {
+      "state": "draft",
+      "hash": "d0a3909a2e2d8a3f"
+    },
+    "reportNotice.namedTarget.profile": {
+      "state": "draft",
+      "hash": "25ea53ef4cfabdf8"
+    },
+    "reportNotice.unnamedTarget.comment": {
+      "state": "draft",
+      "hash": "ff23dac3f565ddda"
+    },
+    "reportNotice.unnamedTarget.content": {
+      "state": "draft",
+      "hash": "d2d2acf640179223"
+    },
+    "reportNotice.unnamedTarget.listing": {
+      "state": "draft",
+      "hash": "f53dbd41ba3f28dd"
+    },
+    "reportNotice.unnamedTarget.profile": {
+      "state": "draft",
+      "hash": "4913b3ed7ccad051"
+    }
+  }
+}
