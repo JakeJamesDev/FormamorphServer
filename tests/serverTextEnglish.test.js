@@ -189,11 +189,17 @@ describe('English notice wording for every target and length', () => {
     ['listing', null, 'a listing'],
     ['comment', null, 'a comment'],
     ['profile', null, 'a profile'],
-    ['world', null, 'a content']
+    ['world', null, 'content']
   ])('names a %s target %s', (targetKind, targetName, phrase) => {
     const notice = resolutionNotice({ target_kind: targetKind, target_name: targetName }, 'actioned');
 
     expect(notice.body).toBe(`Thank you for reporting ${phrase}. We reviewed it and took action.`);
+  });
+
+  it('names an unnamed world target in a dismissed notice', () => {
+    const notice = resolutionNotice({ target_kind: 'world', target_name: null }, 'dismissed');
+
+    expect(notice.body).toBe('Thank you for reporting content. We reviewed it and found nothing that breaks the rules.');
   });
 
   it('clamps a long staff note to the body cap', () => {

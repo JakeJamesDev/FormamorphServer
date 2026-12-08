@@ -27,7 +27,7 @@
         "listing": "Thank you for reporting a listing. We reviewed it and took action.",
         "comment": "Thank you for reporting a comment. We reviewed it and took action.",
         "profile": "Thank you for reporting a profile. We reviewed it and took action.",
-        "content": "Thank you for reporting a content. We reviewed it and took action."
+        "content": "Thank you for reporting content. We reviewed it and took action."
       }
     },
     "dismissed": {
@@ -42,7 +42,7 @@
         "listing": "Thank you for reporting a listing. We reviewed it and found nothing that breaks the rules.",
         "comment": "Thank you for reporting a comment. We reviewed it and found nothing that breaks the rules.",
         "profile": "Thank you for reporting a profile. We reviewed it and found nothing that breaks the rules.",
-        "content": "Thank you for reporting a content. We reviewed it and found nothing that breaks the rules."
+        "content": "Thank you for reporting content. We reviewed it and found nothing that breaks the rules."
       }
     }
   },
