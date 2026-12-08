@@ -1,0 +1,68 @@
+{
+  "accountMail": {
+    "linkFallback": "¿El botón no funciona? Pega este enlace en tu navegador:",
+    "verify": {
+      "subject": "Verifica tu correo de Formamorph",
+      "lead": "Confirma esta dirección para que pueda recuperar tu cuenta.",
+      "button": "Verificar mi correo",
+      "note": "El enlace funciona una sola vez. Si no lo pediste, ignora este correo."
+    },
+    "reset": {
+      "subject": "Restablece tu contraseña de Formamorph",
+      "lead": "Define una contraseña nueva para tu cuenta.",
+      "button": "Definir una contraseña nueva",
+      "note": "El enlace funciona una sola vez y caduca en una hora. Si no lo pediste, ignora este correo. Tu contraseña no cambia."
+    }
+  },
+  "reportNotice": {
+    "actioned": {
+      "subject": "Tu reporte: se tomaron medidas",
+      "named": {
+        "listing": "Gracias por reportar la publicación “{{name}}”. La revisamos y tomamos medidas.",
+        "comment": "Gracias por reportar el comentario “{{name}}”. Lo revisamos y tomamos medidas.",
+        "profile": "Gracias por reportar el perfil “{{name}}”. Lo revisamos y tomamos medidas.",
+        "content": "Gracias por reportar el contenido “{{name}}”. Lo revisamos y tomamos medidas."
+      },
+      "unnamed": {
+        "listing": "Gracias por reportar una publicación. La revisamos y tomamos medidas.",
+        "comment": "Gracias por reportar un comentario. Lo revisamos y tomamos medidas.",
+        "profile": "Gracias por reportar un perfil. Lo revisamos y tomamos medidas.",
+        "content": "Gracias por reportar un contenido. Lo revisamos y tomamos medidas."
+      }
+    },
+    "dismissed": {
+      "subject": "Tu reporte: revisado",
+      "named": {
+        "listing": "Gracias por reportar la publicación “{{name}}”. La revisamos y no encontramos nada que incumpla las reglas.",
+        "comment": "Gracias por reportar el comentario “{{name}}”. Lo revisamos y no encontramos nada que incumpla las reglas.",
+        "profile": "Gracias por reportar el perfil “{{name}}”. Lo revisamos y no encontramos nada que incumpla las reglas.",
+        "content": "Gracias por reportar el contenido “{{name}}”. Lo revisamos y no encontramos nada que incumpla las reglas."
+      },
+      "unnamed": {
+        "listing": "Gracias por reportar una publicación. La revisamos y no encontramos nada que incumpla las reglas.",
+        "comment": "Gracias por reportar un comentario. Lo revisamos y no encontramos nada que incumpla las reglas.",
+        "profile": "Gracias por reportar un perfil. Lo revisamos y no encontramos nada que incumpla las reglas.",
+        "content": "Gracias por reportar un contenido. Lo revisamos y no encontramos nada que incumpla las reglas."
+      }
+    }
+  },
+  "eventNotice": {
+    "closed": {
+      "subject": "El concurso “{{title}}” cerró",
+      "body": "La recepción de participaciones del concurso “{{title}}” terminó y empezó la evaluación. Los resultados se anunciarán aquí."
+    },
+    "canceled": {
+      "subject": "El concurso “{{title}}” se canceló",
+      "body": "El concurso “{{title}}” se canceló y ya no está en curso."
+    },
+    "results": {
+      "subject": "Concurso “{{title}}”: resultados",
+      "lead": "La evaluación del concurso “{{title}}” terminó.",
+      "firstPlace": "Primer lugar: {{worlds}}",
+      "secondPlace": "Segundo lugar: {{worlds}}",
+      "thirdPlace": "Tercer lugar: {{worlds}}",
+      "closing": "Felicidades, y gracias a todos los que participaron."
+    },
+    "world": "{{world}}, de {{author}}"
+  }
+}
