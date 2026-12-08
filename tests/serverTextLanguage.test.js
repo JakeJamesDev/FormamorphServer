@@ -65,7 +65,7 @@ describe('account mail language', () => {
   });
 
   it('writes in the request language when the account language has no catalog', async () => {
-    const sent = await resendFrom('de', 'qab');
+    const sent = await resendFrom('qac', 'qab');
 
     expect(sent.subject).toBe('QAB verify subject');
   });

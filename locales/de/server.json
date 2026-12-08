@@ -1,0 +1,68 @@
+{
+  "accountMail": {
+    "linkFallback": "Der Button funktioniert nicht? Füge diesen Link in deinen Browser ein:",
+    "verify": {
+      "subject": "Bestätige deine E-Mail-Adresse bei Formamorph",
+      "lead": "Bestätige diese Adresse, damit sie dein Konto wiederherstellen kann.",
+      "button": "Meine E-Mail-Adresse bestätigen",
+      "note": "Der Link funktioniert nur einmal. Wenn du ihn nicht angefordert hast, ignoriere diese E-Mail."
+    },
+    "reset": {
+      "subject": "Setze dein Formamorph-Passwort zurück",
+      "lead": "Lege ein neues Passwort für dein Konto fest.",
+      "button": "Neues Passwort festlegen",
+      "note": "Der Link funktioniert nur einmal und läuft in einer Stunde ab. Wenn du ihn nicht angefordert hast, ignoriere diese E-Mail. Dein Passwort bleibt unverändert."
+    }
+  },
+  "reportNotice": {
+    "actioned": {
+      "subject": "Deine Meldung – Maßnahme ergriffen",
+      "named": {
+        "listing": "Danke, dass du den Eintrag „{{name}}“ gemeldet hast. Wir haben ihn geprüft und Maßnahmen ergriffen.",
+        "comment": "Danke, dass du den Kommentar „{{name}}“ gemeldet hast. Wir haben ihn geprüft und Maßnahmen ergriffen.",
+        "profile": "Danke, dass du das Profil „{{name}}“ gemeldet hast. Wir haben es geprüft und Maßnahmen ergriffen.",
+        "content": "Danke, dass du den Inhalt „{{name}}“ gemeldet hast. Wir haben ihn geprüft und Maßnahmen ergriffen."
+      },
+      "unnamed": {
+        "listing": "Danke, dass du einen Eintrag gemeldet hast. Wir haben ihn geprüft und Maßnahmen ergriffen.",
+        "comment": "Danke, dass du einen Kommentar gemeldet hast. Wir haben ihn geprüft und Maßnahmen ergriffen.",
+        "profile": "Danke, dass du ein Profil gemeldet hast. Wir haben es geprüft und Maßnahmen ergriffen.",
+        "content": "Danke, dass du einen Inhalt gemeldet hast. Wir haben ihn geprüft und Maßnahmen ergriffen."
+      }
+    },
+    "dismissed": {
+      "subject": "Deine Meldung – geprüft",
+      "named": {
+        "listing": "Danke, dass du den Eintrag „{{name}}“ gemeldet hast. Wir haben ihn geprüft und nichts gefunden, was gegen die Regeln verstößt.",
+        "comment": "Danke, dass du den Kommentar „{{name}}“ gemeldet hast. Wir haben ihn geprüft und nichts gefunden, was gegen die Regeln verstößt.",
+        "profile": "Danke, dass du das Profil „{{name}}“ gemeldet hast. Wir haben es geprüft und nichts gefunden, was gegen die Regeln verstößt.",
+        "content": "Danke, dass du den Inhalt „{{name}}“ gemeldet hast. Wir haben ihn geprüft und nichts gefunden, was gegen die Regeln verstößt."
+      },
+      "unnamed": {
+        "listing": "Danke, dass du einen Eintrag gemeldet hast. Wir haben ihn geprüft und nichts gefunden, was gegen die Regeln verstößt.",
+        "comment": "Danke, dass du einen Kommentar gemeldet hast. Wir haben ihn geprüft und nichts gefunden, was gegen die Regeln verstößt.",
+        "profile": "Danke, dass du ein Profil gemeldet hast. Wir haben es geprüft und nichts gefunden, was gegen die Regeln verstößt.",
+        "content": "Danke, dass du einen Inhalt gemeldet hast. Wir haben ihn geprüft und nichts gefunden, was gegen die Regeln verstößt."
+      }
+    }
+  },
+  "eventNotice": {
+    "closed": {
+      "subject": "{{title}} ist beendet",
+      "body": "Die Einsendungen für {{title}} sind geschlossen, und die Bewertung hat begonnen. Die Ergebnisse geben wir hier bekannt."
+    },
+    "canceled": {
+      "subject": "{{title}} wurde abgesagt",
+      "body": "{{title}} wurde abgesagt und läuft nicht mehr."
+    },
+    "results": {
+      "subject": "{{title}} – die Ergebnisse",
+      "lead": "{{title}} wurde bewertet.",
+      "firstPlace": "Erster Platz: {{worlds}}",
+      "secondPlace": "Zweiter Platz: {{worlds}}",
+      "thirdPlace": "Dritter Platz: {{worlds}}",
+      "closing": "Herzlichen Glückwunsch und danke an alle, die teilgenommen haben."
+    },
+    "world": "{{world}} von {{author}}"
+  }
+}
