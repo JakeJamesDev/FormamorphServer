@@ -1,0 +1,20 @@
+{
+  "accountMail": {
+    "verify": {
+      "subject": "QAB verify subject"
+    },
+    "reset": {
+      "subject": "QAB reset subject"
+    }
+  },
+  "reportNotice": {
+    "actioned": {
+      "subject": "QAB report actioned"
+    }
+  },
+  "eventNotice": {
+    "closed": {
+      "subject": "QAB {{title}} closed"
+    }
+  }
+}

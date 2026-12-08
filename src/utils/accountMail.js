@@ -2,6 +2,8 @@ const AccountToken = require('../models/AccountToken');
 const { sendMail } = require('./mail');
 const { SITE_URL } = require('../config/mail');
 const { VERIFY, RESET } = require('../config/accountTokens');
+const User = require('../models/User');
+const { text, pickLanguage } = require('./serverText');
 
 /**
  * The account mails this server sends, written once so every caller sends the same thing.
@@ -31,9 +33,10 @@ const BUTTON_COLOR = '#3a7e41';
  * @param {string} parts.label - The button text
  * @param {string} parts.link - Where the button goes
  * @param {string} parts.note - The sentence under the button
+ * @param {string} parts.fallback - The label above the raw link
  * @returns {string} The HTML body
  */
-const accountMailHtml = ({ lead, label, link, note }) => {
+const accountMailHtml = ({ lead, label, link, note, fallback }) => {
   const href = escapeHtml(link);
 
   return [
@@ -45,10 +48,37 @@ const accountMailHtml = ({ lead, label, link, note }) => {
     '</td></tr></table>',
     `<p style="margin:0 0 24px;">${escapeHtml(note)}</p>`,
     '<hr style="border:none;border-top:1px solid #e5e7eb;margin:0 0 16px;">',
-    '<p style="margin:0 0 4px;font-size:13px;color:#6b7280;">Button not working? Paste this link into your browser:</p>',
+    `<p style="margin:0 0 4px;font-size:13px;color:#6b7280;">${escapeHtml(fallback)}</p>`,
     `<p style="margin:0;font-size:13px;color:#6b7280;word-break:break-all;"><a href="${href}" style="color:#6b7280;">${href}</a></p>`,
     '</div>'
   ].join('\n');
+};
+
+/**
+ * One account mail in the recipient's language: their Account Language, then the request's, then English.
+ *
+ * @param {Object} params - What to send
+ * @param {string} params.userId - The recipient account
+ * @param {string} params.email - Where it goes
+ * @param {string} params.kind - The mail kind, which is also its catalog group
+ * @param {string} params.link - The one link the mail carries
+ * @param {string|null} [params.requestLanguage] - The language of the request that caused the mail
+ * @returns {Promise<void>} Resolves when the transport has taken the message
+ */
+const sendAccountMail = async ({ userId, email, kind, link, requestLanguage = null }) => {
+  const language = pickLanguage({ account: User.findById(userId)?.language, request: requestLanguage });
+  const say = (key) => text(language, `accountMail.${kind}.${key}`);
+  const lead = say('lead');
+  const note = say('note');
+
+  await sendMail({
+    to: email,
+    userId,
+    kind,
+    subject: say('subject'),
+    text: [lead, '', link, '', note].join('\n'),
+    html: accountMailHtml({ lead, label: say('button'), link, note, fallback: text(language, 'accountMail.linkFallback') })
+  });
 };
 
 /**
@@ -57,22 +87,14 @@ const accountMailHtml = ({ lead, label, link, note }) => {
  * @param {Object} params - Who to write to
  * @param {string} params.userId - The account whose address is being verified
  * @param {string} params.email - The address, which is where the link goes
+ * @param {string|null} [params.requestLanguage] - The language of the request that caused the mail
  * @returns {Promise<void>} Resolves when the transport has taken the message
  */
-const sendVerificationEmail = async ({ userId, email }) => {
+const sendVerificationEmail = async ({ userId, email, requestLanguage = null }) => {
   const token = AccountToken.issue({ userId, purpose: VERIFY });
   const link = `${SITE_URL}/verify-email?token=${encodeURIComponent(token)}`;
-  const lead = 'Confirm this address so it can recover your account.';
-  const note = "The link works once. If you didn't ask for it, ignore this mail.";
 
-  await sendMail({
-    to: email,
-    userId,
-    kind: 'verify',
-    subject: 'Verify your Formamorph email address',
-    text: [lead, '', link, '', note].join('\n'),
-    html: accountMailHtml({ lead, label: 'Verify My Email Address', link, note })
-  });
+  await sendAccountMail({ userId, email, kind: 'verify', link, requestLanguage });
 };
 
 /**
@@ -84,22 +106,14 @@ const sendVerificationEmail = async ({ userId, email }) => {
  * @param {Object} params - Who to write to
  * @param {string} params.userId - The account the link resets
  * @param {string} params.email - The verified address, which is where the link goes
+ * @param {string|null} [params.requestLanguage] - The language of the request that caused the mail
  * @returns {Promise<void>} Resolves when the transport has taken the message
  */
-const sendPasswordResetEmail = async ({ userId, email }) => {
+const sendPasswordResetEmail = async ({ userId, email, requestLanguage = null }) => {
   const token = AccountToken.issue({ userId, purpose: RESET });
   const link = `${SITE_URL}/reset-password?token=${encodeURIComponent(token)}`;
-  const lead = 'Set a new password for your account.';
-  const note = "The link works once and expires in an hour. If you didn't ask for it, ignore this mail. Your password stays as it is.";
 
-  await sendMail({
-    to: email,
-    userId,
-    kind: 'reset',
-    subject: 'Reset your Formamorph password',
-    text: [lead, '', link, '', note].join('\n'),
-    html: accountMailHtml({ lead, label: 'Set a New Password', link, note })
-  });
+  await sendAccountMail({ userId, email, kind: 'reset', link, requestLanguage });
 };
 
 module.exports = { sendVerificationEmail, sendPasswordResetEmail };

@@ -1,0 +1,8 @@
+{
+  "test": {
+    "worlds_one": "{{count}} мир",
+    "worlds_few": "{{count}} мира",
+    "worlds_many": "{{count}} миров",
+    "worlds_other": "{{count}} мира"
+  }
+}

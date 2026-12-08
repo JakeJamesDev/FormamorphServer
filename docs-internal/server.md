@@ -1107,6 +1107,34 @@ To refresh the corpus before a retrain, run from the formamorph checkout:
 Invoke-WebRequest -UseBasicParsing https://api.formamorph.ai/api/coref-contributions/export -Headers @{ Authorization = "Bearer $env:STAFF_TOKEN" } -OutFile ..\formamorph-training-data\coref\corpus\accepted.jsonl
 ```
 
+## Server text catalog
+
+🌍 Account mail and the inbox notices the server writes read their text from
+[`locales/<language>/server.json`](../locales/en/server.json): namespace `server`, the client catalog's shape.
+
+| What | Where it reads |
+|---|---|
+| Verification and reset mail | `accountMail.*` in [`accountMail.js`](../src/utils/accountMail.js) |
+| Report resolution notice | `reportNotice.*` in [`reportNotices.js`](../src/utils/reportNotices.js) |
+| Event closing, cancel and results notices | `eventNotice.*` in [`eventBroadcasts.js`](../src/utils/eventBroadcasts.js) |
+
+- **Language pick:** the recipient's Account Language, then the request's `Accept-Language` (its first
+  well-formed tag), then English. A tag matches its catalog exactly, then by base language (`ru-RU` → `ru`).
+- **Missing key:** falls back to the English key. A key English lacks throws.
+- **Values and plurals:** `{{name}}` takes a value. A `count` value picks `key_<form>` by `Intl.PluralRules(language)`,
+  then the plain key.
+- **Mail** picks its language when it is sent. Signed-out mail (register, reset) has only the request language
+  until the account reports one.
+- **Inbox notices** store a kind and values (`messages.notice_kind`, `notice_params`). `GET /api/messages`
+  renders them per reader, so one broadcast reads in each reader's language. `subject` and `body` hold the
+  English, which the staff sent list shows.
+- An admin edit clears the kind, so the edited text shows as written to every reader. Rows from before the
+  catalog are literal too.
+- Staff-only text (admin alerts, audit and staff refusals) stays English in code.
+- **Tests:** [`serverTextEnglish.test.js`](../tests/serverTextEnglish.test.js) pins the English output.
+  [`serverTextLanguage.test.js`](../tests/serverTextLanguage.test.js) uses the `qaa` and `qab` catalogs under
+  `tests/fixtures/serverLocales/` through `setCatalogRoots`.
+
 ## Translation corrections
 
 People send corrections for catalog text, and vote on other people's. The server knows the released strings

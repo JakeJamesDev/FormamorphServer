@@ -5,21 +5,34 @@
  * for it at schedule time means an event whose announcement was left blank. What an admin does control
  * is the event's own title, banner line and body, which is what these are built from — and the sent
  * message stays an ordinary message afterwards, so polishing it is the existing edit route.
+ *
+ * The closing, cancel and results notices store their catalog kind and values, so each reader gets them
+ * in their own language. The start notice is the admin's own text.
  */
+const { text, ENGLISH } = require('./serverText');
 
 /** The composer's caps, which these have to respect as much as a hand-written message does. */
 const SUBJECT_MAX = 120;
 const BODY_MAX = 4000;
 
-const clamp = (text, max) => (text.length <= max ? text : `${text.slice(0, max - 1)}…`);
+const clamp = (value, max) => (value.length <= max ? value : `${value.slice(0, max - 1)}…`);
 
-/** Every notice is signed by the team and carries the event's own wording as its body. */
-const compose = ({ subject, body, severity = 'info', scope }) => ({
+/** The catalog notice kinds these store. */
+const EVENT_NOTICES = { closed: 'eventClosed', canceled: 'eventCanceled', results: 'eventResults' };
+
+/** Trimmed and clamped to the composer's caps. */
+const fit = ({ subject, body }) => ({
   subject: clamp(subject.trim(), SUBJECT_MAX),
-  body: clamp(body.trim(), BODY_MAX),
+  body: clamp(body.trim(), BODY_MAX)
+});
+
+/** Every notice is signed by the team. */
+const compose = ({ subject, body, severity = 'info', scope, noticeKind = null, noticeParams = null }) => ({
+  ...fit({ subject, body }),
   severity,
   scope,
-  senderAs: 'team'
+  senderAs: 'team',
+  ...(noticeKind ? { noticeKind, noticeParams } : {})
 });
 
 /**
@@ -37,42 +50,20 @@ const startBroadcast = (event) => compose({
   scope: 'pinned'
 });
 
-/**
- * The notice posted when a contest's window closes. Announcements post nothing here — their pin simply
- * comes down.
- *
- * @param {Object} event - The event row
- * @returns {Object} Composer fields for `Message.create`
- */
-const endBroadcast = (event) => compose({
-  subject: `${event.title} has closed`,
-  body: `Entries for ${event.title} are closed and judging has begun. The results will be announced here.`,
-  scope: 'new'
-});
-
-/**
- * The notice posted when a started event is called off. Scope `new` rather than pinned: it is news, not
- * something to keep in front of people.
- *
- * @param {Object} event - The event row
- * @returns {Object} Composer fields for `Message.create`
- */
-const cancelBroadcast = (event) => compose({
-  subject: `${event.title} has been cancelled`,
-  body: `${event.title} has been cancelled and is no longer running.`,
-  scope: 'new'
-});
-
-/** How each place reads in the announcement. */
-const PLACE_LABELS = { 1: 'First place', 2: 'Second place', 3: 'Third place' };
+/** How a place reads, in a language. Staff text reads it in English. */
+const placeLabel = (place, language = ENGLISH) => text(language, `eventNotice.place.${place}`);
 
 /** One world, as it reads wherever the server names it. */
-const worldPhrase = ({ world_name: name, author_name: authorName }) => `${name} by ${authorName}`;
+const worldPhrase = ({ world_name: world, author_name: author }, language = ENGLISH) =>
+  text(language, 'eventNotice.world', { world, author });
 
 /** Phrases joined the way a sentence joins them: "A", "A and B", "A, B and C". */
-const joinPhrases = (phrases) => (phrases.length < 2
+const joinPhrases = (phrases, language = ENGLISH) => (phrases.length < 2
   ? phrases.join('')
-  : `${phrases.slice(0, -1).join(', ')} and ${phrases[phrases.length - 1]}`);
+  : text(language, 'eventNotice.listLast', {
+    list: phrases.slice(0, -1).join(text(language, 'eventNotice.listSeparator')),
+    last: phrases[phrases.length - 1]
+  }));
 
 /**
  * The podium as one line per place, with the worlds that share a place joined on that place's line.
@@ -80,10 +71,11 @@ const joinPhrases = (phrases) => (phrases.length < 2
  * Grouped by place rather than written one row at a time, because a per-row line would say "First place:"
  * twice for a tie and read as two results rather than one shared honor.
  *
- * @param {Array<Object>} placements - The stored placement rows, ordered by place then position
+ * @param {Array<Object>} placements - Placement rows (`place`, `world_name`, `author_name`), ordered by place then position
+ * @param {string} [language] - A catalog language
  * @returns {string[]} One line per place held, gold first
  */
-const placeLines = (placements) => {
+const placeLines = (placements, language = ENGLISH) => {
   const order = [];
   const phrases = new Map();
 
@@ -92,11 +84,62 @@ const placeLines = (placements) => {
       phrases.set(row.place, []);
       order.push(row.place);
     }
-    phrases.get(row.place).push(worldPhrase(row));
+    phrases.get(row.place).push(worldPhrase(row, language));
   }
 
-  return order.map((place) => `${PLACE_LABELS[place]}: ${joinPhrases(phrases.get(place))}`);
+  return order.map((place) => text(language, 'eventNotice.placeLine', {
+    place: placeLabel(place, language),
+    worlds: joinPhrases(phrases.get(place), language)
+  }));
 };
+
+/** The closing notice's text in one language. */
+const renderClosed = ({ title }, language) => fit({
+  subject: text(language, 'eventNotice.closed.subject', { title }),
+  body: text(language, 'eventNotice.closed.body', { title })
+});
+
+/** The cancel notice's text in one language. */
+const renderCanceled = ({ title }, language) => fit({
+  subject: text(language, 'eventNotice.canceled.subject', { title }),
+  body: text(language, 'eventNotice.canceled.body', { title })
+});
+
+/** The results notice's text in one language. */
+const renderResults = ({ title, placements }, language) => fit({
+  subject: text(language, 'eventNotice.results.subject', { title }),
+  body: [
+    text(language, 'eventNotice.results.lead', { title }),
+    placeLines(placements, language).join('\n'),
+    text(language, 'eventNotice.results.closing')
+  ].join('\n\n')
+});
+
+/** A notice whose English is rendered now and whose kind and values are stored for every reader. */
+const catalogNotice = (noticeKind, render, noticeParams) => compose({
+  ...render(noticeParams, ENGLISH),
+  scope: 'new',
+  noticeKind,
+  noticeParams
+});
+
+/**
+ * The notice posted when a contest's window closes. Announcements post nothing here — their pin simply
+ * comes down.
+ *
+ * @param {Object} event - The event row
+ * @returns {Object} Composer fields for `Message.create`
+ */
+const endBroadcast = (event) => catalogNotice(EVENT_NOTICES.closed, renderClosed, { title: event.title });
+
+/**
+ * The notice posted when a started event is called off. Scope `new` rather than pinned: it is news, not
+ * something to keep in front of people.
+ *
+ * @param {Object} event - The event row
+ * @returns {Object} Composer fields for `Message.create`
+ */
+const cancelBroadcast = (event) => catalogNotice(EVENT_NOTICES.canceled, renderCanceled, { title: event.title });
 
 /**
  * The notice posted when a contest's results are announced.
@@ -110,14 +153,10 @@ const placeLines = (placements) => {
  * @param {Array<Object>} placements - The stored placement rows, gold first
  * @returns {Object} Composer fields for `Message.create`
  */
-const podiumBroadcast = (event, placements) => compose({
-  subject: `${event.title} — the results`,
-  body: [
-    `${event.title} has been judged.`,
-    placeLines(placements).join('\n'),
-    'Congratulations, and thank you to everyone who entered.'
-  ].join('\n\n'),
-  scope: 'new'
+const podiumBroadcast = (event, placements) => catalogNotice(EVENT_NOTICES.results, renderResults, {
+  title: event.title,
+  placements: placements.map(({ place, world_name: worldName, author_name: authorName }) =>
+    ({ place, world_name: worldName, author_name: authorName }))
 });
 
 module.exports = {
@@ -125,10 +164,14 @@ module.exports = {
   endBroadcast,
   cancelBroadcast,
   podiumBroadcast,
+  renderClosed,
+  renderCanceled,
+  renderResults,
   placeLines,
   worldPhrase,
   joinPhrases,
-  PLACE_LABELS,
+  EVENT_NOTICES,
+  placeLabel,
   SUBJECT_MAX,
   BODY_MAX
 };

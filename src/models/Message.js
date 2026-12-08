@@ -93,15 +93,15 @@ const Message = {
   /**
    * Insert one message.
    *
-   * @param {Object} data - `{ senderId, senderAs, recipientId, subject, body, severity, scope }`.
-   *   A null `recipientId` makes it a broadcast.
+   * @param {Object} data - `{ senderId, senderAs, recipientId, subject, body, severity, scope }`, and for a
+   *   server notice `noticeKind` and `noticeParams`. A null `recipientId` makes it a broadcast.
    * @returns {Object} The created row in the admin-facing shape
    */
   create: (data) => {
     const id = uuidv4();
     db.prepare(`
-      INSERT INTO messages (id, sender_id, sender_as, recipient_id, subject, body, severity, scope)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO messages (id, sender_id, sender_as, recipient_id, subject, body, severity, scope, notice_kind, notice_params)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       id,
       data.senderId,
@@ -110,7 +110,9 @@ const Message = {
       data.subject,
       data.body,
       data.severity || 'info',
-      data.scope || 'existing'
+      data.scope || 'existing',
+      data.noticeKind || null,
+      data.noticeKind ? JSON.stringify(data.noticeParams ?? {}) : null
     );
 
     return Message.getSentById(id);
@@ -160,7 +162,7 @@ const Message = {
 
     const messages = db.prepare(`
       SELECT m.id, m.subject, m.body, m.severity, m.scope, m.sender_as, m.recipient_id, m.created_at,
-             m.edited_at, su.username AS sender_username, s.read_at
+             m.edited_at, m.notice_kind, m.notice_params, su.username AS sender_username, s.read_at
       ${VISIBLE_FROM}
       WHERE ${VISIBLE_WHERE}
       ${INBOX_ORDER}
@@ -274,6 +276,7 @@ const Message = {
   /**
    * Edit a sent message in place. Every field an admin may change, including the signature — a second
    * admin fixing someone else's notice can re-sign it. Sender, recipient and send date never change.
+   * An edited server notice becomes literal text, which every reader sees as written.
    *
    * @param {string} id - Message ID
    * @param {Object} fields - `{ subject, body, severity, scope, senderAs }`
@@ -282,7 +285,8 @@ const Message = {
   update: (id, fields) => {
     db.prepare(`
       UPDATE messages
-      SET subject = ?, body = ?, severity = ?, scope = ?, sender_as = ?, edited_at = ?
+      SET subject = ?, body = ?, severity = ?, scope = ?, sender_as = ?, edited_at = ?,
+          notice_kind = NULL, notice_params = NULL
       WHERE id = ?
     `).run(
       fields.subject,

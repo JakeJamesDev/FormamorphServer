@@ -7,7 +7,7 @@ const { isApproved } = require('../config/listingReview');
 const { sweepEvents, cancelEvent, announceResults: postResultsBroadcast } = require('../utils/sweepEvents');
 const { saveEventPoster, deleteEventPoster } = require('../utils/fileStorage');
 const {
-  SUBJECT_MAX, BODY_MAX, PLACE_LABELS, placeLines, worldPhrase, joinPhrases
+  SUBJECT_MAX, BODY_MAX, placeLabel, placeLines, worldPhrase, joinPhrases
 } = require('../utils/eventBroadcasts');
 
 /**
@@ -706,7 +706,7 @@ const lostListingRefusal = (stored) => {
   const lost = stored.filter((row) => !row.world_id);
   if (lost.length === 0) return null;
 
-  const named = joinPhrases(lost.map((row) => `${PLACE_LABELS[row.place]} (${row.world_name})`));
+  const named = joinPhrases(lost.map((row) => `${placeLabel(row.place)} (${row.world_name})`));
 
   return lost.length === 1
     ? `${named} is no longer a listing. Editing would erase that placement.`
@@ -715,8 +715,8 @@ const lostListingRefusal = (stored) => {
 
 /** How one moved world reads in the log: where it stands now, and where it stood before. */
 const changeSnippet = ({ row, was, now }) => (now === null
-  ? `Removed: ${worldPhrase(row)} (was ${PLACE_LABELS[was]})`
-  : `${PLACE_LABELS[now]}: ${worldPhrase(row)}${was ? ` (was ${PLACE_LABELS[was]})` : ''}`);
+  ? `Removed: ${worldPhrase(row)} (was ${placeLabel(was)})`
+  : `${placeLabel(now)}: ${worldPhrase(row)}${was ? ` (was ${placeLabel(was)})` : ''}`);
 
 /**
  * Announce a contest's podium, and tell everyone.

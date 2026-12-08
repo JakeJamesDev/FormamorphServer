@@ -6,6 +6,7 @@ const generateToken = require('../utils/generateToken');
 const { recordSignal } = require('../utils/recordSignal');
 const { liftExpiredSuspension } = require('../utils/liftSuspension');
 const { sendVerificationEmail, sendPasswordResetEmail } = require('../utils/accountMail');
+const { requestLanguage } = require('../utils/serverText');
 const { addressGiven, foldedAddress, undeliverableReason } = require('../utils/emailAddress');
 const { erasureDue, SYSTEM_STATUS } = require('../config/accountDeletion');
 const { VERIFY, RESET } = require('../config/accountTokens');
@@ -69,11 +70,12 @@ const invalidAddress = (address) => {
  * @param {Object} params - Who to write to
  * @param {string} params.userId - The account whose address is being verified
  * @param {string} params.email - The address the link goes to
+ * @param {string|null} language - The language of the request that caused the mail
  * @returns {Promise<boolean>} Whether the transport took the message
  */
-const tryVerificationMail = async ({ userId, email }) => {
+const tryVerificationMail = async ({ userId, email }, language) => {
   try {
-    await sendVerificationEmail({ userId, email });
+    await sendVerificationEmail({ userId, email, requestLanguage: language });
     return true;
   } catch (error) {
     console.error(`Could not send the verification mail for ${userId}:`, error.message);
@@ -91,11 +93,12 @@ const tryVerificationMail = async ({ userId, email }) => {
  * @param {Object} params - Who to write to
  * @param {string} params.userId - The account the link resets
  * @param {string} params.email - The verified address the link goes to
+ * @param {string|null} language - The language of the request that caused the mail
  * @returns {Promise<void>} Resolves once the transport has taken the message or refused it
  */
-const tryResetMail = async ({ userId, email }) => {
+const tryResetMail = async ({ userId, email }, language) => {
   try {
-    await sendPasswordResetEmail({ userId, email });
+    await sendPasswordResetEmail({ userId, email, requestLanguage: language });
   } catch (error) {
     console.error(`Could not send the reset mail for ${userId}:`, error.message);
   }
@@ -152,7 +155,7 @@ exports.register = async (req, res, next) => {
     // Unverified, and the account is already usable — verification is what password reset needs, not what
     // signing in needs. The outcome is dropped here rather than reported: what registering answers with
     // is the session and the account, and the player can ask for the mail again from the account page.
-    if (address) await tryVerificationMail({ userId: user.id, email: address });
+    if (address) await tryVerificationMail({ userId: user.id, email: address }, requestLanguage(req));
 
     // The account exists now, so this is the first place a Signal can name it. Four accounts made from one
     // address in two minutes is the pattern this whole table is here to make visible.
@@ -412,7 +415,7 @@ exports.setEmail = async (req, res, next) => {
     // Nothing to prove about an address already proven, which is only reachable on the unchanged branch.
     const mailSent = user.email_verified_at
       ? false
-      : await tryVerificationMail({ userId: user.id, email: user.email });
+      : await tryVerificationMail({ userId: user.id, email: user.email }, requestLanguage(req));
 
     res.status(200).json({
       success: true,
@@ -452,7 +455,7 @@ exports.resendVerification = async (req, res, next) => {
       });
     }
 
-    const mailSent = await tryVerificationMail({ userId: user.id, email: user.email });
+    const mailSent = await tryVerificationMail({ userId: user.id, email: user.email }, requestLanguage(req));
 
     res.status(200).json({
       success: true,
@@ -529,7 +532,7 @@ exports.requestPasswordReset = async (req, res, next) => {
     // Only a proven address. An unverified one is a stranger's until it is proven, and a reset link is
     // the account — so this is the line that keeps a typo at registration from giving it away.
     // A marked address is never verified, so it gets no reset mail either.
-    if (user && user.email_verified_at) await tryResetMail({ userId: user.id, email: user.email });
+    if (user && user.email_verified_at) await tryResetMail({ userId: user.id, email: user.email }, requestLanguage(req));
   } catch (error) {
     next(error);
   }

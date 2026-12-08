@@ -58,7 +58,7 @@ const authenticate = ({
 
     // Get user from database. An ended suspension is lifted here, so no request is refused past its end.
     const user = liftExpiredSuspension(db
-      .prepare('SELECT id, username, email, status, suspended_until, account_type, trusted_at, token_version, username_rename_required, created_at FROM users WHERE id = ?')
+      .prepare('SELECT id, username, email, status, suspended_until, account_type, trusted_at, token_version, username_rename_required, language, created_at FROM users WHERE id = ?')
       .get(decoded.id));
 
     // Check if user exists

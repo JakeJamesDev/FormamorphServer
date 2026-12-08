@@ -1,0 +1,63 @@
+{
+  "accountMail": {
+    "linkFallback": "Button not working? Paste this link into your browser:",
+    "verify": {
+      "subject": "Verify your Formamorph email address",
+      "lead": "Confirm this address so it can recover your account.",
+      "button": "Verify My Email Address",
+      "note": "The link works once. If you didn't ask for it, ignore this mail."
+    },
+    "reset": {
+      "subject": "Reset your Formamorph password",
+      "lead": "Set a new password for your account.",
+      "button": "Set a New Password",
+      "note": "The link works once and expires in an hour. If you didn't ask for it, ignore this mail. Your password stays as it is."
+    }
+  },
+  "reportNotice": {
+    "actioned": {
+      "subject": "Your report — action taken",
+      "body": "Thank you for reporting {{target}}. We reviewed it and took action."
+    },
+    "dismissed": {
+      "subject": "Your report — reviewed",
+      "body": "Thank you for reporting {{target}}. We reviewed it and found nothing that breaks the rules."
+    },
+    "namedTarget": {
+      "listing": "the listing \"{{name}}\"",
+      "comment": "the comment \"{{name}}\"",
+      "profile": "the profile \"{{name}}\"",
+      "content": "the content \"{{name}}\""
+    },
+    "unnamedTarget": {
+      "listing": "a listing",
+      "comment": "a comment",
+      "profile": "a profile",
+      "content": "a content"
+    }
+  },
+  "eventNotice": {
+    "closed": {
+      "subject": "{{title}} has closed",
+      "body": "Entries for {{title}} are closed and judging has begun. The results will be announced here."
+    },
+    "canceled": {
+      "subject": "{{title}} has been cancelled",
+      "body": "{{title}} has been cancelled and is no longer running."
+    },
+    "results": {
+      "subject": "{{title}} — the results",
+      "lead": "{{title}} has been judged.",
+      "closing": "Congratulations, and thank you to everyone who entered."
+    },
+    "place": {
+      "1": "First place",
+      "2": "Second place",
+      "3": "Third place"
+    },
+    "placeLine": "{{place}}: {{worlds}}",
+    "world": "{{world}} by {{author}}",
+    "listSeparator": ", ",
+    "listLast": "{{list}} and {{last}}"
+  }
+}

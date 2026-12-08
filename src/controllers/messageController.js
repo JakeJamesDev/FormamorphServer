@@ -1,6 +1,8 @@
 const Message = require('../models/Message');
 const User = require('../models/User');
 const { STAFF_PROTECTED, canModerate, isAdmin } = require('../config/roles');
+const { readerLanguage } = require('../utils/serverText');
+const { readerText } = require('../utils/noticeText');
 
 /** Composer limits, enforced here as well as in the client so a hand-rolled request can't exceed them. */
 const SUBJECT_MAX = 120;
@@ -9,11 +11,10 @@ const BODY_MAX = 4000;
 /** Ceiling on one multi-select send, keeping the insert transaction bounded. */
 const MAX_RECIPIENTS = 200;
 
-/** A message as its reader sees it. The generic sender label is the client's to render. */
-const toInboxDto = (row) => ({
+/** A message as its reader sees it, a server notice in the reader's language. The generic sender label is the client's to render. */
+const toInboxDto = (row, language) => ({
   id: row.id,
-  subject: row.subject,
-  body: row.body,
+  ...readerText(row, language),
   severity: row.severity,
   senderAs: row.sender_as,
   senderName: row.sender_as === 'username' ? row.sender_username : null,
@@ -88,6 +89,7 @@ exports.getInbox = async (req, res, next) => {
     const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 50, 1), 100);
 
     const result = Message.getInbox(req.user.id, { limit });
+    const language = readerLanguage(req);
 
     res.status(200).json({
       success: true,
@@ -96,7 +98,7 @@ exports.getInbox = async (req, res, next) => {
       // limit bites, which is how the client knows the inbox was truncated.
       total: result.total,
       unread: result.unread,
-      data: result.messages.map(toInboxDto)
+      data: result.messages.map((row) => toInboxDto(row, language))
     });
   } catch (error) {
     next(error);

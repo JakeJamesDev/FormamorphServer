@@ -1,0 +1,6 @@
+{
+  "test": {
+    "worlds_one": "{{count}} world",
+    "worlds_other": "{{count}} worlds"
+  }
+}

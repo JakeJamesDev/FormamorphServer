@@ -10,20 +10,19 @@
  * the quarantine, the takedown or the suspension would turn every report into a probe of somebody else's
  * moderation record.
  */
+const { text, ENGLISH } = require('./serverText');
 
 /** The composer's caps, which these have to respect as much as a hand-written message does. */
 const SUBJECT_MAX = 120;
 const BODY_MAX = 4000;
 
-const clamp = (text, max) => (text.length <= max ? text : `${text.slice(0, max - 1)}…`);
+const clamp = (value, max) => (value.length <= max ? value : `${value.slice(0, max - 1)}…`);
 
-/** How each target kind reads in the notice. The name is the reporter's only handle on which report
- *  this is, so it is worth naming even when the thing itself is gone. */
-const TARGET_NOUNS = {
-  listing: 'listing',
-  comment: 'comment',
-  profile: 'profile'
-};
+/** The target kinds with their own wording; any other reads as `content`. */
+const TARGET_KINDS = ['listing', 'comment', 'profile'];
+
+/** The catalog notice kind a resolution stores. */
+const REPORT_NOTICE = 'reportResolved';
 
 /**
  * What the reporter is told a report was about.
@@ -31,13 +30,33 @@ const TARGET_NOUNS = {
  * Built from the snapshot rather than from the target, for the reason the snapshot exists: the notice
  * has to read the same after the content is gone, and content going is one of the ways a report ends.
  *
- * @param {Object} report - The report row
+ * @param {{ targetKind: string, targetName: string|null }} target - The report's snapshot
+ * @param {string} [language] - A catalog language
  * @returns {string} A phrase like `the listing "Sedge Landing"`
  */
-const targetPhrase = (report) => {
-  const noun = TARGET_NOUNS[report.target_kind] || 'content';
+const targetPhrase = ({ targetKind, targetName }, language = ENGLISH) => {
+  const noun = TARGET_KINDS.includes(targetKind) ? targetKind : 'content';
 
-  return report.target_name ? `the ${noun} "${report.target_name}"` : `a ${noun}`;
+  return targetName
+    ? text(language, `reportNotice.namedTarget.${noun}`, { name: targetName })
+    : text(language, `reportNotice.unnamedTarget.${noun}`);
+};
+
+/**
+ * A resolution notice's text in one language.
+ *
+ * @param {{ outcome: string, targetKind: string, targetName: string|null, note: string|null }} params - Stored values
+ * @param {string} language - A catalog language
+ * @returns {{ subject: string, body: string }} The text
+ */
+const renderResolution = ({ outcome, targetKind, targetName, note }, language) => {
+  const group = outcome === 'actioned' ? 'actioned' : 'dismissed';
+  const opening = text(language, `reportNotice.${group}.body`, { target: targetPhrase({ targetKind, targetName }, language) });
+
+  return {
+    subject: clamp(text(language, `reportNotice.${group}.subject`), SUBJECT_MAX),
+    body: clamp([opening, note].filter(Boolean).join('\n\n'), BODY_MAX)
+  };
 };
 
 /**
@@ -49,17 +68,17 @@ const targetPhrase = (report) => {
  * @returns {Object} Composer fields for `Message.create`
  */
 const resolutionNotice = (report, outcome, note = null) => {
-  const subject = outcome === 'actioned' ? 'Your report — action taken' : 'Your report — reviewed';
-
-  const opening = outcome === 'actioned'
-    ? `Thank you for reporting ${targetPhrase(report)}. We reviewed it and took action.`
-    : `Thank you for reporting ${targetPhrase(report)}. We reviewed it and found nothing that breaks the rules.`;
-
-  const body = [opening, note ? String(note).trim() : null].filter(Boolean).join('\n\n');
+  const noticeParams = {
+    outcome,
+    targetKind: report.target_kind,
+    targetName: report.target_name || null,
+    note: (note && String(note).trim()) || null
+  };
 
   return {
-    subject: clamp(subject, SUBJECT_MAX),
-    body: clamp(body, BODY_MAX),
+    ...renderResolution(noticeParams, ENGLISH),
+    noticeKind: REPORT_NOTICE,
+    noticeParams,
     // A resolution is news, not a warning: the reporter did nothing wrong, so the badge stays quiet.
     severity: 'info',
     // Addressed to one person, so the audience question does not arise; `existing` is the plain default.
@@ -68,4 +87,4 @@ const resolutionNotice = (report, outcome, note = null) => {
   };
 };
 
-module.exports = { resolutionNotice, targetPhrase, SUBJECT_MAX, BODY_MAX };
+module.exports = { resolutionNotice, renderResolution, targetPhrase, REPORT_NOTICE, SUBJECT_MAX, BODY_MAX };

@@ -250,6 +250,9 @@ const apply = (database) => {
       scope TEXT NOT NULL DEFAULT 'existing' CHECK (scope IN ('existing', 'new', 'pinned')),
       recalled_at TEXT,
       edited_at TEXT,
+      -- A server notice's catalog kind and values, rendered per reader. Null for literal text.
+      notice_kind TEXT,
+      notice_params TEXT,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       FOREIGN KEY (sender_id) REFERENCES users (id) ON DELETE SET NULL,
       FOREIGN KEY (recipient_id) REFERENCES users (id) ON DELETE CASCADE
