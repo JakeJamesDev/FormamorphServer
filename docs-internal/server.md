@@ -1573,6 +1573,16 @@ The scheduled task in the Claude desktop app, weekly on Monday at 06:00 local, b
 
 ## Deploy log
 
+- **2026-12-09** — deployed `aa95a88`: one stored language per account; mail and notices written from a
+  server text catalog, with Russian, Spanish and German drafts; the hosted window fit contract for clients.
+  All 4,839 tests passed in 55.4 s (58 s wall). No new env key. Three schema steps applied on boot
+  (`hostedRefusalPromptType`, `accountLanguage`, `messageNotices`), so a backup was taken first:
+  `backups/pre-deploy-36c8cf4-2026-12-09T08-15-52.828Z.db`, integrity `ok`. Service active with zero
+  restarts, boot logged `Server running on port` after `SIGTERM` with no stack trace, public route 200.
+  The Privacy Policy was published with no re-accept: the dry run's `-` lines all matched the git diff, the
+  write printed `published acceptance_version=9`, and the public route serves the 7 December date line.
+  `npm ci` again warned that `better-sqlite3`'s install script was not run.
+
 - **2026-12-07** — deployed `36c8cf4`: member status close-review fixes in the Patreon helpers and the
   summary script, which now reads the env file before it loads its config. All 4,755 tests passed in 57.0 s
   (61 s wall). No new env key, schema step or policy change, so no backup. Service active with zero
