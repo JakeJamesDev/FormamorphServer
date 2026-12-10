@@ -115,7 +115,7 @@ const earlierSeen = (request) => {
 const logRow = (id) => db.prepare('SELECT * FROM discord_help_log WHERE message_id = ?').get(id);
 
 beforeEach(() => {
-  for (const table of ['discord_usage', 'discord_ceiling_pause', 'discord_replies', 'discord_limit_counts', 'discord_help_log', 'settings']) {
+  for (const table of ['discord_usage', 'discord_ceiling_pause', 'discord_replies', 'discord_limit_counts', 'discord_help_log', 'discord_pairs', 'settings']) {
     db.prepare(`DELETE FROM ${table}`).run();
   }
   Setting.set(DISCORD_BOT, {
@@ -443,7 +443,7 @@ describe('the #help log', () => {
 
     expect(logRow(reply.event.id)).toEqual({
       message_id: reply.event.id, channel_id: HELP, author_id: USER, content: 'Try port 1234.', reply_to: event.id,
-      created_at: new Date(reply.event.createdAt).toISOString()
+      created_at: new Date(reply.event.createdAt).toISOString(), screen: null
     });
     expect(logRow(posted[0])).toMatchObject({ author_id: BOT, reply_to: event.id, content: 'Answer 1' });
   });

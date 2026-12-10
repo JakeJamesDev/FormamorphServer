@@ -6,7 +6,7 @@ const require = createRequire(import.meta.url);
 const Setting = require('../src/models/Setting');
 const { DISCORD_BOT, DISCORD_BOT_DEFAULT } = require('../src/config/discordBot');
 const { FORGET_COMMAND, createBotCore, perform } = require('../src/discordBot/core');
-const { NOTE_SYSTEM } = require('../src/discordBot/persona');
+const { FIXED_REPLIES, NOTE_SYSTEM } = require('../src/discordBot/persona');
 const { SEARCH_PAST_ANSWERS } = require('../src/discordBot/pastAnswers');
 const { sweepDiscordBot } = require('../src/utils/sweepDiscordBot');
 
@@ -612,6 +612,9 @@ describe('/forget-me', () => {
     const actions = await forgetMe(core, ANNA);
 
     expect(actions).toEqual([{ type: 'commandReply', content: expect.stringContaining('Done.') }]);
+    // What the policy's /forget-me paragraph promises beyond the deletes.
+    expect(actions[0].content).toMatch(/cost stay, with nothing that links them to you/);
+    expect(actions[0].content).toMatch(/your messages from past answers\. The operator's replies stay, without your messages/);
     expect(rows('discord_notes', 'player_id = ?', ANNA)).toEqual([]);
     expect(rows('discord_help_log', 'author_id = ? OR message_id = ?', ANNA, anna.posted[0])).toEqual([]);
     expect(rows('discord_replies', 'player_id = ?', ANNA)).toEqual([]);
@@ -797,5 +800,250 @@ describe('the retention sweep', () => {
 
     sweepDiscordBot(at(31));
     expect(rows('discord_help_log')).toEqual([]);
+  });
+});
+
+describe('withheld text (Q45)', () => {
+  const at = (days) => new Date(CONNECTED_AT + days * DAY_MINUTES * MINUTE).toISOString();
+  /** The message the check sorts, without the earlier ones. */
+  const newest = (request) => userTurn(request).split('<player_message>').pop();
+  /** Explicit for EXPLICIT and no verdict for BROKEN, judged on the newest message only. */
+  const judging = (request) => {
+    const text = newest(request);
+    if (text.includes('BROKEN')) return null;
+    return { ...ANSWERABLE, explicit: text.includes('EXPLICIT') };
+  };
+  const command = (core, subcommand) => core.handle({ type: 'command', name: 'morphie', subcommand, userId: USER, isAdmin: true });
+  const screenOf = (id) => rows('discord_help_log', 'message_id = ?', id)[0]?.screen;
+
+  describe('in a conversation', () => {
+    it('keeps a declined message out of the follow-up, for the check and the answer', async () => {
+      const model = fakeModel({ verdict: judging });
+      const { core } = makeCore(model);
+      const paste = await say(core, 1, { content: 'EXPLICIT pasted story text here' });
+      await say(core, 3, { content: 'How do I connect LM Studio to Formamorph?', replyTo: paste.posted[0] });
+
+      expect(model.answers).toHaveLength(1);
+      expect(userTurn(model.answers[0])).toContain('<earlier from="morphie">');
+      expect(userTurn(model.answers[0])).not.toContain('EXPLICIT');
+      expect(userTurn(model.checks[1])).not.toContain('EXPLICIT');
+    });
+
+    it('keeps a message whose check failed out of the follow-up', async () => {
+      const model = fakeModel({ verdict: judging });
+      const { core } = makeCore(model);
+      await say(core, 1);
+      const broken = await say(core, 2, { content: 'BROKEN text the check could not sort' });
+      await say(core, 3, { content: 'Port 1234 is still refused.' });
+
+      expect(broken.actions).toEqual([]);
+      expect(screenOf(broken.event.id)).toBe('failed');
+      expect(userTurn(model.answers[1])).toContain('How do I connect LM Studio');
+      expect(userTurn(model.answers[1])).not.toContain('BROKEN');
+    });
+
+    it('lets the check read a message no check sorted, and keeps it from the answer', async () => {
+      const model = fakeModel({ verdict: judging });
+      const { core } = makeCore(model);
+      await say(core, 1);
+      await command(core, 'pause');
+      await say(core, 2, { content: 'UNCHECKED text sent while paused' });
+      await command(core, 'resume');
+      await say(core, 3, { content: 'Port 1234 is still refused.' });
+
+      expect(userTurn(model.checks[1])).toContain('UNCHECKED');
+      expect(userTurn(model.answers[1])).toContain('How do I connect LM Studio');
+      expect(userTurn(model.answers[1])).not.toContain('UNCHECKED');
+    });
+
+    /** A model whose check sees each text in `edits` edited, in turn, into the next one while it runs. */
+    const editingDuringChecks = (edits) => {
+      const box = {};
+      box.model = fakeModel({
+        verdict: (request) => {
+          const at = edits.findIndex((text) => newest(request).includes(text));
+          if (at >= 0 && at + 1 < edits.length) {
+            void box.core.handle({ type: 'edit', id: rows('discord_help_log')[0].message_id, content: edits[at + 1] });
+          }
+          return judging(request);
+        }
+      });
+      box.core = makeCore(box.model).core;
+      return box;
+    };
+
+    it('checks an edit made during the check, and declines it when it is explicit', async () => {
+      const { core, model } = editingDuringChecks(['Port 4321 is refused, what now?', 'EXPLICIT edited in']);
+      const asked = await say(core, 1, { content: 'Port 4321 is refused, what now?' });
+
+      expect(model.checks).toHaveLength(2);
+      expect(model.answers).toEqual([]);
+      expect(asked.actions[0].parts[0]).toContain(FIXED_REPLIES.decline);
+      expect(screenOf(asked.event.id)).toBe('explicit');
+    });
+
+    it('checks only once more, and answers the last text a check read', async () => {
+      const { core, model } = editingDuringChecks(['Port 4321 is refused', 'Port 5555 is refused', 'EXPLICIT edited in']);
+      const asked = await say(core, 1, { content: 'Port 4321 is refused' });
+
+      expect(model.checks).toHaveLength(2);
+      expect(userTurn(model.answers[0])).toContain('<player_message>\nPort 5555 is refused\n</player_message>');
+      expect(userTurn(model.answers[0])).not.toContain('EXPLICIT');
+      expect(screenOf(asked.event.id)).toBeNull();
+    });
+
+    it('drops the clean mark of a message edited after its check, so the follow-up keeps it from the answer', async () => {
+      const model = fakeModel({ verdict: (request) => ({ ...judging(request), isSupportQuestion: !newest(request).includes('thanks') }) });
+      const { core } = makeCore(model);
+      await say(core, 1);
+      const thanks = await say(core, 2, { content: 'Great, thanks for the help!' });
+      expect(screenOf(thanks.event.id)).toBe('clean');
+      await core.handle({ type: 'edit', id: thanks.event.id, content: 'EXPLICIT edited in' });
+      await say(core, 3, { content: 'Port 1234 is still refused.' });
+
+      expect(screenOf(thanks.event.id)).toBeNull();
+      expect(userTurn(model.answers.at(-1))).not.toContain('EXPLICIT');
+    });
+
+    it('keeps a message whose check failed out of the note', async () => {
+      const model = fakeModel({ verdict: judging });
+      const { core } = makeCore(model);
+      await say(core, 1);
+      await say(core, 2, { content: 'BROKEN text the check could not sort' });
+      await advance(15);
+
+      expect(userTurn(model.notes[0])).toContain('Member: How do I connect LM Studio');
+      expect(userTurn(model.notes[0])).not.toContain('BROKEN');
+    });
+  });
+
+  describe('in a past answer', () => {
+    /** Anna asks and the bot answers; the user steps in, then Anna asks again in the user's conversation. */
+    const heldQuestion = async (core, content) => {
+      const anna = await say(core, 1);
+      await say(core, 2, { authorId: USER, content: 'Try port 1234.', replyTo: anna.event.id });
+      const held = await say(core, 3, { content });
+      const answer = await say(core, 4, { authorId: USER, content: 'Turn on CORS in LM Studio, then restart its server.', replyTo: held.event.id });
+      return { held: held.event.id, answer: answer.event.id };
+    };
+    const asksAboutCors = (core, minutes) => say(core, minutes, { authorId: BEN, content: 'Do I need CORS on for the LM Studio server?' });
+
+    it('is checked before its pair is searchable, and an explicit one leaves the pair while the reply stays', async () => {
+      const model = fakeModel({ verdict: judging });
+      const { core } = makeCore(model);
+      const { held, answer } = await heldQuestion(core, 'EXPLICIT pasted story, why does LM Studio cut it off?');
+
+      expect(newest(model.checks.at(-1))).toContain('EXPLICIT pasted story');
+      expect(screenOf(held)).toBe('explicit');
+      expect(pairs()).toContainEqual({ kind: 'user', questionId: null, answerId: answer });
+
+      await asksAboutCors(core, 30);
+      expect(userTurn(model.answers.at(-1))).toContain('<answer>\nTurn on CORS in LM Studio, then restart its server.\n</answer>');
+      expect(userTurn(model.answers.at(-1))).not.toContain('EXPLICIT');
+      expect(userTurn(model.checks.at(-1))).not.toContain('EXPLICIT');
+    });
+
+    it('is checked again after an edit, and leaves the pair when the new text is explicit', async () => {
+      const model = fakeModel({ verdict: judging });
+      const { core } = makeCore(model);
+      const { held, answer } = await heldQuestion(core, 'Port 4321 is refused too, what now?');
+      expect(screenOf(held)).toBe('clean');
+      await core.handle({ type: 'edit', id: held, content: 'EXPLICIT pasted story, why does LM Studio cut it off?' });
+
+      expect(screenOf(held)).toBe('explicit');
+      expect(pairs()).toContainEqual({ kind: 'user', questionId: null, answerId: answer });
+    });
+
+    it('stays out of searches while its check fails, and joins once a later run finds it clean', async () => {
+      let down = true;
+      const model = fakeModel({
+        verdict: (request) => {
+          if (down && newest(request).includes('Port 4321')) throw new Error('check down');
+          return judging(request);
+        }
+      });
+      const { core } = makeCore(model);
+      await heldQuestion(core, 'Port 4321 is refused too, what now?');
+      await asksAboutCors(core, 30);
+      expect(userTurn(model.answers.at(-1))).not.toContain('Port 4321');
+
+      down = false;
+      await core.screenPastAnswers();
+      await asksAboutCors(core, 60);
+      expect(userTurn(model.answers.at(-1))).toContain('<question>\nPort 4321 is refused too, what now?\n</question>');
+    });
+
+    it('is not checked while the bot is paused, and is checked at the next run', async () => {
+      const model = fakeModel({ verdict: judging });
+      const { core } = makeCore(model);
+      const anna = await say(core, 1);
+      await say(core, 2, { authorId: USER, content: 'Try port 1234.', replyTo: anna.event.id });
+      const held = await say(core, 3, { content: 'Port 4321 is refused too, what now?' });
+      await command(core, 'pause');
+      const checks = model.checks.length;
+      await say(core, 4, { authorId: USER, content: 'Turn on CORS in LM Studio.', replyTo: held.event.id });
+      expect(model.checks).toHaveLength(checks);
+      expect(screenOf(held.event.id)).toBeNull();
+
+      await command(core, 'resume');
+      await Promise.all([core.screenPastAnswers(), core.screenPastAnswers()]);
+      expect(screenOf(held.event.id)).toBe('clean');
+      // Two runs at once check the question once.
+      expect(model.checks).toHaveLength(checks + 1);
+    });
+
+    it('keeps its clean mark past the 180-day sweep of reply counts, so it is not checked again', async () => {
+      const model = fakeModel({ verdict: judging });
+      const { core } = makeCore(model);
+      const { held } = await heldQuestion(core, 'Port 4321 is refused too, what now?');
+      sweepDiscordBot(at(181));
+      expect(rows('discord_limit_counts')).toEqual([]);
+      const checks = model.checks.length;
+
+      await core.screenPastAnswers();
+      expect(model.checks).toHaveLength(checks);
+      expect(screenOf(held)).toBe('clean');
+    });
+  });
+
+  describe('after a fresh connect', () => {
+    it('drops the messages deleted while the bot was away, and their pair questions', async () => {
+      const { core } = makeCore();
+      const anna = await say(core, 1);
+      const user = await say(core, 2, { authorId: USER, content: 'Turn on CORS in LM Studio.', replyTo: anna.event.id });
+      const ben = await say(core, 20, { authorId: BEN, content: 'How do I import a world file?' });
+      const kept = [user.event.id, ...anna.posted, ...ben.posted];
+      await core.handle({ type: 'reconcile', channelId: HELP, seenIds: kept, from: null, until: at(1) });
+
+      expect(rows('discord_help_log').map((row) => row.message_id).sort()).toEqual([...kept].sort());
+      expect(pairs()).toEqual([{ kind: 'user', questionId: null, answerId: user.event.id }]);
+    });
+
+    it('leaves messages outside the span it read', async () => {
+      const { core } = makeCore();
+      const before = await say(core, 1);
+      const inside = await say(core, 20, { authorId: BEN, content: 'How do I import a world file?' });
+      const after = await say(core, 40, { authorId: CARL, content: 'How do I export a world file?' });
+      await core.handle({
+        type: 'reconcile', channelId: HELP, seenIds: [...before.posted, ...inside.posted, ...after.posted],
+        from: new Date(CONNECTED_AT + 10 * MINUTE).toISOString(), until: new Date(CONNECTED_AT + 30 * MINUTE).toISOString()
+      });
+
+      const left = rows('discord_help_log').map((row) => row.message_id);
+      expect(left).toContain(before.event.id);
+      expect(left).toContain(after.event.id);
+      expect(left).not.toContain(inside.event.id);
+    });
+
+    it('drops every message of a deleted thread, and no other', async () => {
+      const THREAD = '553456789012345678';
+      const { core } = makeCore();
+      const main = await say(core, 1);
+      await say(core, 2, { channelId: THREAD, parentId: HELP, authorId: BEN, content: 'How do I import a world file?' });
+      await core.handle({ type: 'reconcile', channelId: THREAD, seenIds: [], from: null, until: at(1) });
+
+      expect(rows('discord_help_log', 'channel_id = ?', THREAD)).toEqual([]);
+      expect(rows('discord_help_log', 'message_id = ?', main.event.id)).toHaveLength(1);
+    });
   });
 });

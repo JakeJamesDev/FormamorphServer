@@ -213,8 +213,10 @@ describe('what reaches the model', () => {
     await core.handle(message());
     const { system, schema } = model.answers[0];
 
-    expect(system).toContain('Never write [NOT IN GUIDE]');
-    expect(system).toContain('Never write headers, tables');
+    const pack = system.indexOf(PACK.systemPrompts.lookup);
+    expect(pack).toBe(0);
+    expect(system.indexOf('Never write [NOT IN GUIDE]')).toBeGreaterThan(pack);
+    expect(system.indexOf('Never write headers, tables')).toBeGreaterThan(pack);
     expect(schema.required).toEqual(['reply', 'handoff', 'sectionId']);
   });
 });
@@ -233,6 +235,12 @@ describe('a handoff', () => {
       send: async () => { throw new Error('one part only'); }
     }, { botId: BOT, now: () => clock });
     expect(posts[0].allowedMentions).toEqual({ parse: [], users: [USER], repliedUser: false });
+  });
+
+  it('with no reply and no section posts the fixed handoff with the mention', async () => {
+    const { core } = makeCore({ model: fakeModel(() => ({ output: { reply: '  ', handoff: true, sectionId: null } })) });
+
+    expect((await core.handle(message()))[0]).toMatchObject({ parts: [`${FIXED_REPLIES.handoff} <@${USER}>`], mentionUserId: USER });
   });
 
   it('pings nobody on a plain answer, whatever the model wrote', async () => {

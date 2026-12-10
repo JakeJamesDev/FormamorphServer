@@ -23,28 +23,61 @@ const DiscordHelpLog = {
   },
 
   /**
-   * Take an edit, unless the bot already replied to the message.
+   * Take an edit, unless the bot already replied to the message. New text drops the check's verdict.
    *
    * @param {string} messageId
    * @param {string} content - The new text
    */
   edit: (messageId, content) => {
     db.prepare(`
-      UPDATE discord_help_log SET content = ?
+      UPDATE discord_help_log SET content = ?, screen = CASE WHEN content = ? THEN screen END
       WHERE message_id = ? AND NOT EXISTS (SELECT 1 FROM discord_replies WHERE player_message_id = ?)
-    `).run(content, messageId, messageId);
+    `).run(content, content, messageId, messageId);
+  },
+
+  /**
+   * Store the check's verdict on a message, unless an edit changed the text it read.
+   *
+   * @param {string} messageId
+   * @param {string} content - The text the check read
+   * @param {'clean'|'explicit'|'failed'} screen
+   */
+  setScreen: (messageId, content, screen) => {
+    db.prepare('UPDATE discord_help_log SET screen = ? WHERE message_id = ? AND content = ?').run(screen, messageId, content);
   },
 
   /**
    * @param {string} messageId
    * @returns {{ messageId: string, channelId: string, authorId: string, content: string, replyTo: string|null,
-   *   createdAt: string }|undefined}
+   *   createdAt: string, screen: string|null }|undefined}
    */
   get: (messageId) => db.prepare(`
     SELECT message_id AS messageId, channel_id AS channelId, author_id AS authorId, content, reply_to AS replyTo,
-      created_at AS createdAt
+      created_at AS createdAt, screen
     FROM discord_help_log WHERE message_id = ?
   `).get(messageId),
+
+  /**
+   * Each channel or thread the log holds rows in, with its oldest and newest row.
+   *
+   * @returns {{ channelId: string, oldest: string, newest: string }[]}
+   */
+  spans: () => db.prepare(`
+    SELECT channel_id AS channelId, MIN(created_at) AS oldest, MAX(created_at) AS newest
+    FROM discord_help_log GROUP BY channel_id
+  `).all(),
+
+  /**
+   * Logged messages of one channel in a time range.
+   *
+   * @param {string} channelId
+   * @param {string|null} from - ISO instant, inclusive; null reads from the first row
+   * @param {string} until - ISO instant, exclusive
+   * @returns {string[]} Message ids
+   */
+  idsBetween: (channelId, from, until) => db.prepare(`
+    SELECT message_id FROM discord_help_log WHERE channel_id = ? AND created_at >= ? AND created_at < ?
+  `).all(channelId, from ?? '', until).map((row) => row.message_id),
 
   /**
    * The newest logged message in a channel, from which a missed-history read starts.
@@ -60,7 +93,7 @@ const DiscordHelpLog = {
    * Every row that belongs to one player's side of a channel, oldest first: their messages, the bot's posts to
    * them, and the user's messages that reply to either or mention them. `role` is `player`, `bot` or `user`.
    * A bot post whose log row is gone keeps its time and has null content. `toUser` is 1 on a player message
-   * that replies to the user.
+   * that replies to the user. `screen` is the check's verdict on a player message.
    *
    * @param {Object} query
    * @param {string} query.channelId
@@ -68,13 +101,13 @@ const DiscordHelpLog = {
    * @param {string|null} query.userId - The user's account id from the setting
    * @param {string} query.before - ISO instant, exclusive
    * @returns {{ messageId: string, role: string, content: string|null, replyTo: string|null, toUser: number,
-   *   createdAt: string }[]}
+   *   createdAt: string, screen: string|null }[]}
    */
   playerSide: ({ channelId, playerId, userId, before }) => db.prepare(`
     WITH bot AS (
       SELECT message_id, created_at FROM discord_replies WHERE channel_id = @channelId AND player_id = @playerId
     ), player AS (
-      SELECT message_id, content, reply_to, created_at FROM discord_help_log
+      SELECT message_id, content, reply_to, created_at, screen FROM discord_help_log
       WHERE channel_id = @channelId AND author_id = @playerId
     ), user_side AS (
       SELECT message_id, content, reply_to, created_at FROM discord_help_log
@@ -82,20 +115,20 @@ const DiscordHelpLog = {
     )
     SELECT * FROM (
       SELECT message_id AS messageId, 'player' AS role, content, reply_to AS replyTo,
-        reply_to IN (SELECT message_id FROM user_side) AS toUser, created_at AS createdAt
+        reply_to IN (SELECT message_id FROM user_side) AS toUser, created_at AS createdAt, screen
       FROM player
       UNION ALL
-      SELECT bot.message_id, 'bot', log.content, NULL, 0, bot.created_at FROM bot LEFT JOIN discord_help_log log USING (message_id)
+      SELECT bot.message_id, 'bot', log.content, NULL, 0, bot.created_at, NULL FROM bot LEFT JOIN discord_help_log log USING (message_id)
       UNION ALL
-      SELECT message_id, 'user', content, reply_to, 0, created_at FROM user_side
+      SELECT message_id, 'user', content, reply_to, 0, created_at, NULL FROM user_side
       WHERE reply_to IN (SELECT message_id FROM player) OR reply_to IN (SELECT message_id FROM bot)
         OR instr(content, '<@' || @playerId || '>') > 0 OR instr(content, '<@!' || @playerId || '>') > 0
     ) WHERE createdAt < @before ORDER BY createdAt
   `).all({ channelId, playerId, userId, before }),
 
   /**
-   * What a player's note reads, across #help and its threads, oldest first: their messages except those
-   * declined as explicit, the bot's posts to them, and the user's messages that reply to either or mention them.
+   * What a player's note reads, across #help and its threads, oldest first: their messages except those the
+   * check found explicit or could not read, the bot's posts to them, and the user's messages that reply to either or mention them.
    *
    * @param {Object} query
    * @param {string} query.playerId
@@ -111,7 +144,7 @@ const DiscordHelpLog = {
     ), player AS (
       SELECT message_id, content, created_at FROM discord_help_log
       WHERE author_id = @playerId
-        AND message_id NOT IN (SELECT message_id FROM discord_limit_counts WHERE kind = 'decline')
+        AND screen IS NOT 'explicit' AND screen IS NOT 'failed'
     )
     SELECT * FROM (
       SELECT 'player' AS role, content, created_at AS createdAt FROM player

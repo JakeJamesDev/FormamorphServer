@@ -19,6 +19,7 @@ const { createBotCore } = require('./core');
 const { createAnthropicModel } = require('./anthropicModel');
 const { createQueryEmbedder } = require('./queryEmbedder');
 const { alertAdmins } = require('../utils/hostedAlerts');
+const { hourly } = require('../utils/hourly');
 
 const main = async () => {
   await waitForSchema(db);
@@ -35,10 +36,12 @@ const main = async () => {
   if (await embedder.load()) console.log(`Query model: ${embedder.model} loaded.`);
   let disconnect = () => {};
   let stopNotes = () => {};
+  let stopScreen = () => {};
 
   const shutdown = () => {
     stopSync();
     stopNotes();
+    stopScreen();
     void disconnect();
     db.close();
     process.exit(0);
@@ -64,6 +67,11 @@ const main = async () => {
   stopNotes = core.stop;
   const embedded = await core.refreshPastAnswers();
   if (embedded > 0) console.log(`Past answers: ${embedded} embedded.`);
+  const screen = () => core.screenPastAnswers()
+    .catch((error) => console.error(`Discord bot: past-answer checks failed (${error.message}).`));
+  void screen();
+  const screenTimer = hourly(screen);
+  stopScreen = () => clearInterval(screenTimer);
   // Loaded here, after the schema wait, so a bot still waiting holds no gateway library.
   const { startGateway } = require('./gateway');
   disconnect = await startGateway({ core, token: process.env.DISCORD_BOT_TOKEN, settings });

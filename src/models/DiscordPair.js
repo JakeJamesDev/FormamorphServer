@@ -82,17 +82,40 @@ const DiscordPair = {
         DELETE FROM discord_pairs WHERE kind = 'bot' AND (question_id IN (${list})
           OR question_id IN (SELECT player_message_id FROM discord_replies WHERE message_id IN (${list})))
       `).run(...messageIds, ...messageIds);
-      db.prepare(`
-        UPDATE discord_pairs SET question_id = NULL, question_vector = NULL WHERE kind = 'user' AND question_id IN (${list})
-      `).run(...messageIds);
+      DiscordPair.dropQuestions(messageIds);
     })();
   },
 
   /**
-   * Every pair with its text and vectors. A pair whose answer text is gone is left out.
+   * Take questions out of the user pairs that hold them; each user's answer stays a pair alone.
    *
-   * @returns {{ id: number, kind: 'user'|'bot', question: string|null, answer: string, vectorModel: string|null,
-   *   questionVector: Float32Array|null, answerVector: Float32Array|null }[]}
+   * @param {string[]} messageIds
+   */
+  dropQuestions: (messageIds) => {
+    if (messageIds.length === 0) return;
+    db.prepare(`
+      UPDATE discord_pairs SET question_id = NULL, question_vector = NULL WHERE kind = 'user' AND question_id IN (${inList(messageIds)})
+    `).run(...messageIds);
+  },
+
+  /**
+   * Questions of user pairs that no check found clean yet, oldest first.
+   *
+   * @returns {{ messageId: string, authorId: string, screen: string|null }[]}
+   */
+  unscreenedQuestions: () => db.prepare(`
+    SELECT DISTINCT l.message_id AS messageId, l.author_id AS authorId, l.screen, l.created_at
+    FROM discord_pairs p JOIN discord_help_log l ON l.message_id = p.question_id
+    WHERE p.kind = 'user' AND l.screen IS NOT 'clean'
+    ORDER BY l.created_at
+  `).all().map(({ messageId, authorId, screen }) => ({ messageId, authorId, screen })),
+
+  /**
+   * Every pair with its text and vectors. A pair whose answer text is gone is left out. `screened` is false
+   * while the pair holds a question no check found clean.
+   *
+   * @returns {{ id: number, kind: 'user'|'bot', question: string|null, answer: string, screened: boolean,
+   *   vectorModel: string|null, questionVector: Float32Array|null, answerVector: Float32Array|null }[]}
    */
   all: () => {
     const parts = db.prepare(`
@@ -100,7 +123,7 @@ const DiscordPair = {
       WHERE r.player_message_id = ? ORDER BY r.part
     `);
     return db.prepare(`
-      SELECT p.id, p.kind, p.question_id AS questionId, q.content AS question, a.content AS userAnswer,
+      SELECT p.id, p.kind, p.question_id AS questionId, q.content AS question, q.screen AS questionScreen, a.content AS userAnswer,
         p.vector_model AS vectorModel, p.question_vector AS questionVector, p.answer_vector AS answerVector
       FROM discord_pairs p
       LEFT JOIN discord_help_log q ON q.message_id = p.question_id
@@ -113,6 +136,7 @@ const DiscordPair = {
       answer: row.kind === 'user'
         ? row.userAnswer ?? ''
         : parts.all(row.questionId).map(({ content }) => content).join('\n\n'),
+      screened: row.question === null || row.questionScreen === 'clean',
       vectorModel: row.vectorModel,
       questionVector: row.question === null ? null : fromBlob(row.questionVector),
       answerVector: fromBlob(row.answerVector)

@@ -48,9 +48,9 @@ const createPastAnswers = ({ embedder }) => {
     return { vectorModel: answerVector ? embedder.model : null, questionVector, answerVector };
   };
 
-  /** A player message may be a question: not the user's, not the bot's, and not declined as explicit (Q16). */
+  /** A player message may be a question: not the user's, not the bot's, and not found explicit (Q16). */
   const isQuestion = (row, userId, selfId) => Boolean(row) && row.authorId !== userId && row.authorId !== selfId
-    && !DiscordReply.get(row.messageId) && DiscordLimit.replyKind(row.messageId) !== 'decline';
+    && !DiscordReply.get(row.messageId) && row.screen !== 'explicit';
 
   /** The newest player message of a conversation that no user message answers yet. */
   const openQuestion = (message, playerId, userId, anchorId) => {
@@ -163,7 +163,8 @@ const createPastAnswers = ({ embedder }) => {
     },
 
     /**
-     * The past answers nearest a query vector, best first. A pair matches by its question or its answer.
+     * The past answers nearest a query vector, best first. A pair matches by its question or its answer. A pair
+     * whose question waits for its check is left out.
      *
      * @param {Float32Array|null} vector
      * @param {Object} [options]
@@ -176,7 +177,7 @@ const createPastAnswers = ({ embedder }) => {
       const score = (other) => (other?.length === vector.length ? dot(vector, other) : -1);
 
       return DiscordPair.all()
-        .filter((pair) => pair.vectorModel === embedder.model && !skip.has(pair.id))
+        .filter((pair) => pair.screened && pair.vectorModel === embedder.model && !skip.has(pair.id))
         .map((pair) => ({ pair, score: Math.max(score(pair.questionVector), score(pair.answerVector)) }))
         .filter(({ score: each }) => each >= VECTOR_FLOOR)
         .sort((a, b) => b.score - a.score)

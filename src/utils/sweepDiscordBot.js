@@ -14,11 +14,9 @@ const { DAY_MS } = require('../config/time');
 const sweepDiscordBot = (now = undefined) => {
   try {
     const config = Setting.get(DISCORD_BOT) ?? DISCORD_BOT_DEFAULT;
-    // A row stored before the field existed reads the default.
-    const days = config.retentionDays ?? DISCORD_BOT_DEFAULT.retentionDays;
     const at = now ? Date.parse(now) : Date.now();
 
-    return DiscordBotData.sweep({ before: new Date(at - days * DAY_MS).toISOString(), userId: config.userId ?? null });
+    return DiscordBotData.sweep({ before: new Date(at - config.retentionDays * DAY_MS).toISOString(), userId: config.userId ?? null });
   } catch (error) {
     console.error('Discord bot retention sweep failed:', error);
     return 0;

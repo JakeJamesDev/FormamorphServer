@@ -1,0 +1,47 @@
+import { describe, it, expect } from 'vitest';
+import { createRequire } from 'module';
+
+const require = createRequire(import.meta.url);
+const Database = require('better-sqlite3');
+const step = require('../src/schema/steps/discordScreen');
+
+/** The #help log and reply counts as a live server holds them before the check's verdict had a column. */
+const LEGACY_SQL = `
+  CREATE TABLE discord_limit_counts (
+    id INTEGER PRIMARY KEY,
+    player_id TEXT NOT NULL,
+    message_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    limit_window TEXT,
+    created_at TEXT NOT NULL
+  );
+  CREATE TABLE discord_help_log (
+    message_id TEXT PRIMARY KEY,
+    channel_id TEXT NOT NULL,
+    author_id TEXT NOT NULL,
+    content TEXT NOT NULL,
+    reply_to TEXT,
+    created_at TEXT NOT NULL
+  );
+`;
+
+describe('the discordScreen step', () => {
+  it('marks each logged message from the reply its check led to, and leaves the rest unchecked', () => {
+    const database = new Database(':memory:');
+    database.exec(LEGACY_SQL);
+    const log = database.prepare("INSERT INTO discord_help_log VALUES (?, 'c', 'p', 'text', NULL, '2026-12-01')");
+    const count = database.prepare("INSERT INTO discord_limit_counts (player_id, message_id, kind, created_at) VALUES ('p', ?, ?, '2026-12-01')");
+    for (const id of ['declined', 'answered', 'handed', 'image', 'over', 'silent']) log.run(id);
+    count.run('declined', 'decline');
+    count.run('answered', 'answer');
+    count.run('handed', 'handoff');
+    count.run('image', 'image');
+    count.run('over', 'reaction');
+
+    expect(step.apply(database)).toBe(true);
+    const screens = Object.fromEntries(database.prepare('SELECT message_id, screen FROM discord_help_log').all()
+      .map((row) => [row.message_id, row.screen]));
+    expect(screens).toEqual({ declined: 'explicit', answered: 'clean', handed: 'clean', image: null, over: null, silent: null });
+    expect(step.apply(database)).toBe(false);
+  });
+});

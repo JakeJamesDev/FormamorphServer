@@ -16,6 +16,9 @@ const CONVERSATION_GAP_MS = 10 * MINUTE_MS;
 /** How many earlier messages go to the models with a message. */
 const CONTEXT_MESSAGES = 10;
 
+/** A message the check found explicit, or could not read: no model sees it again (Q16, Q45). */
+const isWithheld = ({ screen }) => screen === 'explicit' || screen === 'failed';
+
 /** Rows split where the gap between two of them is over the limit, oldest run first. */
 const runsOf = (rows) => {
   const runs = [];
@@ -39,8 +42,9 @@ const runsOf = (rows) => {
  * @param {string|null} message.replyTo - The message it is a Discord reply to
  * @param {number} message.createdAt - Epoch milliseconds
  * @param {string|null} userId - The user's account id from the setting
- * @returns {{ held: boolean, earlier: { role: 'player'|'bot', content: string }[] }|null} Null when the
- *   message starts fresh; `held` when the user is in it; `earlier` is what the models see, oldest first
+ * @returns {{ held: boolean, earlier: { role: 'player'|'bot', content: string, screen: string|null }[] }|null}
+ *   Null when the message starts fresh; `held` when the user is in it; `earlier` is what the check sees, oldest
+ *   first, without withheld messages
  */
 const conversationOf = ({ channelId, authorId, replyTo, createdAt }, userId) => {
   const botPost = replyTo ? DiscordReply.get(replyTo) : undefined;
@@ -59,7 +63,7 @@ const conversationOf = ({ channelId, authorId, replyTo, createdAt }, userId) => 
   const run = ownReply ? runs.find((each) => each.some((row) => row.messageId === replied.messageId)) ?? [] : recent;
   // A reply to the bot's answer to another player brings that answer along.
   const quotedText = replied && !ownReply ? DiscordHelpLog.get(replied.messageId)?.content : null;
-  const quoted = quotedText ? [{ role: 'bot', content: quotedText }] : [];
+  const quoted = quotedText ? [{ role: 'bot', content: quotedText, screen: null }] : [];
   // The user's later reply to a message of a run holds that run too, whatever its time.
   const userReplied = new Set(rows.filter((row) => row.role === 'user').map((row) => row.replyTo));
   const userIn = (row) => row.role === 'user' || row.toUser === 1 || userReplied.has(row.messageId);
@@ -70,7 +74,9 @@ const conversationOf = ({ channelId, authorId, replyTo, createdAt }, userId) => 
     held: run.some(userIn),
     earlier: [
       ...quoted,
-      ...run.filter((row) => row.content).slice(quoted.length - CONTEXT_MESSAGES).map(({ role, content }) => ({ role, content }))
+      ...run.filter((row) => row.content && !isWithheld(row))
+        .slice(quoted.length - CONTEXT_MESSAGES)
+        .map(({ role, content, screen }) => ({ role, content, screen }))
     ]
   };
 };

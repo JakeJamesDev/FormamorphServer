@@ -4,6 +4,7 @@ const DiscordHelpLog = require('../models/DiscordHelpLog');
 const DiscordNote = require('../models/DiscordNote');
 const DiscordReaction = require('../models/DiscordReaction');
 const DiscordBotData = require('../models/DiscordBotData');
+const DiscordPair = require('../models/DiscordPair');
 const { conversationOf } = require('./conversations');
 const DiscordLimit = require('../models/DiscordLimit');
 const { MODEL_ROLES } = require('../config/discordBot');
@@ -29,6 +30,9 @@ const ANSWER_MAX_TOKENS = 1500;
 const CHECK_MAX_TOKENS = 200;
 
 
+/** What the answer model may read of a conversation: the bot's posts, and player messages a check found clean. */
+const isScreenedClean = ({ role, screen }) => role !== 'player' || screen === 'clean';
+
 /** No query model: guide search runs on keywords. */
 const NO_EMBEDDER = Object.freeze({ model: null, embed: async () => null });
 
@@ -42,6 +46,9 @@ const NO_EMBEDDER = Object.freeze({ model: null, embed: async () => null });
  *   message read from history after a reconnect, which is logged and never answered
  * - `{ type: 'edit', id, content }`
  * - `{ type: 'delete', ids }`
+ * - `{ type: 'reconcile', channelId, seenIds, from, until }`: a history read after a fresh connect saw `seenIds`
+ *   in a channel or thread from `from` (ISO, inclusive; null from its first row) to `until` (ISO, exclusive), so
+ *   every other logged message of that span was deleted
  * - `{ type: 'reaction', messageId, userId, userIsBot, emoji, added }`
  * - `{ type: 'reactionClear', messageId, emoji }`; `emoji` null clears every reaction
  * - `{ type: 'command', name, subcommand, userId, isAdmin }`
@@ -90,17 +97,23 @@ const createBotCore = ({
   /** The message as the log holds it now: an edit before the reply is read, and a deleted message is null. */
   const storedText = (event) => DiscordHelpLog.get(event.id)?.content ?? null;
 
-  /** The check's verdict, or null when the call failed, its output is not one, or the message is gone. */
-  const check = async (event, config, { hits, pastHits }, earlier) => {
-    const text = storedText(event);
-    if (text === null) return null;
+  /** The check's verdict on `text`, or null when it has none; the message keeps it as its screen. */
+  const check = async (event, text, config, { hits, pastHits }, earlier) => {
+    const verdict = await callCheck(event, config, checkContent(hits, text, earlier, pastHits));
+    DiscordHelpLog.setScreen(event.id, text, verdict ? (verdict.explicit ? 'explicit' : 'clean') : 'failed');
+
+    return verdict;
+  };
+
+  /** One check call, recorded; null when the call failed or its output is not a verdict. */
+  const callCheck = async (event, config, content) => {
     const modelId = config.models.check;
     let result;
     try {
       result = await model.complete({
         model: modelId,
         system: CHECK_SYSTEM,
-        messages: [{ role: 'user', content: checkContent(hits, text, earlier, pastHits) }],
+        messages: [{ role: 'user', content }],
         schema: CHECK_SCHEMA,
         maxTokens: CHECK_MAX_TOKENS
       });
@@ -118,9 +131,9 @@ const createBotCore = ({
     return verdict;
   };
 
-  const answer = async (event, config, pack, { index, embed, hits, pastHits }, earlier) => {
-    const text = storedText(event);
-    if (text === null) return { actions: [] };
+  /** The answer to the text the check passed, never to a later edit of it. */
+  const answer = async (event, text, config, pack, { index, embed, hits, pastHits }, earlier) => {
+    if (storedText(event) === null) return { actions: [] };
     const modelId = config.models.answer;
     let result;
     try {
@@ -129,7 +142,8 @@ const createBotCore = ({
         system: answerSystemPrompt(pack),
         messages: [{
           role: 'user',
-          content: questionContent(hits.map(sectionBlock).join('\n\n'), text, earlier, {
+          // Only a player message the check read as clean reaches this model (Q45).
+          content: questionContent(hits.map(sectionBlock).join('\n\n'), text, earlier.filter(isScreenedClean), {
             past: pastHits, note: DiscordNote.get(event.authorId)?.note ?? null
           })
         }],
@@ -152,7 +166,7 @@ const createBotCore = ({
     const section = sectionId ? index.get(sectionId) : null;
     // Angle brackets keep Discord from showing an embed for the link.
     const link = isGuideSection(section) ? `<${section.wikiUrl}>` : '';
-    if (!reply && !link) return { actions: [] };
+    if (!reply && !link) return handoff ? callUser(event, 'handoff', config.userId) : { actions: [] };
 
     return {
       kind: handoff ? 'handoff' : 'answer',
@@ -199,6 +213,44 @@ const createBotCore = ({
     };
   };
 
+  let screening = null;
+  let screenAgain = false;
+
+  /**
+   * Check each question a user pair holds before the pair is searchable (Q45). An explicit one leaves its
+   * pair; one the check cannot read now waits for the next run.
+   */
+  const screenQuestions = async () => {
+    for (const question of DiscordPair.unscreenedQuestions()) {
+      if (question.screen !== 'explicit') {
+        const config = settings();
+        const ready = config.enabled && !config.paused && config.prices[config.models.check];
+        if (!ready || ceilingPaused(now(), config.dailyCeiling, alert)) return;
+        const text = DiscordHelpLog.get(question.messageId)?.content;
+        if (text === undefined) continue;
+        await check({ id: question.messageId, authorId: question.authorId }, text, config, { hits: [], pastHits: [] }, []);
+        ceilingPaused(now(), config.dailyCeiling, alert);
+      }
+      if (DiscordHelpLog.get(question.messageId)?.screen === 'explicit') DiscordPair.dropQuestions([question.messageId]);
+    }
+  };
+
+  /** One run at a time; a call during a run gets one more run after it. */
+  const screenPastAnswers = () => {
+    if (screening) {
+      screenAgain = true;
+      return screening;
+    }
+    screening = (async () => {
+      do {
+        screenAgain = false;
+        await screenQuestions();
+      } while (screenAgain);
+    })().finally(() => { screening = null; });
+
+    return screening;
+  };
+
   /** Search, check, then route: the answer model sees only a support question that passes every flag. */
   const route = async (event, config, pack, earlier) => {
     let found;
@@ -209,14 +261,22 @@ const createBotCore = ({
       return { actions: [] };
     }
 
-    const verdict = await check(event, config, found, earlier);
+    let text = storedText(event);
+    if (text === null) return { actions: [] };
+    let verdict = await check(event, text, config, found, earlier);
+    // An edit during the check gets one check of its own; a later edit is not read (Q46).
+    const edited = storedText(event);
+    if (verdict && edited !== null && edited !== text && !ceilingPaused(now(), config.dailyCeiling, alert)) {
+      text = edited;
+      verdict = await check(event, text, config, found, earlier);
+    }
     // Before the verdict test, so a check that reaches the ceiling alerts even when its output is unusable.
     if (ceilingPaused(now(), config.dailyCeiling, alert) || !verdict) return { actions: [] };
     if (verdict.explicit) return callUser(event, 'decline', config.userId);
     if (!verdict.isSupportQuestion) return { actions: [] };
     if (verdict.needsHuman || !verdict.answerable) return callUser(event, 'handoff', config.userId);
 
-    return answer(event, config, pack, found, earlier);
+    return answer(event, text, config, pack, found, earlier);
   };
 
   const onMessage = async (event) => {
@@ -234,6 +294,7 @@ const createBotCore = ({
     if (event.authorId === config.userId) {
       try {
         await past.pairUser(event.id, { userId: config.userId, selfId });
+        await screenPastAnswers();
       } catch (error) {
         log(`Discord bot: a past answer was not stored (${error.message}).`);
       }
@@ -315,7 +376,11 @@ const createBotCore = ({
       return commandReply('Something went wrong, and nothing was deleted. Please try again later.');
     }
 
-    return commandReply('Done. I deleted my note about you, your #help messages in my log, my replies to you and their reactions, and your reply counts.');
+    return commandReply([
+      'Done. I deleted my note about you, your #help messages in my log, my replies to you and their reactions, and your reply counts.',
+      'The records of what each reply cost stay, with nothing that links them to you.',
+      "I also removed your messages from past answers. The operator's replies stay, without your messages."
+    ].join(' '));
   };
 
   const onCommand = (event) => {
@@ -354,6 +419,9 @@ const createBotCore = ({
     /** Embed the past answers the query model has no vectors for. Resolves to how many it embedded. */
     refreshPastAnswers: () => past.reembedStale(),
 
+    /** Check the questions past answers hold that no check read yet, at start and hourly. */
+    screenPastAnswers,
+
     /** Drop the note timers, at shutdown. */
     stop: () => notes.stop(),
 
@@ -369,9 +437,12 @@ const createBotCore = ({
       if (event.type === 'edit') {
         DiscordHelpLog.edit(event.id, event.content);
         await past.reembed(event.id);
+        // An edited pair question waits for a new check.
+        await screenPastAnswers();
       }
       // A deleted message leaves its pairs too (Q38).
       if (event.type === 'delete') DiscordBotData.forgetMessages(event.ids);
+      if (event.type === 'reconcile') DiscordBotData.forgetMissing(event);
 
       return [];
     }

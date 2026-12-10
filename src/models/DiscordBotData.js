@@ -1,5 +1,6 @@
 const db = require('../config/db');
 const DiscordPair = require('./DiscordPair');
+const DiscordHelpLog = require('./DiscordHelpLog');
 
 /**
  * Erasure and retention over every Discord help bot table, so a new table has one place to join.
@@ -17,14 +18,29 @@ const DiscordBotData = {
    *
    * @param {string[]} messageIds
    */
-  forgetMessages: (messageIds) => {
-    if (messageIds.length === 0) return;
-    const list = messageIds.map(() => '?').join(', ');
-    db.transaction(() => {
-      DiscordPair.dropMessages(messageIds);
-      db.prepare(`DELETE FROM discord_reactions WHERE message_id IN (${list})`).run(...messageIds);
-      db.prepare(`DELETE FROM discord_help_log WHERE message_id IN (${list})`).run(...messageIds);
-    })();
+  forgetMessages: (messageIds) => db.transaction(() => {
+    // In chunks, under SQLite's bound-parameter limit.
+    for (let at = 0; at < messageIds.length; at += 400) {
+      const ids = messageIds.slice(at, at + 400);
+      const list = ids.map(() => '?').join(', ');
+      DiscordPair.dropMessages(ids);
+      db.prepare(`DELETE FROM discord_reactions WHERE message_id IN (${list})`).run(...ids);
+      db.prepare(`DELETE FROM discord_help_log WHERE message_id IN (${list})`).run(...ids);
+    }
+  })(),
+
+  /**
+   * Messages a history read did not find: every logged message of the span it read, except those it saw.
+   *
+   * @param {Object} read
+   * @param {string} read.channelId
+   * @param {string[]} read.seenIds
+   * @param {string|null} read.from - ISO instant, inclusive; null from the first row
+   * @param {string} read.until - ISO instant, exclusive
+   */
+  forgetMissing: ({ channelId, seenIds, from, until }) => {
+    const seen = new Set(seenIds);
+    DiscordBotData.forgetMessages(DiscordHelpLog.idsBetween(channelId, from, until).filter((id) => !seen.has(id)));
   },
 
   /**
@@ -47,9 +63,7 @@ const DiscordBotData = {
     `).run({ playerId, userId });
     const own = db.prepare('SELECT message_id FROM discord_help_log WHERE author_id = ?').all(playerId).map((row) => row.message_id);
     const posts = db.prepare('SELECT message_id FROM discord_replies WHERE player_id = ?').all(playerId).map((row) => row.message_id);
-    const ids = [...own, ...posts];
-    // In chunks, under SQLite's bound-parameter limit.
-    for (let at = 0; at < ids.length; at += 400) DiscordBotData.forgetMessages(ids.slice(at, at + 400));
+    DiscordBotData.forgetMessages([...own, ...posts]);
     db.prepare('DELETE FROM discord_reactions WHERE user_id = ?').run(playerId);
     db.prepare('DELETE FROM discord_replies WHERE player_id = ?').run(playerId);
     db.prepare('DELETE FROM discord_notes WHERE player_id = ?').run(playerId);
@@ -70,7 +84,11 @@ const DiscordBotData = {
    */
   sweep: ({ before, userId }) => db.transaction(() => {
     const run = (sql, ...params) => db.prepare(sql).run(...params).changes;
-    let deleted = run(`DELETE FROM discord_pairs WHERE kind = 'bot' AND created_at < ?`, before);
+    // A bot pair goes when its answer's first post does, whenever the 👍 came.
+    let deleted = run(`
+      DELETE FROM discord_pairs WHERE kind = 'bot'
+        AND answer_id IN (SELECT message_id FROM discord_replies WHERE created_at < ?)
+    `, before);
     deleted += run(`
       DELETE FROM discord_help_log
       WHERE created_at < ? AND author_id IS NOT ? AND message_id NOT IN (${USER_PAIR_MESSAGES})

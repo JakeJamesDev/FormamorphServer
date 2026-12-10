@@ -94,6 +94,7 @@ const STEPS = [
   require('./steps/hostedRefusalPromptType'),
   require('./steps/accountLanguage'),
   require('./steps/messageNotices'),
+  require('./steps/discordScreen'),
   require('./indexes')
 ];
 
