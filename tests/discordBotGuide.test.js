@@ -9,6 +9,7 @@ const { createBotCore } = require('../src/discordBot/core');
 const { createAnthropicModel } = require('../src/discordBot/anthropicModel');
 const { releaseNoteEntries, createGuideIndex, decodeVector } = require('../src/discordBot/guideSearch');
 const { READ_GUIDE_TOOL, createGuideTool } = require('../src/discordBot/guideTools');
+const { SEARCH_PAST_ANSWERS_TOOL } = require('../src/discordBot/pastAnswers');
 const { QUERY_MODEL, createQueryEmbedder } = require('../src/discordBot/queryEmbedder');
 const { stripWikiLinks } = require('../src/discordBot/text');
 
@@ -223,12 +224,12 @@ describe('the query model', () => {
 });
 
 describe('an answer from the guide', () => {
-  it('gives Sonnet the top hits and only the read_guide tool', async () => {
+  it('gives Sonnet the top hits and only the read-only read_guide and search_past_answers tools', async () => {
     const model = fakeModel({ reply: 'Open the **Library**, then **Import**.', handoff: false, sectionId: null });
     await makeCore({ model }).handle(message(IMPORT));
     const [call] = model.calls;
 
-    expect(call.tools).toEqual([READ_GUIDE_TOOL]);
+    expect(call.tools).toEqual([READ_GUIDE_TOOL, SEARCH_PAST_ANSWERS_TOOL]);
     expect(call.toolRounds).toBeGreaterThan(0);
     const ids = sectionIdsIn(call.messages[0].content);
     expect(ids).toHaveLength(5);

@@ -21,6 +21,7 @@ const { startNetworkLists } = require('./utils/networkLists');
 const { sweepSuspensions, startSuspensionSweeper } = require('./utils/sweepSuspensions');
 const { reconcilePatreon, startPatreonReconciler } = require('./utils/reconcilePatreon');
 const { sweepHostedUsage, startHostedUsageSweeper } = require('./utils/sweepHostedUsage');
+const { sweepDiscordBot, startDiscordBotSweeper } = require('./utils/sweepDiscordBot');
 const { monitorProvider, startHostedMonitors } = require('./utils/hostedProvider');
 const { rotateHiddenGems, startHiddenGemRotation } = require('./utils/rotateHiddenGems');
 const { mailEnabled, missingMailKeys } = require('./utils/mail');
@@ -96,6 +97,10 @@ startPatreonReconciler();
 // And for Formamorph AI usage: settle the calls a restart left open, then hourly, and drop rows past retention.
 sweepHostedUsage();
 startHostedUsageSweeper();
+
+// And for the Discord help bot: drop rows past the setting's retention, now and hourly, even while the bot is off.
+sweepDiscordBot();
+startDiscordBotSweeper();
 
 // And for the provider account: check its balance and store the days of spend it reports, now and hourly.
 void monitorProvider();

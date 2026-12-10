@@ -1,6 +1,9 @@
 const DiscordUsage = require('../models/DiscordUsage');
 const DiscordReply = require('../models/DiscordReply');
 const DiscordHelpLog = require('../models/DiscordHelpLog');
+const DiscordNote = require('../models/DiscordNote');
+const DiscordReaction = require('../models/DiscordReaction');
+const DiscordBotData = require('../models/DiscordBotData');
 const { conversationOf } = require('./conversations');
 const DiscordLimit = require('../models/DiscordLimit');
 const { MODEL_ROLES } = require('../config/discordBot');
@@ -12,9 +15,15 @@ const {
 const { isTooShort, splitReply, stripWikiLinks } = require('./text');
 const { GUIDE_HITS, guideIndexOf } = require('./guideSearch');
 const { GUIDE_TOOL_ROUNDS, READ_GUIDE_TOOL, createGuideTool, isGuideSection, sectionBlock } = require('./guideTools');
+const {
+  FEEDBACK_EMOJI, SEARCH_PAST_ANSWERS, SEARCH_PAST_ANSWERS_TOOL, createPastAnswers, createPastTool
+} = require('./pastAnswers');
+const { createNoteKeeper } = require('./notes');
 
 /** The admin slash command and its subcommands. */
 const COMMAND = 'morphie';
+/** The command any member runs to delete what the bot stores about them (Q31). */
+const FORGET_COMMAND = 'forget-me';
 
 const ANSWER_MAX_TOKENS = 1500;
 const CHECK_MAX_TOKENS = 200;
@@ -33,6 +42,8 @@ const NO_EMBEDDER = Object.freeze({ model: null, embed: async () => null });
  *   message read from history after a reconnect, which is logged and never answered
  * - `{ type: 'edit', id, content }`
  * - `{ type: 'delete', ids }`
+ * - `{ type: 'reaction', messageId, userId, userIsBot, emoji, added }`
+ * - `{ type: 'reactionClear', messageId, emoji }`; `emoji` null clears every reaction
  * - `{ type: 'command', name, subcommand, userId, isAdmin }`
  *
  * Actions:
@@ -49,10 +60,16 @@ const NO_EMBEDDER = Object.freeze({ model: null, embed: async () => null });
  * @param {Function} deps.alert - Sends an admin alert
  * @param {Function} [deps.now] - Returns the current Date
  * @param {Function} [deps.log] - Receives error lines
+ * @param {Function} [deps.schedule] - `(fn, ms)` → a handle, for the note timers
+ * @param {Function} [deps.cancel] - Clears a handle
  */
-const createBotCore = ({ settings, writeSettings, helpPack, model, embedder = NO_EMBEDDER, alert, now = () => new Date(), log = console.error }) => {
+const createBotCore = ({
+  settings, writeSettings, helpPack, model, embedder = NO_EMBEDDER, alert, now = () => new Date(), log = console.error, schedule, cancel
+}) => {
   let selfId = null;
   let liveSince = null;
+  const past = createPastAnswers({ embedder });
+  const notes = createNoteKeeper({ settings, model, alert, now, log, schedule, cancel });
 
   const inHelp = (event, channelId) => channelId !== null
     && (event.channelId === channelId || event.parentId === channelId);
@@ -74,7 +91,7 @@ const createBotCore = ({ settings, writeSettings, helpPack, model, embedder = NO
   const storedText = (event) => DiscordHelpLog.get(event.id)?.content ?? null;
 
   /** The check's verdict, or null when the call failed, its output is not one, or the message is gone. */
-  const check = async (event, config, hits, earlier) => {
+  const check = async (event, config, { hits, pastHits }, earlier) => {
     const text = storedText(event);
     if (text === null) return null;
     const modelId = config.models.check;
@@ -83,7 +100,7 @@ const createBotCore = ({ settings, writeSettings, helpPack, model, embedder = NO
       result = await model.complete({
         model: modelId,
         system: CHECK_SYSTEM,
-        messages: [{ role: 'user', content: checkContent(hits, text, earlier) }],
+        messages: [{ role: 'user', content: checkContent(hits, text, earlier, pastHits) }],
         schema: CHECK_SCHEMA,
         maxTokens: CHECK_MAX_TOKENS
       });
@@ -101,7 +118,7 @@ const createBotCore = ({ settings, writeSettings, helpPack, model, embedder = NO
     return verdict;
   };
 
-  const answer = async (event, config, pack, { index, embed, hits }, earlier) => {
+  const answer = async (event, config, pack, { index, embed, hits, pastHits }, earlier) => {
     const text = storedText(event);
     if (text === null) return { actions: [] };
     const modelId = config.models.answer;
@@ -110,11 +127,16 @@ const createBotCore = ({ settings, writeSettings, helpPack, model, embedder = NO
       result = await model.complete({
         model: modelId,
         system: answerSystemPrompt(pack),
-        messages: [{ role: 'user', content: questionContent(hits.map(sectionBlock).join('\n\n'), text, earlier) }],
+        messages: [{
+          role: 'user',
+          content: questionContent(hits.map(sectionBlock).join('\n\n'), text, earlier, {
+            past: pastHits, note: DiscordNote.get(event.authorId)?.note ?? null
+          })
+        }],
         schema: ANSWER_SCHEMA,
         maxTokens: ANSWER_MAX_TOKENS,
-        tools: [READ_GUIDE_TOOL],
-        runTool: createGuideTool({ index, embed, held: hits }).run,
+        tools: [READ_GUIDE_TOOL, SEARCH_PAST_ANSWERS_TOOL],
+        runTool: toolsFor({ index, embed, hits, pastHits }),
         toolRounds: GUIDE_TOOL_ROUNDS
       });
     } catch (error) {
@@ -147,15 +169,34 @@ const createBotCore = ({ settings, writeSettings, helpPack, model, embedder = NO
     }]
   });
 
-  /** The guide index, the query embedder and the top hits for a message and the player's earlier messages. */
+  /** One answer's tools: each call goes to the tool it names. */
+  const toolsFor = ({ index, embed, hits, pastHits }) => {
+    const guide = createGuideTool({ index, embed, held: hits });
+    const pastTool = createPastTool({ past, embed: (text) => embedder.embed(text), held: pastHits });
+
+    return (name, input) => (name === SEARCH_PAST_ANSWERS ? pastTool.run(name, input) : guide.run(name, input));
+  };
+
+  /** The guide index, the query embedder, and the top guide hits and past answers for a message and the player's earlier messages. */
   const search = async (event, pack, earlier) => {
     const index = guideIndexOf(pack);
     // Vectors of another model are not comparable with the query's.
-    const embed = async (text) => (embedder.model === index.model ? embedder.embed(text) : null);
+    const sameModel = embedder.model === index.model;
+    const embed = async (text) => (sameModel ? embedder.embed(text) : null);
     const query = [...earlier.filter(({ role }) => role === 'player').map(({ content }) => content), event.content]
       .join('\n');
+    // Past answers carry the embedder's own vectors, so the query is embedded whatever the pack's model.
+    const vector = await Promise.resolve().then(() => embedder.embed(query)).catch((error) => {
+      log(`Discord bot: a query embed failed (${error.message}).`);
+      return null;
+    });
 
-    return { index, embed, hits: index.search(query, { vector: await embed(query), limit: GUIDE_HITS }) };
+    return {
+      index,
+      embed,
+      hits: index.search(query, { vector: sameModel ? vector : null, limit: GUIDE_HITS }),
+      pastHits: past.search(vector)
+    };
   };
 
   /** Search, check, then route: the answer model sees only a support question that passes every flag. */
@@ -168,7 +209,7 @@ const createBotCore = ({ settings, writeSettings, helpPack, model, embedder = NO
       return { actions: [] };
     }
 
-    const verdict = await check(event, config, found.hits, earlier);
+    const verdict = await check(event, config, found, earlier);
     // Before the verdict test, so a check that reaches the ceiling alerts even when its output is unusable.
     if (ceilingPaused(now(), config.dailyCeiling, alert) || !verdict) return { actions: [] };
     if (verdict.explicit) return callUser(event, 'decline', config.userId);
@@ -190,8 +231,16 @@ const createBotCore = ({ settings, writeSettings, helpPack, model, embedder = NO
       replyTo: event.replyTo,
       createdAt: new Date(event.createdAt).toISOString()
     });
-    // The user's messages only hold conversations.
-    if (event.missed === true || event.authorId === config.userId) return [];
+    if (event.authorId === config.userId) {
+      try {
+        await past.pairUser(event.id, { userId: config.userId, selfId });
+      } catch (error) {
+        log(`Discord bot: a past answer was not stored (${error.message}).`);
+      }
+      // The user's messages hold conversations and teach; the bot never answers them.
+      return [];
+    }
+    if (event.missed === true) return [];
     // While the gateway is down, and anything a resume replays, was missed: never answered late.
     if (liveSince === null || event.createdAt < liveSince) return [];
     const tooShort = isTooShort(event.content);
@@ -229,13 +278,47 @@ const createBotCore = ({ settings, writeSettings, helpPack, model, embedder = NO
       if (routed.actions.length === 0) DiscordLimit.release(slotId);
       else DiscordLimit.settle(slotId, routed.kind);
     }
+    if (routed.actions.length > 0) notes.touch(event.authorId);
 
     return routed.actions;
   };
 
   const commandReply = (content) => [{ type: 'commandReply', content }];
 
+  /** 👍 and 👎 on the bot's posts. A reaction taken off is always dropped; one added is stored while enabled. */
+  const onReaction = async (event) => {
+    const config = settings();
+    if (event.emoji !== null && !FEEDBACK_EMOJI.includes(event.emoji)) return [];
+    if (!DiscordReply.get(event.messageId)) return [];
+    if (event.type === 'reactionClear') {
+      DiscordReaction.remove({ messageId: event.messageId, emoji: event.emoji });
+    } else if (event.added) {
+      if (!config.enabled || event.userIsBot || event.userId === selfId) return [];
+      DiscordReaction.add({ messageId: event.messageId, userId: event.userId, emoji: event.emoji, createdAt: now().toISOString() });
+    } else {
+      DiscordReaction.remove({ messageId: event.messageId, userId: event.userId, emoji: event.emoji });
+    }
+    await past.refreshBotPair(event.messageId, config.userId);
+
+    return [];
+  };
+
+  /** `/forget-me`: every row about the member who runs it (Q31, Q43). */
+  const forgetMe = (event) => {
+    if (event.userId === settings().userId) return commandReply("Your #help replies are the operator's, so they stay.");
+    notes.forget(event.userId);
+    try {
+      DiscordBotData.forgetPlayer(event.userId);
+    } catch (error) {
+      log(`Discord bot: /${FORGET_COMMAND} failed (${error.message}).`);
+      return commandReply('Something went wrong, and nothing was deleted. Please try again later.');
+    }
+
+    return commandReply('Done. I deleted my note about you, your #help messages in my log, my replies to you and their reactions, and your reply counts.');
+  };
+
   const onCommand = (event) => {
+    if (event.name === FORGET_COMMAND) return forgetMe(event);
     if (event.name !== COMMAND) return [];
     if (!event.isAdmin) return commandReply('Only server admins can pause or resume Morphie.');
     if (event.subcommand !== 'pause' && event.subcommand !== 'resume') return commandReply(`No /morphie ${event.subcommand}.`);
@@ -264,6 +347,15 @@ const createBotCore = ({ settings, writeSettings, helpPack, model, embedder = NO
       liveSince = null;
     },
 
+    /** Rebuild the note timers from stored rows, at start. */
+    restoreNotes: () => notes.restore(),
+
+    /** Embed the past answers the query model has no vectors for. Resolves to how many it embedded. */
+    refreshPastAnswers: () => past.reembedStale(),
+
+    /** Drop the note timers, at shutdown. */
+    stop: () => notes.stop(),
+
     /**
      * @param {Object} event - A normalized event
      * @returns {Promise<Object[]>} The actions to perform
@@ -271,9 +363,14 @@ const createBotCore = ({ settings, writeSettings, helpPack, model, embedder = NO
     handle: async (event) => {
       if (event.type === 'message') return onMessage(event);
       if (event.type === 'command') return onCommand(event);
+      if (event.type === 'reaction' || event.type === 'reactionClear') return onReaction(event);
       // Only logged messages change, whatever the setting says now.
-      if (event.type === 'edit') DiscordHelpLog.edit(event.id, event.content);
-      if (event.type === 'delete') DiscordHelpLog.remove(event.ids);
+      if (event.type === 'edit') {
+        DiscordHelpLog.edit(event.id, event.content);
+        await past.reembed(event.id);
+      }
+      // A deleted message leaves its pairs too (Q38).
+      if (event.type === 'delete') DiscordBotData.forgetMessages(event.ids);
 
       return [];
     }
@@ -333,4 +430,4 @@ const perform = async (actions, port, { botId, now = () => new Date() } = {}) =>
   }
 };
 
-module.exports = { COMMAND, createBotCore, perform };
+module.exports = { COMMAND, FORGET_COMMAND, createBotCore, perform };

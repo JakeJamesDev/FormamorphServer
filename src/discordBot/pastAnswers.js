@@ -1,0 +1,223 @@
+const DiscordHelpLog = require('../models/DiscordHelpLog');
+const DiscordLimit = require('../models/DiscordLimit');
+const DiscordPair = require('../models/DiscordPair');
+const DiscordReaction = require('../models/DiscordReaction');
+const DiscordReply = require('../models/DiscordReply');
+const { CONVERSATION_GAP_MS, runsOf } = require('./conversations');
+const { VECTOR_FLOOR, dot } = require('./guideSearch');
+const { pastAnswerBlock } = require('./persona');
+
+/**
+ * Past answers (Q29, Q43): a player message and the user's reply to it, or the bot's answer to it with a 👍
+ * from that player or the user. Found by vector, below the guide.
+ */
+
+/** How many past answers a search returns: the answer request's and each tool search. */
+const PAST_HITS = 3;
+/** The emoji that makes a bot answer a past answer. */
+const THUMBS_UP = '👍';
+/** The emoji stored on the bot's posts. */
+const FEEDBACK_EMOJI = Object.freeze([THUMBS_UP, '👎']);
+/** The most characters of past answers the tool returns over one answer. */
+const PAST_TOOL_BUDGET = 12000;
+
+const SEARCH_PAST_ANSWERS = 'search_past_answers';
+
+const SEARCH_PAST_ANSWERS_TOOL = Object.freeze({
+  name: SEARCH_PAST_ANSWERS,
+  description: 'Searches past answers from #help: earlier questions and the replies they got from the operator or from you. The guide wins when they disagree.',
+  input_schema: {
+    type: 'object',
+    properties: { search: { type: 'string', description: 'The question, in a few words.' } },
+    required: ['search'],
+    additionalProperties: false
+  }
+});
+
+const mentionedIds = (content) => [...new Set([...content.matchAll(/<@!?(\d{17,20})>/g)].map(([, id]) => id))];
+
+/**
+ * @param {Object} options
+ * @param {{ model: string|null, embed: Function }} options.embedder - The query embedder
+ * @returns {Object}
+ */
+const createPastAnswers = ({ embedder }) => {
+  const vectors = async (question, answer) => {
+    const [questionVector, answerVector] = [question ? await embedder.embed(question) : null, await embedder.embed(answer)];
+
+    return { vectorModel: answerVector ? embedder.model : null, questionVector, answerVector };
+  };
+
+  /** A player message may be a question: not the user's, not the bot's, and not declined as explicit (Q16). */
+  const isQuestion = (row, userId, selfId) => Boolean(row) && row.authorId !== userId && row.authorId !== selfId
+    && !DiscordReply.get(row.messageId) && DiscordLimit.replyKind(row.messageId) !== 'decline';
+
+  /** The newest player message of a conversation that no user message answers yet. */
+  const openQuestion = (message, playerId, userId, anchorId) => {
+    const rows = DiscordHelpLog.playerSide({ channelId: message.channelId, playerId, userId, before: message.createdAt });
+    const runs = runsOf(rows);
+    const latest = runs[runs.length - 1];
+    const run = anchorId
+      ? runs.find((each) => each.some((row) => row.messageId === anchorId))
+      : latest && Date.parse(message.createdAt) - Date.parse(latest[latest.length - 1].createdAt) <= CONVERSATION_GAP_MS ? latest : null;
+    if (!run) return null;
+    const at = run.findLastIndex((row) => row.role === 'player');
+    if (at < 0 || run.slice(at + 1).some((row) => row.role === 'user')) return null;
+
+    return run[at];
+  };
+
+  // A user message answers one question; the table refuses a second pair on it.
+  const addUserPair = async (question, answer) => {
+    DiscordPair.add({
+      kind: 'user', questionId: question.messageId, answerId: answer.messageId, createdAt: answer.createdAt,
+      ...(await vectors(question.content, answer.content))
+    });
+  };
+
+  return {
+    /**
+     * Pair the user's message with the player message it answers: the one it replies to, or the newest open
+     * question of the conversation it replies into or mentions.
+     *
+     * @param {string} messageId - The user's logged message
+     * @param {{ userId: string, selfId: string|null }} ids
+     */
+    pairUser: async (messageId, { userId, selfId }) => {
+      const answer = DiscordHelpLog.get(messageId);
+      if (!answer || answer.authorId !== userId) return;
+      const target = answer.replyTo ? DiscordHelpLog.get(answer.replyTo) : undefined;
+      if (target?.channelId === answer.channelId && isQuestion(target, userId, selfId)) {
+        await addUserPair(target, answer);
+        return;
+      }
+
+      const post = answer.replyTo ? DiscordReply.get(answer.replyTo) : undefined;
+      const anchors = new Map(post?.channelId === answer.channelId ? [[post.playerId, post.messageId]] : []);
+      for (const playerId of mentionedIds(answer.content)) if (!anchors.has(playerId)) anchors.set(playerId, null);
+      for (const [playerId, anchorId] of anchors) {
+        if (playerId === userId || playerId === selfId) continue;
+        const question = openQuestion(answer, playerId, userId, anchorId);
+        if (question && isQuestion(DiscordHelpLog.get(question.messageId), userId, selfId)) {
+          await addUserPair(DiscordHelpLog.get(question.messageId), answer);
+        }
+      }
+    },
+
+    /**
+     * Make a bot answer a pair while a 👍 from its player or the user stands on one of its posts, and undo it
+     * when none does. Only an answer qualifies, not a fixed reply or a handoff.
+     *
+     * @param {string} postId - A bot post that got or lost a reaction
+     * @param {string} userId
+     */
+    refreshBotPair: async (postId, userId) => {
+      const post = DiscordReply.get(postId);
+      if (!post) return;
+      const parts = DiscordReply.partsOf(post.playerMessageId);
+      const liked = parts.some(({ messageId }) => DiscordReaction.on(messageId)
+        .some((reaction) => reaction.emoji === THUMBS_UP && (reaction.userId === post.playerId || reaction.userId === userId)));
+      const question = DiscordHelpLog.get(post.playerMessageId);
+      if (!liked || !question || DiscordLimit.replyKind(post.playerMessageId) !== 'answer') {
+        DiscordPair.removeBot(post.playerMessageId);
+        return;
+      }
+      if (DiscordPair.hasBot(post.playerMessageId)) return;
+      const answer = parts.map(({ messageId }) => DiscordHelpLog.get(messageId)?.content ?? '').filter(Boolean).join('\n\n');
+      if (!answer) return;
+      DiscordPair.add({
+        kind: 'bot', questionId: question.messageId, answerId: parts[0].messageId, createdAt: parts[0].createdAt,
+        ...(await vectors(question.content, answer))
+      });
+    },
+
+    /**
+     * Embed a user pair again after an edit to one of its messages.
+     *
+     * @param {string} messageId
+     */
+    reembed: async (messageId) => {
+      for (const pair of DiscordPair.holding(messageId).filter(({ kind }) => kind === 'user')) {
+        const answer = DiscordHelpLog.get(pair.answerId)?.content;
+        if (!answer) continue;
+        const question = pair.questionId ? DiscordHelpLog.get(pair.questionId)?.content ?? null : null;
+        DiscordPair.setVectors(pair.id, await vectors(question, answer));
+      }
+    },
+
+    /**
+     * Embed every pair stored while the query model was down, or under another model.
+     *
+     * @returns {Promise<number>} Pairs embedded
+     */
+    reembedStale: async () => {
+      let done = 0;
+      for (const pair of DiscordPair.all().filter(({ vectorModel }) => vectorModel !== embedder.model)) {
+        const fresh = await vectors(pair.question, pair.answer);
+        if (!fresh.vectorModel) continue;
+        DiscordPair.setVectors(pair.id, fresh);
+        done += 1;
+      }
+
+      return done;
+    },
+
+    /**
+     * The past answers nearest a query vector, best first. A pair matches by its question or its answer.
+     *
+     * @param {Float32Array|null} vector
+     * @param {Object} [options]
+     * @param {number} [options.limit]
+     * @param {Set<number>} [options.skip] - Pair ids to leave out
+     * @returns {Object[]} Pairs, from `DiscordPair.all`
+     */
+    search: (vector, { limit = PAST_HITS, skip = new Set() } = {}) => {
+      if (!vector) return [];
+      const score = (other) => (other?.length === vector.length ? dot(vector, other) : -1);
+
+      return DiscordPair.all()
+        .filter((pair) => pair.vectorModel === embedder.model && !skip.has(pair.id))
+        .map((pair) => ({ pair, score: Math.max(score(pair.questionVector), score(pair.answerVector)) }))
+        .filter(({ score: each }) => each >= VECTOR_FLOOR)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, limit)
+        .map(({ pair }) => pair);
+    }
+  };
+};
+
+/**
+ * The past-answer tool for one answer. It never returns a pair twice.
+ *
+ * @param {Object} options
+ * @param {ReturnType<typeof createPastAnswers>} options.past
+ * @param {Function} options.embed - Returns a query vector, or null
+ * @param {Object[]} [options.held] - Pairs the request already holds
+ * @returns {{ run: Function }}
+ */
+const createPastTool = ({ past, embed, held = [] }) => {
+  const sent = new Set(held.map((pair) => pair.id));
+  let size = 0;
+
+  return {
+    run: async (name, input) => {
+      if (name !== SEARCH_PAST_ANSWERS) return { content: `No tool is named ${JSON.stringify(String(name))}.`, isError: true };
+      const words = typeof input?.search === 'string' ? input.search.trim() : '';
+      if (!words) return { content: 'Pass `search` with words.', isError: true };
+      const blocks = [];
+      for (const pair of past.search(await embed(words), { skip: sent })) {
+        const block = pastAnswerBlock(pair);
+        if (size + block.length > PAST_TOOL_BUDGET) break;
+        sent.add(pair.id);
+        size += block.length;
+        blocks.push(block);
+      }
+
+      return { content: blocks.length > 0 ? blocks.join('\n\n') : `No new past answer matches ${JSON.stringify(words)}.`, isError: false };
+    }
+  };
+};
+
+module.exports = {
+  FEEDBACK_EMOJI, PAST_HITS, SEARCH_PAST_ANSWERS, SEARCH_PAST_ANSWERS_TOOL, THUMBS_UP, createPastAnswers, createPastTool
+};

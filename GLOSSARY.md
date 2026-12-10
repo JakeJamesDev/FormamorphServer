@@ -139,6 +139,9 @@ The words the code uses, so a reader and a reviewer mean the same thing by them.
 | **Limit slot** | A `discord_limit_counts` row the bot core claims for a player message before any model call, and gives back when the message gets no reply. The per-player hour and day limits count these slots. |
 | **Help pack** | The JSON file the Discord bot answers from: the app's help prompts, guide sections with wiki links and vectors, and recent releases. The bot reads it from the app repo at the newest stable `v*` tag, hourly, and keeps the last good copy on disk. Until it has one, it answers nothing. |
 | **Guide search** | How the Discord bot finds guide sections for a question: a keyword ranking and a MiniLM vector ranking of the help pack's sections, merged by reciprocal rank fusion. The answer model reads more through `read_guide`, which also searches the release notes. |
+| **Past answer** | A `discord_pairs` row: a player's #help message and the user's reply to it (`kind` `user`), or the bot's answer to it while the player or the user gives it a 👍 (`kind` `bot`). Found by vector, below the guide, and through `search_past_answers`. The user's pairs outlive retention; a gone question leaves the reply alone. |
+| **Player note** | The Discord bot's short note per player (`discord_notes`), written by the `check` model once a conversation has been quiet for 10 minutes. The next answer reads it. |
+| **`/forget-me`** | The member command that deletes every Discord bot row about who runs it. Usage rows keep their cost with no player or message id, and the user's replies stay without the question. |
 
 ## Clients
 

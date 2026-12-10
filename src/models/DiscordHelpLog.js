@@ -36,16 +36,6 @@ const DiscordHelpLog = {
   },
 
   /**
-   * Remove deleted messages.
-   *
-   * @param {string[]} messageIds
-   */
-  remove: (messageIds) => {
-    const remove = db.prepare('DELETE FROM discord_help_log WHERE message_id = ?');
-    db.transaction(() => messageIds.forEach((id) => remove.run(id)))();
-  },
-
-  /**
    * @param {string} messageId
    * @returns {{ messageId: string, channelId: string, authorId: string, content: string, replyTo: string|null,
    *   createdAt: string }|undefined}
@@ -101,7 +91,38 @@ const DiscordHelpLog = {
       WHERE reply_to IN (SELECT message_id FROM player) OR reply_to IN (SELECT message_id FROM bot)
         OR instr(content, '<@' || @playerId || '>') > 0 OR instr(content, '<@!' || @playerId || '>') > 0
     ) WHERE createdAt < @before ORDER BY createdAt
-  `).all({ channelId, playerId, userId, before })
+  `).all({ channelId, playerId, userId, before }),
+
+  /**
+   * What a player's note reads, across #help and its threads, oldest first: their messages except those
+   * declined as explicit, the bot's posts to them, and the user's messages that reply to either or mention them.
+   *
+   * @param {Object} query
+   * @param {string} query.playerId
+   * @param {string|null} query.userId - The user's account id from the setting
+   * @param {string} query.after - ISO instant, exclusive
+   * @param {string} query.until - ISO instant, inclusive
+   * @param {number} [query.limit] - The newest rows to keep
+   * @returns {{ role: 'player'|'bot'|'user', content: string, createdAt: string }[]}
+   */
+  noteSource: ({ playerId, userId, after, until, limit = 40 }) => db.prepare(`
+    WITH bot AS (
+      SELECT message_id, created_at FROM discord_replies WHERE player_id = @playerId
+    ), player AS (
+      SELECT message_id, content, created_at FROM discord_help_log
+      WHERE author_id = @playerId
+        AND message_id NOT IN (SELECT message_id FROM discord_limit_counts WHERE kind = 'decline')
+    )
+    SELECT * FROM (
+      SELECT 'player' AS role, content, created_at AS createdAt FROM player
+      UNION ALL
+      SELECT 'bot', log.content, bot.created_at FROM bot JOIN discord_help_log log USING (message_id)
+      UNION ALL
+      SELECT 'user', content, created_at FROM discord_help_log
+      WHERE author_id = @userId AND (reply_to IN (SELECT message_id FROM player) OR reply_to IN (SELECT message_id FROM bot)
+        OR instr(content, '<@' || @playerId || '>') > 0 OR instr(content, '<@!' || @playerId || '>') > 0)
+    ) WHERE createdAt > @after AND createdAt <= @until ORDER BY createdAt DESC LIMIT @limit
+  `).all({ playerId, userId, after, until, limit }).reverse()
 };
 
 module.exports = DiscordHelpLog;

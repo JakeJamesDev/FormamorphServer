@@ -34,9 +34,11 @@ const main = async () => {
   const embedder = createQueryEmbedder({ dir: DISCORD_BOT_DIR });
   if (await embedder.load()) console.log(`Query model: ${embedder.model} loaded.`);
   let disconnect = () => {};
+  let stopNotes = () => {};
 
   const shutdown = () => {
     stopSync();
+    stopNotes();
     void disconnect();
     db.close();
     process.exit(0);
@@ -57,6 +59,11 @@ const main = async () => {
     embedder,
     alert: alertAdmins
   });
+  // Conversations that ended while the bot was down get their note now; open ones when they go quiet.
+  core.restoreNotes();
+  stopNotes = core.stop;
+  const embedded = await core.refreshPastAnswers();
+  if (embedded > 0) console.log(`Past answers: ${embedded} embedded.`);
   // Loaded here, after the schema wait, so a bot still waiting holds no gateway library.
   const { startGateway } = require('./gateway');
   disconnect = await startGateway({ core, token: process.env.DISCORD_BOT_TOKEN, settings });

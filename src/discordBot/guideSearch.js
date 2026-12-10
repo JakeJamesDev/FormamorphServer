@@ -258,4 +258,4 @@ const guideIndexOf = (pack) => {
   return index;
 };
 
-module.exports = { GUIDE_HITS, releaseNoteEntries, createGuideIndex, guideIndexOf, decodeVector };
+module.exports = { GUIDE_HITS, VECTOR_FLOOR, dot, releaseNoteEntries, createGuideIndex, guideIndexOf, decodeVector };

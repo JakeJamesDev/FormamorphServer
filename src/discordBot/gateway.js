@@ -8,17 +8,24 @@ const {
   SlashCommandBuilder, InteractionContextType, MessageReferenceType
 } = require('discord.js');
 const DiscordHelpLog = require('../models/DiscordHelpLog');
-const { COMMAND, perform } = require('./core');
+const { COMMAND, FORGET_COMMAND, perform } = require('./core');
 
-/** The admin command, registered to the bot's one guild. */
-const commandData = () => new SlashCommandBuilder()
-  .setName(COMMAND)
-  .setDescription('Pause or resume Morphie in #help')
-  .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
-  .setContexts(InteractionContextType.Guild)
-  .addSubcommand((sub) => sub.setName('pause').setDescription('Stop answering in #help until resumed'))
-  .addSubcommand((sub) => sub.setName('resume').setDescription('Answer in #help again, and lift a ceiling pause for today'))
-  .toJSON();
+/** The admin command and the member's /forget-me, registered to the bot's one guild. */
+const commandData = () => [
+  new SlashCommandBuilder()
+    .setName(COMMAND)
+    .setDescription('Pause or resume Morphie in #help')
+    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
+    .setContexts(InteractionContextType.Guild)
+    .addSubcommand((sub) => sub.setName('pause').setDescription('Stop answering in #help until resumed'))
+    .addSubcommand((sub) => sub.setName('resume').setDescription('Answer in #help again, and lift a ceiling pause for today'))
+    .toJSON(),
+  new SlashCommandBuilder()
+    .setName(FORGET_COMMAND)
+    .setDescription('Delete what Morphie stores about you')
+    .setContexts(InteractionContextType.Guild)
+    .toJSON()
+];
 
 const parentOf = (channel) => (channel?.isThread?.() ? channel.parentId : null);
 
@@ -94,7 +101,7 @@ const startGateway = async ({ core, token, settings, log = console.log }) => {
       GatewayIntentBits.MessageContent,
       GatewayIntentBits.GuildMessageReactions
     ],
-    partials: [Partials.Message, Partials.Channel, Partials.Reaction],
+    partials: [Partials.Message, Partials.Channel, Partials.Reaction, Partials.User],
     allowedMentions: { parse: [], repliedUser: false }
   });
 
@@ -123,10 +130,10 @@ const startGateway = async ({ core, token, settings, log = console.log }) => {
     }
     try {
       const channel = await client.channels.fetch(channelId);
-      await channel.guild.commands.set([commandData()]);
-      log(`Discord bot: /${COMMAND} registered to ${channel.guild.name}.`);
+      await channel.guild.commands.set(commandData());
+      log(`Discord bot: /${COMMAND} and /${FORGET_COMMAND} registered to ${channel.guild.name}.`);
     } catch (error) {
-      log(`Discord bot: could not register /${COMMAND} (${error.message}).`);
+      log(`Discord bot: could not register the commands (${error.message}).`);
     }
   });
 
@@ -159,13 +166,31 @@ const startGateway = async ({ core, token, settings, log = console.log }) => {
   client.on(Events.MessageDelete, (message) => deleted([message.id]));
   client.on(Events.MessageBulkDelete, (messages) => deleted([...messages.keys()]));
 
+  // Partials carry the message id, the emoji and the user id, so reactions on replies out of the cache count too.
+  const reacted = async (event) => {
+    try {
+      await core.handle(event);
+    } catch (error) {
+      log(`Discord bot: a reaction failed (${error.message}).`);
+    }
+  };
+  const reactionEvent = (reaction, user, added) => ({
+    type: 'reaction', messageId: reaction.message.id, userId: user.id, userIsBot: user.bot === true, emoji: reaction.emoji.name, added
+  });
+  client.on(Events.MessageReactionAdd, (reaction, user) => reacted(reactionEvent(reaction, user, true)));
+  client.on(Events.MessageReactionRemove, (reaction, user) => reacted(reactionEvent(reaction, user, false)));
+  client.on(Events.MessageReactionRemoveAll, (message) => reacted({ type: 'reactionClear', messageId: message.id, emoji: null }));
+  client.on(Events.MessageReactionRemoveEmoji, (reaction) => reacted({
+    type: 'reactionClear', messageId: reaction.message.id, emoji: reaction.emoji.name
+  }));
+
   client.on(Events.InteractionCreate, async (interaction) => {
-    if (!interaction.isChatInputCommand() || interaction.commandName !== COMMAND) return;
+    if (!interaction.isChatInputCommand() || ![COMMAND, FORGET_COMMAND].includes(interaction.commandName)) return;
     try {
       const actions = await core.handle({
         type: 'command',
         name: interaction.commandName,
-        subcommand: interaction.options.getSubcommand(),
+        subcommand: interaction.options.getSubcommand(false),
         userId: interaction.user.id,
         isAdmin: interaction.inGuild() && interaction.memberPermissions?.has(PermissionFlagsBits.Administrator) === true
       });
@@ -173,7 +198,7 @@ const startGateway = async ({ core, token, settings, log = console.log }) => {
         respond: ({ content }) => interaction.reply({ content, flags: MessageFlags.Ephemeral })
       });
     } catch (error) {
-      log(`Discord bot: /${COMMAND} failed (${error.message}).`);
+      log(`Discord bot: /${interaction.commandName} failed (${error.message}).`);
     }
   });
 

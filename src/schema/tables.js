@@ -876,6 +876,42 @@ const apply = (database) => {
     )
   `);
 
+  // Discord help bot: one note per player, written when a conversation ends. `covered_until` is the newest message it read.
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS discord_notes (
+      player_id TEXT PRIMARY KEY,
+      note TEXT NOT NULL,
+      covered_until TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )
+  `);
+
+  // Discord help bot: 👍 and 👎 on the bot's posts, one row per person and emoji.
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS discord_reactions (
+      message_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      emoji TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (message_id, user_id, emoji)
+    )
+  `);
+
+  // Discord help bot: past answers, a player message with the user's reply or the bot's 👍'd answer; a gone question is null.
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS discord_pairs (
+      id INTEGER PRIMARY KEY,
+      kind TEXT NOT NULL CHECK (kind IN ('user', 'bot')),
+      question_id TEXT,
+      answer_id TEXT NOT NULL,
+      vector_model TEXT,
+      question_vector BLOB,
+      answer_vector BLOB,
+      created_at TEXT NOT NULL,
+      UNIQUE (kind, answer_id)
+    )
+  `);
+
   return tableNames(database).length > before;
 };
 

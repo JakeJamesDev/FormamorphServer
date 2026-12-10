@@ -148,7 +148,7 @@ Our Discord server has a help bot in the **#help** channel. **The bot is an AI.*
 
 **Replies from Formamorph's operator are kept with no end date.** When the operator answers you in #help, we keep that reply and the message it answers. The bot uses these pairs to answer the same question later. A reply from the bot that gets a 👍 can be used the same way, but it goes after 180 days.
 
-**To delete what the bot stores about you, use `/forget-me` in our Discord server.** It deletes your note, your messages in the log, the bot's replies to you, their reactions and records, and your reply counts. It also removes your messages from the pairs above. The operator's replies stay, without your messages.
+**To delete what the bot stores about you, use `/forget-me` in our Discord server.** It deletes your note, your messages in the log, the bot's replies to you, their reactions, and your reply counts. The records of what each reply cost stay, with nothing that links them to you. It also removes your messages from the pairs above. The operator's replies stay, without your messages.
 
 ## Who else handles your data
 

@@ -24,12 +24,23 @@ const DiscordReply = {
 
   /**
    * @param {string} messageId - The bot's Discord message
-   * @returns {{ messageId: string, channelId: string, playerId: string, createdAt: string }|undefined}
+   * @returns {{ messageId: string, channelId: string, playerMessageId: string, playerId: string, createdAt: string }|undefined}
    */
   get: (messageId) => db.prepare(`
-    SELECT message_id AS messageId, channel_id AS channelId, player_id AS playerId, created_at AS createdAt
+    SELECT message_id AS messageId, channel_id AS channelId, player_message_id AS playerMessageId, player_id AS playerId,
+      created_at AS createdAt
     FROM discord_replies WHERE message_id = ?
-  `).get(messageId)
+  `).get(messageId),
+
+  /**
+   * The bot's posts that answer one player message, first part first.
+   *
+   * @param {string} playerMessageId
+   * @returns {{ messageId: string, createdAt: string }[]}
+   */
+  partsOf: (playerMessageId) => db.prepare(`
+    SELECT message_id AS messageId, created_at AS createdAt FROM discord_replies WHERE player_message_id = ? ORDER BY part
+  `).all(playerMessageId)
 };
 
 module.exports = DiscordReply;

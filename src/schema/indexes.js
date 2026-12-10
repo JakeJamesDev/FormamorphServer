@@ -179,6 +179,9 @@ const apply = (database) => {
     CREATE INDEX IF NOT EXISTS idx_discord_replies_player_message ON discord_replies(player_message_id);
     CREATE INDEX IF NOT EXISTS idx_discord_help_log_channel ON discord_help_log(channel_id, author_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_discord_help_log_reply_to ON discord_help_log(reply_to);
+    CREATE INDEX IF NOT EXISTS idx_discord_help_log_author ON discord_help_log(author_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_discord_pairs_question ON discord_pairs(question_id);
+    CREATE INDEX IF NOT EXISTS idx_discord_reactions_user ON discord_reactions(user_id);
   `);
 
   return indexNames(database).length > before;

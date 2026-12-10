@@ -1,0 +1,783 @@
+import { describe, it, expect, beforeEach } from 'vitest';
+import { createRequire } from 'module';
+import { db } from './context.js';
+
+const require = createRequire(import.meta.url);
+const Setting = require('../src/models/Setting');
+const { DISCORD_BOT, DISCORD_BOT_DEFAULT } = require('../src/config/discordBot');
+const { FORGET_COMMAND, createBotCore, perform } = require('../src/discordBot/core');
+const { NOTE_SYSTEM } = require('../src/discordBot/persona');
+const { SEARCH_PAST_ANSWERS } = require('../src/discordBot/pastAnswers');
+const { sweepDiscordBot } = require('../src/utils/sweepDiscordBot');
+
+const HELP = '123456789012345678';
+const USER = '223456789012345678';
+const BOT = '323456789012345678';
+const ANNA = '423456789012345678';
+const BEN = '433456789012345678';
+const CARL = '443456789012345678';
+const SONNET = 'claude-sonnet-5-5';
+const HAIKU = 'claude-haiku-5-5';
+const MINUTE = 60_000;
+const DAY_MINUTES = 24 * 60;
+const MODEL = 'test-bag-of-words';
+const DIMS = 64;
+
+const PRICES = {
+  [SONNET]: { input: 3, output: 15, cacheWrite: 3.75, cacheRead: 0.3 },
+  [HAIKU]: { input: 1, output: 5, cacheWrite: 1.25, cacheRead: 0.1 }
+};
+const TABLES = [
+  'discord_usage', 'discord_ceiling_pause', 'discord_replies', 'discord_limit_counts', 'discord_help_log',
+  'discord_notes', 'discord_reactions', 'discord_pairs', 'settings'
+];
+
+const GUIDE_SECTION = {
+  id: 'Setup#connect-lm-studio',
+  page: 'Setup',
+  heading: 'Connect LM Studio',
+  label: 'Connect LM Studio',
+  trail: ['Setup'],
+  text: 'To connect LM Studio, start its server on port 1234 and pick LM Studio in Settings.',
+  wikiUrl: 'https://example.test/wiki/Setup#connect-lm-studio'
+};
+const PACK = { model: MODEL, dims: DIMS, systemPrompts: { answer: 'unused', lookup: 'You are Morphie.' }, sections: [GUIDE_SECTION], changelog: [] };
+const ANSWERABLE = Object.freeze({ isSupportQuestion: true, answerable: true, needsHuman: false, explicit: false });
+const USAGE = { input: 10, output: 10, cacheWrite: 0, cacheRead: 0 };
+
+const FILLER = new Set(['how', 'do', 'i', 'the', 'to', 'a', 'it', 'my', 'is', 'in', 'on', 'what', 'and', 'you', 'can', 'for', 'still', 'with']);
+
+/** A normalized bag-of-words vector: texts that share words point the same way. */
+const bagOfWords = (text) => {
+  const vector = new Float32Array(DIMS);
+  for (const word of text.toLowerCase().match(/[a-z0-9]+/g) ?? []) {
+    if (FILLER.has(word)) continue;
+    let hash = 0;
+    for (const char of word) hash = (hash * 31 + char.charCodeAt(0)) % DIMS;
+    vector[hash] += 1;
+  }
+  const length = Math.hypot(...vector);
+  return length > 0 ? vector.map((value) => value / length) : null;
+};
+
+const fakeEmbedder = () => ({ model: MODEL, embed: async (text) => bagOfWords(text) });
+
+/**
+ * A model that lets every check through, answers `Answer <n>`, and writes `Note <n>`, remembering each request.
+ *
+ * @param {Object} [options]
+ * @param {Function} [options.verdict] - The check's verdict for a request
+ * @param {Function} [options.reply] - The answer's output for the nth answer
+ * @param {Function} [options.onAnswer] - Runs during each answer call, with its request
+ * @param {Function} [options.onNote] - Runs during each note call, with its request
+ */
+const fakeModel = ({ verdict = () => ANSWERABLE, reply = (n) => ({ reply: `Answer ${n}`, handoff: false, sectionId: null }), onAnswer, onNote } = {}) => {
+  const checks = [];
+  const answers = [];
+  const notes = [];
+  return {
+    checks,
+    answers,
+    notes,
+    complete: async (request) => {
+      if (request.system === NOTE_SYSTEM) {
+        notes.push(request);
+        if (onNote) await onNote(request);
+        return { usage: USAGE, output: { note: `Note ${notes.length}` } };
+      }
+      if (request.model === HAIKU) {
+        checks.push(request);
+        return { usage: USAGE, output: verdict(request) };
+      }
+      answers.push(request);
+      if (onAnswer) await onAnswer(request);
+      return { usage: USAGE, output: reply(answers.length) };
+    }
+  };
+};
+
+const CONNECTED_AT = Date.parse('2026-12-10T12:00:00.000Z');
+let clock;
+let nextId;
+let timers;
+let alerts;
+
+/** Timers the cores set, run by `advance`. */
+const schedule = (fn, ms) => {
+  const timer = { fn, at: clock.getTime() + ms, done: false };
+  timers.push(timer);
+  return timer;
+};
+const cancel = (timer) => { timer.done = true; };
+
+const settle = async () => {
+  for (let i = 0; i < 10; i++) await new Promise((resolve) => setImmediate(resolve));
+};
+
+/** Move the clock to `minutes` after the gateway went live and run every timer due by then, in order. */
+const advance = async (minutes) => {
+  clock = new Date(CONNECTED_AT + minutes * MINUTE);
+  for (;;) {
+    const due = timers.filter((timer) => !timer.done && timer.at <= clock.getTime()).sort((a, b) => a.at - b.at)[0];
+    if (!due) return;
+    due.done = true;
+    due.fn();
+    await settle();
+  }
+};
+
+const makeCore = (model = fakeModel(), embedder = fakeEmbedder()) => {
+  const logs = [];
+  const core = createBotCore({
+    settings: () => Setting.get(DISCORD_BOT),
+    writeSettings: (value) => Setting.set(DISCORD_BOT, value),
+    helpPack: () => PACK,
+    model,
+    embedder,
+    alert: async (alert) => { alerts.push(alert); },
+    now: () => clock,
+    log: (line) => logs.push(line),
+    schedule,
+    cancel
+  });
+  core.connected({ id: BOT, at: CONNECTED_AT });
+  return { core, model, logs };
+};
+
+const snowflake = () => `9${String(nextId++).padStart(17, '0')}`;
+
+/**
+ * Hand a message, `minutes` after the gateway went live, to the core and post what it returns 3 seconds later.
+ *
+ * @returns {Promise<{ event: Object, actions: Object[], posted: string[] }>}
+ */
+const say = async (core, minutes, extra = {}) => {
+  const event = {
+    type: 'message',
+    id: snowflake(),
+    channelId: HELP,
+    parentId: null,
+    authorId: ANNA,
+    authorIsBot: false,
+    content: 'How do I connect LM Studio to Formamorph?',
+    replyTo: null,
+    hasImage: false,
+    createdAt: CONNECTED_AT + minutes * MINUTE,
+    ...extra
+  };
+  clock = new Date(event.createdAt + 3000);
+  const actions = await core.handle(event);
+  const posted = [];
+  const post = async () => {
+    const id = snowflake();
+    posted.push(id);
+    return id;
+  };
+  await perform(actions, { reply: post, send: post, react: async () => {} }, { botId: BOT, now: () => clock });
+  return { event, actions, posted };
+};
+
+const react = (core, messageId, userId, { emoji = '👍', added = true, userIsBot = false } = {}) => core.handle({
+  type: 'reaction', messageId, userId, userIsBot, emoji, added
+});
+
+const forgetMe = (core, userId) => core.handle({ type: 'command', name: FORGET_COMMAND, subcommand: null, userId, isAdmin: false });
+
+const rows = (table, where = '1', ...params) => db.prepare(`SELECT * FROM ${table} WHERE ${where}`).all(...params);
+const pairs = () => rows('discord_pairs').map(({ kind, question_id: questionId, answer_id: answerId }) => ({ kind, questionId, answerId }));
+const userTurn = (request) => request.messages[0].content;
+
+const configure = (changes = {}) => Setting.set(DISCORD_BOT, {
+  ...DISCORD_BOT_DEFAULT, enabled: true, channelId: HELP, userId: USER, prices: PRICES, dailyCeiling: 100,
+  limits: { perHour: 50, perDay: 50 }, ...changes
+});
+
+beforeEach(() => {
+  for (const table of TABLES) db.prepare(`DELETE FROM ${table}`).run();
+  configure();
+  nextId = 1;
+  timers = [];
+  alerts = [];
+});
+
+describe('the player note', () => {
+  it('is written by the check model once the conversation has been quiet for 10 minutes, from the conversation', async () => {
+    const { core, model } = makeCore();
+    await say(core, 1);
+    await advance(10);
+    expect(model.notes).toHaveLength(0);
+
+    await advance(12);
+    expect(model.notes).toHaveLength(1);
+    expect(model.notes[0].model).toBe(HAIKU);
+    expect(userTurn(model.notes[0])).toContain('Member: How do I connect LM Studio to Formamorph?');
+    expect(userTurn(model.notes[0])).toContain('Morphie: Answer 1');
+    expect(db.prepare('SELECT note FROM discord_notes WHERE player_id = ?').get(ANNA).note).toBe('Note 1');
+  });
+
+  it('waits while the player keeps talking, then reads the whole conversation once', async () => {
+    const { core, model } = makeCore();
+    await say(core, 1);
+    await say(core, 9, { content: 'It still says connection refused.' });
+    await advance(12);
+    expect(model.notes).toHaveLength(0);
+
+    await advance(20);
+    expect(model.notes).toHaveLength(1);
+    expect(userTurn(model.notes[0])).toContain('Member: It still says connection refused.');
+    expect(userTurn(model.notes[0])).toContain('Morphie: Answer 2');
+  });
+
+  it('waits for a message the bot did not answer, too', async () => {
+    const { core, model } = makeCore();
+    await say(core, 1);
+    await say(core, 8, { content: 'ok' });
+    await advance(12);
+    expect(model.notes).toHaveLength(0);
+
+    await advance(19);
+    expect(model.notes).toHaveLength(1);
+  });
+
+  it('waits for the user\'s messages in the conversation, and reads them', async () => {
+    const { core, model } = makeCore();
+    await say(core, 1);
+    await say(core, 8, { authorId: USER, content: `<@${ANNA}> did restarting LM Studio help?` });
+    await advance(12);
+    expect(model.notes).toHaveLength(0);
+
+    await advance(19);
+    expect(model.notes).toHaveLength(1);
+    expect(userTurn(model.notes[0])).toContain(`Operator: <@${ANNA}> did restarting LM Studio help?`);
+  });
+
+  it('is not written when every message of the conversation was deleted', async () => {
+    const { core, model } = makeCore();
+    const anna = await say(core, 1);
+    await core.handle({ type: 'delete', ids: [anna.event.id, ...anna.posted] });
+    await advance(12);
+
+    expect(model.notes).toHaveLength(0);
+  });
+
+  it('reaches the next answer as quoted data, and never the system prompt', async () => {
+    const { core, model } = makeCore();
+    await say(core, 1);
+    await advance(12);
+    await say(core, 60, { content: 'New question: where do my saves go?' });
+
+    expect(userTurn(model.answers[1])).toContain('<player_note>\nNote 1\n</player_note>');
+    expect(model.answers[1].system).not.toContain('Note 1');
+  });
+
+  it('gives the note writer its note from before, and only what came after it', async () => {
+    const { core, model } = makeCore();
+    await say(core, 1);
+    await advance(12);
+    await say(core, 60, { content: 'New question: where do my saves go?' });
+    await advance(72);
+
+    expect(userTurn(model.notes[1])).toContain('<player_note>\nNote 1\n</player_note>');
+    expect(userTurn(model.notes[1])).not.toContain('connect LM Studio');
+    expect(db.prepare('SELECT note FROM discord_notes WHERE player_id = ?').get(ANNA).note).toBe('Note 2');
+  });
+
+  it('is written for a conversation that ended while the bot was stopped, from a timer rebuilt at start', async () => {
+    const first = makeCore();
+    await say(first.core, 1);
+    // The process stops: its timers go with it.
+    timers = [];
+
+    const { core, model } = makeCore();
+    await advance(30);
+    expect(model.notes).toHaveLength(0);
+    core.restoreNotes();
+    await advance(30);
+    expect(model.notes).toHaveLength(1);
+  });
+
+  it('is written when a conversation open at a restart goes quiet, and not before', async () => {
+    const first = makeCore();
+    await say(first.core, 1);
+    timers = [];
+
+    const { core, model } = makeCore();
+    await advance(5);
+    core.restoreNotes();
+    await advance(11);
+    expect(model.notes).toHaveLength(0);
+    await advance(12);
+    expect(model.notes).toHaveLength(1);
+  });
+
+  it('is not written for a player the bot never posted to', async () => {
+    const silent = fakeModel({ verdict: () => ({ ...ANSWERABLE, isSupportQuestion: false }) });
+    const { core } = makeCore(silent);
+    await say(core, 1, { content: 'Loving the new world I found today.' });
+    await say(core, 3, { content: 'Anyone else playing the dragon one?' });
+    await advance(30);
+    core.restoreNotes();
+    await advance(60);
+
+    expect(silent.checks).toHaveLength(2);
+    expect(silent.notes).toHaveLength(0);
+  });
+
+  it('records its call as usage that counts toward the ceiling, and alerts when it reaches it', async () => {
+    // A check (60) and an answer (180) stay under 250 micro-dollars; the note's 60 reaches it.
+    configure({ dailyCeiling: 0.00025 });
+    const { core, model } = makeCore();
+    await say(core, 1);
+    expect(alerts).toHaveLength(0);
+    await advance(12);
+
+    expect(model.notes).toHaveLength(1);
+    expect(rows('discord_usage', "kind = 'note'")).toMatchObject([{ player_id: ANNA, model: HAIKU, cost_micros: 60 }]);
+    expect(alerts).toHaveLength(1);
+    const after = await say(core, 13, { content: 'One more question about LM Studio ports?' });
+    expect(after.actions).toEqual([]);
+  });
+
+  it('is not written while the day is over the ceiling', async () => {
+    configure({ dailyCeiling: 0.00024 });
+    const { core, model } = makeCore();
+    await say(core, 1);
+    await advance(12);
+
+    expect(model.notes).toHaveLength(0);
+    expect(rows('discord_notes')).toEqual([]);
+  });
+
+  it('never reads a message the bot declined as explicit', async () => {
+    const model = fakeModel({ verdict: (request) => ({ ...ANSWERABLE, explicit: userTurn(request).includes('EXPLICIT') }) });
+    const { core } = makeCore(model);
+    await say(core, 1);
+    await say(core, 2, { content: 'EXPLICIT pasted story text here' });
+    await advance(15);
+
+    expect(model.notes).toHaveLength(1);
+    expect(userTurn(model.notes[0])).not.toContain('EXPLICIT');
+    expect(userTurn(model.notes[0])).toContain('Member: How do I connect LM Studio');
+  });
+});
+
+describe('past answers', () => {
+  /** Anna asks, and the user replies to her question; returns the ids. */
+  const userAnswers = async (core) => {
+    const anna = await say(core, 1);
+    const user = await say(core, 2, { authorId: USER, content: 'Turn on CORS in LM Studio, then restart its server.', replyTo: anna.event.id });
+    return { question: anna.event.id, answer: user.event.id };
+  };
+
+  it('pair a player message with the user\'s Discord reply to it', async () => {
+    const { core } = makeCore();
+    const { question, answer } = await userAnswers(core);
+
+    expect(pairs()).toEqual([{ kind: 'user', questionId: question, answerId: answer }]);
+  });
+
+  it('pair the user\'s next message in the conversation with the player\'s newest question, once', async () => {
+    const { core } = makeCore();
+    await say(core, 1, { content: 'My LM Studio will not connect.' });
+    const second = await say(core, 3, { content: 'It says connection refused on port 1234.' });
+    const viaBot = await say(core, 4, { authorId: USER, content: 'Turn on CORS in LM Studio.', replyTo: second.posted[0] });
+    await say(core, 5, { authorId: USER, content: `<@${ANNA}> and restart the server after.` });
+
+    expect(pairs()).toEqual([{ kind: 'user', questionId: second.event.id, answerId: viaBot.event.id }]);
+  });
+
+  it('pair a mention of the player with their open question', async () => {
+    const { core } = makeCore();
+    const anna = await say(core, 1);
+    const mention = await say(core, 3, { authorId: USER, content: `<@${ANNA}> turn on CORS in LM Studio.` });
+
+    expect(pairs()).toEqual([{ kind: 'user', questionId: anna.event.id, answerId: mention.event.id }]);
+  });
+
+  it('leave a mention after the conversation went quiet out', async () => {
+    const { core } = makeCore();
+    await say(core, 1);
+    await say(core, 30, { authorId: USER, content: `<@${ANNA}> turn on CORS in LM Studio.` });
+
+    expect(pairs()).toEqual([]);
+  });
+
+  it('leave a user message that neither replies to nor mentions a player out', async () => {
+    const { core } = makeCore();
+    await say(core, 1);
+    await say(core, 2, { authorId: USER, content: 'Turn on CORS in LM Studio.' });
+
+    expect(pairs()).toEqual([]);
+  });
+
+  it('never pair a question the bot declined as explicit', async () => {
+    const model = fakeModel({ verdict: (request) => ({ ...ANSWERABLE, explicit: userTurn(request).includes('EXPLICIT') }) });
+    const { core } = makeCore(model);
+    const paste = await say(core, 1, { content: 'EXPLICIT pasted story text here' });
+    await say(core, 2, { authorId: USER, content: 'Please do not paste that here.', replyTo: paste.event.id });
+
+    expect(pairs()).toEqual([]);
+  });
+
+  it('reach the check and the answer by vector, below the guide sections, with the guide named the winner', async () => {
+    const { core, model } = makeCore();
+    await userAnswers(core);
+    await say(core, 30, { authorId: BEN, content: 'LM Studio connection refused, how do I connect it?' });
+
+    const [check, answer] = [userTurn(model.checks[1]), userTurn(model.answers[1])];
+    for (const content of [check, answer]) {
+      expect(content).toContain('<past_answer from="operator">\n<question>\nHow do I connect LM Studio to Formamorph?\n</question>\n<answer>\nTurn on CORS in LM Studio, then restart its server.\n</answer>');
+    }
+    expect(answer.indexOf(`<section id="${GUIDE_SECTION.id}">`)).toBeGreaterThan(-1);
+    expect(answer.indexOf(`<section id="${GUIDE_SECTION.id}">`)).toBeLessThan(answer.indexOf('<past_answer'));
+    expect(model.answers[1].system).toContain('When a past answer disagrees with a guide section, follow the guide.');
+  });
+
+  it('do not reach an unrelated question', async () => {
+    const { core, model } = makeCore();
+    await userAnswers(core);
+    await say(core, 30, { authorId: BEN, content: 'Where can I change the font size of stories?' });
+
+    expect(userTurn(model.answers[1])).not.toContain('<past_answer');
+  });
+
+  it('are searched by their own tool, which returns each pair once', async () => {
+    const results = [];
+    const model = fakeModel({
+      onAnswer: async (request) => {
+        if (!userTurn(request).includes('font size')) return;
+        results.push(await request.runTool(SEARCH_PAST_ANSWERS, { search: 'enable CORS for LM Studio server' }));
+        results.push(await request.runTool(SEARCH_PAST_ANSWERS, { search: 'enable CORS for LM Studio server' }));
+      }
+    });
+    const { core } = makeCore(model);
+    await userAnswers(core);
+    await say(core, 30, { authorId: BEN, content: 'Where can I change the font size of stories?' });
+
+    expect(results[0]).toEqual({ isError: false, content: expect.stringContaining('Turn on CORS in LM Studio, then restart its server.') });
+    expect(results[1].content).not.toContain('<past_answer');
+  });
+
+  it('stored while the query model was down are embedded at start, and found after', async () => {
+    const first = makeCore(fakeModel(), { model: MODEL, embed: async () => null });
+    await userAnswers(first.core);
+    expect(rows('discord_pairs')[0].vector_model).toBeNull();
+
+    const { core, model } = makeCore();
+    expect(await core.refreshPastAnswers()).toBe(1);
+    await say(core, 30, { authorId: BEN, content: 'LM Studio connection refused, how do I connect it?' });
+
+    expect(userTurn(model.answers[0])).toContain('<past_answer from="operator">');
+  });
+
+  it('follow an edit to the user\'s answer', async () => {
+    const { core, model } = makeCore();
+    const { answer } = await userAnswers(core);
+    await core.handle({ type: 'edit', id: answer, content: 'Pick the Vulkan runtime in the GPU menu.' });
+    await say(core, 30, { authorId: BEN, content: 'Which GPU runtime, Vulkan or CUDA?' });
+
+    expect(userTurn(model.answers[1])).toContain('<answer>\nPick the Vulkan runtime in the GPU menu.\n</answer>');
+  });
+});
+
+describe('a bot answer as a past answer', () => {
+  it('joins with a 👍 from the player it answered, and leaves when the 👍 is taken off', async () => {
+    const { core } = makeCore();
+    const anna = await say(core, 1);
+    await react(core, anna.posted[0], ANNA);
+    expect(pairs()).toEqual([{ kind: 'bot', questionId: anna.event.id, answerId: anna.posted[0] }]);
+
+    await react(core, anna.posted[0], ANNA, { added: false });
+    expect(pairs()).toEqual([]);
+  });
+
+  it('joins with a 👍 from the user, and not from anyone else or with a 👎', async () => {
+    const { core } = makeCore();
+    const anna = await say(core, 1);
+    await react(core, anna.posted[0], BEN);
+    await react(core, anna.posted[0], ANNA, { emoji: '👎' });
+    expect(pairs()).toEqual([]);
+
+    await react(core, anna.posted[0], USER);
+    expect(pairs()).toEqual([{ kind: 'bot', questionId: anna.event.id, answerId: anna.posted[0] }]);
+  });
+
+  it('reaches a later answer with every part, as Morphie\'s', async () => {
+    const long = `${'First part. '.repeat(170)}\n\n${'Second part about CORS. '.repeat(80)}`;
+    const model = fakeModel({ reply: (n) => ({ reply: n === 1 ? long : 'Answer', handoff: false, sectionId: null }) });
+    const { core } = makeCore(model);
+    const anna = await say(core, 1);
+    expect(anna.posted).toHaveLength(2);
+    await react(core, anna.posted[1], ANNA);
+    await say(core, 30, { authorId: BEN, content: 'How do I connect LM Studio to Formamorph?' });
+
+    const content = userTurn(model.answers[1]);
+    expect(content).toContain('<past_answer from="morphie">');
+    expect(content).toContain('Second part about CORS.');
+  });
+
+  it('never joins as a handoff', async () => {
+    const model = fakeModel({ reply: () => ({ reply: 'Not sure, calling a human.', handoff: true, sectionId: null }) });
+    const { core } = makeCore(model);
+    const anna = await say(core, 1);
+    await react(core, anna.posted[0], ANNA);
+
+    expect(pairs()).toEqual([]);
+  });
+});
+
+describe('reactions', () => {
+  it('store 👍 and 👎 on the reply they were put on, per person, and drop one taken off', async () => {
+    const { core } = makeCore();
+    const anna = await say(core, 1);
+    const ben = await say(core, 2, { authorId: BEN, content: 'How do I import a world file?' });
+    await react(core, anna.posted[0], ANNA, { emoji: '👎' });
+    await react(core, ben.posted[0], BEN);
+    await react(core, ben.posted[0], ANNA);
+    await react(core, ben.posted[0], ANNA, { added: false });
+
+    expect(rows('discord_reactions').map(({ message_id: messageId, user_id: userId, emoji }) => [messageId, userId, emoji])).toEqual([
+      [anna.posted[0], ANNA, '👎'],
+      [ben.posted[0], BEN, '👍']
+    ]);
+  });
+
+  it('store a reaction on a reply from long ago, after a restart, from its message id alone', async () => {
+    const first = makeCore();
+    const anna = await say(first.core, 1);
+    const { core } = makeCore();
+    clock = new Date(CONNECTED_AT + 120 * DAY_MINUTES * MINUTE);
+    await react(core, anna.posted[0], ANNA);
+
+    expect(rows('discord_reactions')).toHaveLength(1);
+  });
+
+  it('ignore other emoji, bots, the bot itself, and messages that are not the bot\'s', async () => {
+    const { core } = makeCore();
+    const anna = await say(core, 1);
+    await react(core, anna.posted[0], ANNA, { emoji: '🎉' });
+    await react(core, anna.posted[0], CARL, { userIsBot: true });
+    await react(core, anna.posted[0], BOT);
+    await react(core, anna.event.id, BEN);
+
+    expect(rows('discord_reactions')).toEqual([]);
+  });
+
+  it('are not stored while the bot is disabled, and are still dropped when taken off', async () => {
+    const { core } = makeCore();
+    const anna = await say(core, 1);
+    await react(core, anna.posted[0], ANNA);
+    configure({ enabled: false });
+    await react(core, anna.posted[0], BEN, { emoji: '👎' });
+    await react(core, anna.posted[0], ANNA, { added: false });
+
+    expect(rows('discord_reactions')).toEqual([]);
+    expect(pairs()).toEqual([]);
+  });
+
+  it('are cleared with the message\'s reactions', async () => {
+    const { core } = makeCore();
+    const anna = await say(core, 1);
+    await react(core, anna.posted[0], ANNA);
+    await react(core, anna.posted[0], BEN, { emoji: '👎' });
+    await core.handle({ type: 'reactionClear', messageId: anna.posted[0], emoji: '👍' });
+    expect(rows('discord_reactions')).toHaveLength(1);
+    expect(pairs()).toEqual([]);
+
+    await core.handle({ type: 'reactionClear', messageId: anna.posted[0], emoji: null });
+    expect(rows('discord_reactions')).toEqual([]);
+  });
+});
+
+describe('/forget-me', () => {
+  /** Anna and Ben each talk with the bot; the user answers Anna; Anna 👍s her answer and 👎s Ben's. */
+  const history = async (core) => {
+    const anna = await say(core, 1);
+    const user = await say(core, 2, { authorId: USER, content: 'Turn on CORS in LM Studio, then restart its server.', replyTo: anna.event.id });
+    const ben = await say(core, 3, { authorId: BEN, content: 'How do I import a world file?' });
+    await react(core, anna.posted[0], ANNA);
+    await react(core, anna.posted[0], BEN, { emoji: '👎' });
+    await react(core, ben.posted[0], ANNA, { emoji: '👎' });
+    await react(core, ben.posted[0], BEN);
+    await advance(20);
+    return { anna, user, ben };
+  };
+
+  it('deletes every row about the player and keeps the user\'s reply without the question', async () => {
+    const { core, model } = makeCore();
+    const { anna, user, ben } = await history(core);
+    expect(rows('discord_notes', 'player_id = ?', ANNA)).toHaveLength(1);
+    const cost = db.prepare('SELECT SUM(cost_micros) AS total FROM discord_usage').get().total;
+
+    const actions = await forgetMe(core, ANNA);
+
+    expect(actions).toEqual([{ type: 'commandReply', content: expect.stringContaining('Done.') }]);
+    expect(rows('discord_notes', 'player_id = ?', ANNA)).toEqual([]);
+    expect(rows('discord_help_log', 'author_id = ? OR message_id = ?', ANNA, anna.posted[0])).toEqual([]);
+    expect(rows('discord_replies', 'player_id = ?', ANNA)).toEqual([]);
+    expect(rows('discord_reactions', 'user_id = ? OR message_id = ?', ANNA, anna.posted[0])).toEqual([]);
+    expect(rows('discord_limit_counts', 'player_id = ?', ANNA)).toEqual([]);
+    expect(rows('discord_usage', 'player_id = ?', ANNA)).toEqual([]);
+    expect(rows('discord_usage', 'message_id = ?', anna.event.id)).toEqual([]);
+    expect(db.prepare('SELECT SUM(cost_micros) AS total FROM discord_usage').get().total).toBe(cost);
+    expect(pairs()).toEqual([
+      { kind: 'user', questionId: null, answerId: user.event.id },
+      { kind: 'bot', questionId: ben.event.id, answerId: ben.posted[0] }
+    ]);
+    expect(rows('discord_help_log', 'message_id = ?', user.event.id)).toHaveLength(1);
+
+    // Ben's rows stay.
+    expect(rows('discord_notes', 'player_id = ?', BEN)).toHaveLength(1);
+    expect(rows('discord_help_log', 'message_id IN (?, ?)', ben.event.id, ben.posted[0])).toHaveLength(2);
+    expect(rows('discord_reactions', 'user_id = ?', BEN)).toHaveLength(1);
+    expect(rows('discord_usage', 'player_id = ?', BEN).length).toBeGreaterThan(0);
+
+    // The user's reply still teaches, without Anna's question.
+    await say(core, 60, { authorId: CARL, content: 'LM Studio CORS setting, where do I turn it on?' });
+    const content = userTurn(model.answers[model.answers.length - 1]);
+    expect(content).toContain('<past_answer from="operator">\n<answer>\nTurn on CORS in LM Studio, then restart its server.\n</answer>');
+    expect(content).not.toContain('How do I connect LM Studio to Formamorph?');
+  });
+
+  it('removes a bot answer the player 👍\'d from the past answers', async () => {
+    const { core } = makeCore();
+    const ben = await say(core, 1, { authorId: BEN, content: 'How do I import a world file?' });
+    await react(core, ben.posted[0], BEN);
+    await forgetMe(core, BEN);
+
+    expect(pairs()).toEqual([]);
+  });
+
+  it('stops a note that was waiting', async () => {
+    const { core, model } = makeCore();
+    await say(core, 1);
+    await forgetMe(core, ANNA);
+    await advance(30);
+
+    expect(model.notes).toHaveLength(0);
+    expect(rows('discord_notes')).toEqual([]);
+  });
+
+  it('wins over a note the model is writing at that moment', async () => {
+    let core;
+    const model = fakeModel({ onNote: () => forgetMe(core, ANNA) });
+    ({ core } = makeCore(model));
+    await say(core, 1);
+    await advance(12);
+
+    expect(model.notes).toHaveLength(1);
+    expect(rows('discord_notes')).toEqual([]);
+  });
+
+  it('deletes nothing when the user runs it', async () => {
+    const { core } = makeCore();
+    const anna = await say(core, 1);
+    await say(core, 2, { authorId: USER, content: 'Turn on CORS in LM Studio.', replyTo: anna.event.id });
+    const before = rows('discord_help_log').length;
+    await forgetMe(core, USER);
+
+    expect(rows('discord_help_log')).toHaveLength(before);
+    expect(pairs()).toHaveLength(1);
+  });
+});
+
+describe('a deleted player message (Q38)', () => {
+  it('leaves the user\'s pair without the question, and keeps the bot\'s reply', async () => {
+    const { core } = makeCore();
+    const anna = await say(core, 1);
+    const user = await say(core, 2, { authorId: USER, content: 'Turn on CORS in LM Studio.', replyTo: anna.event.id });
+    await core.handle({ type: 'delete', ids: [anna.event.id] });
+
+    expect(pairs()).toEqual([{ kind: 'user', questionId: null, answerId: user.event.id }]);
+    expect(rows('discord_pairs')[0].question_vector).toBeNull();
+    expect(rows('discord_help_log', 'message_id = ?', anna.posted[0])).toHaveLength(1);
+  });
+
+  it('removes the bot answer built on it from the past answers', async () => {
+    const { core } = makeCore();
+    const anna = await say(core, 1);
+    await react(core, anna.posted[0], ANNA);
+    await core.handle({ type: 'delete', ids: [anna.event.id] });
+
+    expect(pairs()).toEqual([]);
+    expect(rows('discord_reactions')).toHaveLength(1);
+  });
+
+  it('when it is the user\'s answer, removes the pair', async () => {
+    const { core } = makeCore();
+    const anna = await say(core, 1);
+    const user = await say(core, 2, { authorId: USER, content: 'Turn on CORS in LM Studio.', replyTo: anna.event.id });
+    await core.handle({ type: 'delete', ids: [user.event.id] });
+
+    expect(pairs()).toEqual([]);
+  });
+});
+
+describe('the retention sweep', () => {
+  const at = (days) => new Date(CONNECTED_AT + days * DAY_MINUTES * MINUTE).toISOString();
+
+  /** An old conversation with every kind of row, then a recent one. */
+  const twoConversations = async (core) => {
+    const anna = await say(core, 1);
+    const user = await say(core, 2, { authorId: USER, content: 'Turn on CORS in LM Studio, then restart its server.', replyTo: anna.event.id });
+    const ben = await say(core, 3, { authorId: BEN, content: 'How do I import a world file?' });
+    const notice = await say(core, 4, { authorId: USER, content: 'Heads up: 3.12 is out with a new import button.' });
+    await react(core, ben.posted[0], BEN);
+    await advance(20);
+    await core.handle({ type: 'command', name: 'morphie', subcommand: 'pause', userId: USER, isAdmin: true });
+    await core.handle({ type: 'command', name: 'morphie', subcommand: 'resume', userId: USER, isAdmin: true });
+    // A late 👍, 100 days after the post: it goes with the post.
+    clock = new Date(at(100));
+    await react(core, ben.posted[0], USER);
+    const recent = await say(core, 150 * DAY_MINUTES, { authorId: CARL, content: 'How do I import a world file from a friend?' });
+    return { anna, user, ben, notice, recent };
+  };
+
+  it('removes rows older than 180 days and keeps the user\'s own rows, their pairs, and newer rows', async () => {
+    const { core } = makeCore();
+    const { anna, user, notice, recent } = await twoConversations(core);
+    db.prepare('INSERT INTO discord_ceiling_pause (day, paused_at) VALUES (?, ?)').run(at(0).slice(0, 10), at(0));
+
+    const deleted = sweepDiscordBot(at(181));
+
+    expect(deleted).toBeGreaterThan(0);
+    expect(rows('discord_help_log').map((row) => row.message_id).sort()).toEqual(
+      [anna.event.id, user.event.id, notice.event.id, recent.event.id, ...recent.posted].sort()
+    );
+    expect(pairs()).toEqual([{ kind: 'user', questionId: anna.event.id, answerId: user.event.id }]);
+    expect(rows('discord_replies').map((row) => row.message_id)).toEqual(recent.posted);
+    for (const table of ['discord_notes', 'discord_reactions', 'discord_ceiling_pause']) expect(rows(table)).toEqual([]);
+    expect(rows('discord_usage').every((row) => row.player_id === CARL)).toBe(true);
+    expect(rows('discord_limit_counts').every((row) => row.player_id === CARL)).toBe(true);
+    expect(rows('discord_usage', 'player_id = ?', CARL).length).toBeGreaterThan(0);
+  });
+
+  it('keeps everything younger than retention', async () => {
+    const { core } = makeCore();
+    await twoConversations(core);
+    const before = Object.fromEntries(TABLES.map((table) => [table, rows(table).length]));
+
+    expect(sweepDiscordBot(at(179))).toBe(0);
+    expect(Object.fromEntries(TABLES.map((table) => [table, rows(table).length]))).toEqual(before);
+  });
+
+  it('removes a 👍\'d bot answer from the past answers with the log', async () => {
+    const { core } = makeCore();
+    const anna = await say(core, 1);
+    await react(core, anna.posted[0], ANNA);
+    sweepDiscordBot(at(181));
+
+    expect(pairs()).toEqual([]);
+  });
+
+  it('reads the retention from the setting', async () => {
+    const { core } = makeCore();
+    const anna = await say(core, 1);
+    configure({ retentionDays: 30 });
+    sweepDiscordBot(at(29));
+    expect(rows('discord_help_log', 'message_id = ?', anna.event.id)).toHaveLength(1);
+
+    sweepDiscordBot(at(31));
+    expect(rows('discord_help_log')).toEqual([]);
+  });
+});

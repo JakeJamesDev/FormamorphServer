@@ -75,4 +75,4 @@ const conversationOf = ({ channelId, authorId, replyTo, createdAt }, userId) => 
   };
 };
 
-module.exports = { CONVERSATION_GAP_MS, conversationOf };
+module.exports = { CONVERSATION_GAP_MS, conversationOf, runsOf };

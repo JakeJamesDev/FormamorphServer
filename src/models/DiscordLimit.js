@@ -62,6 +62,16 @@ const DiscordLimit = {
   `).get(playerId, kind).at,
 
   /**
+   * The reply a player message got, as its slot names it.
+   *
+   * @param {string} messageId - The player message
+   * @returns {string|null}
+   */
+  replyKind: (messageId) => db.prepare(`
+    SELECT kind FROM discord_limit_counts WHERE message_id = ? AND kind != 'reaction' ORDER BY id DESC LIMIT 1
+  `).get(messageId)?.kind ?? null,
+
+  /**
    * Spend a window's one reaction.
    *
    * @param {Object} row
