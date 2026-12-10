@@ -303,12 +303,13 @@ const createBotCore = ({
     return [];
   };
 
-  /** `/forget-me`: every row about the member who runs it (Q31, Q43). */
+  /** `/forget-me`: every row about the member who runs it (Q31, Q43, Q44). */
   const forgetMe = (event) => {
-    if (event.userId === settings().userId) return commandReply("Your #help replies are the operator's, so they stay.");
+    const { userId } = settings();
+    if (event.userId === userId) return commandReply("Your #help replies are the operator's, so they stay.");
     notes.forget(event.userId);
     try {
-      DiscordBotData.forgetPlayer(event.userId);
+      DiscordBotData.forgetPlayer(event.userId, userId);
     } catch (error) {
       log(`Discord bot: /${FORGET_COMMAND} failed (${error.message}).`);
       return commandReply('Something went wrong, and nothing was deleted. Please try again later.');

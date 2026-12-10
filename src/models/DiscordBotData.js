@@ -28,13 +28,23 @@ const DiscordBotData = {
   },
 
   /**
-   * `/forget-me` (Q31, Q43): every row about one player. The user's replies in their pairs stay without the
-   * question, and usage rows keep their cost with nothing that links them to the player.
+   * `/forget-me` (Q31, Q43, Q44): every row about one player. The user's replies stay, without the question,
+   * the player's mention or a reply link to them; usage rows keep their cost with nothing that links them.
    *
    * @param {string} playerId
+   * @param {string|null} userId - The user's account id from the setting
    * @returns {{ messages: number, replies: number }} The player's log rows and the bot's posts to them
    */
-  forgetPlayer: (playerId) => db.transaction(() => {
+  forgetPlayer: (playerId, userId) => db.transaction(() => {
+    db.prepare(`
+      UPDATE discord_help_log SET
+        content = replace(replace(content, '<@' || @playerId || '>', '@player'), '<@!' || @playerId || '>', '@player'),
+        reply_to = CASE
+          WHEN reply_to IN (SELECT message_id FROM discord_help_log WHERE author_id = @playerId)
+            OR reply_to IN (SELECT message_id FROM discord_replies WHERE player_id = @playerId) THEN NULL
+          ELSE reply_to END
+      WHERE author_id = @userId
+    `).run({ playerId, userId });
     const own = db.prepare('SELECT message_id FROM discord_help_log WHERE author_id = ?').all(playerId).map((row) => row.message_id);
     const posts = db.prepare('SELECT message_id FROM discord_replies WHERE player_id = ?').all(playerId).map((row) => row.message_id);
     const ids = [...own, ...posts];

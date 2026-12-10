@@ -669,6 +669,24 @@ describe('/forget-me', () => {
     expect(rows('discord_notes')).toEqual([]);
   });
 
+  it('takes the player\'s mentions and reply links out of the user\'s replies, and leaves everyone else\'s (Q44)', async () => {
+    const { core } = makeCore();
+    const anna = await say(core, 1);
+    const ben = await say(core, 2, { authorId: BEN, content: 'How do I import a world file?' });
+    const toAnna = await say(core, 3, {
+      authorId: USER, content: `<@!${ANNA}> turn on CORS. <@${BEN}> same fix as <@${ANNA}>.`, replyTo: anna.event.id
+    });
+    const toPost = await say(core, 4, { authorId: USER, content: `<@${ANNA}> then restart it.`, replyTo: anna.posted[0] });
+    const toBen = await say(core, 5, { authorId: USER, content: 'Use the Import button.', replyTo: ben.event.id });
+    await forgetMe(core, ANNA);
+
+    const row = (event) => db.prepare('SELECT content, reply_to AS replyTo FROM discord_help_log WHERE message_id = ?').get(event.event.id);
+    expect(row(toAnna)).toEqual({ content: `@player turn on CORS. <@${BEN}> same fix as @player.`, replyTo: null });
+    expect(row(toPost)).toEqual({ content: '@player then restart it.', replyTo: null });
+    expect(row(toBen)).toEqual({ content: 'Use the Import button.', replyTo: ben.event.id });
+    expect(db.prepare('SELECT COUNT(*) AS n FROM discord_help_log WHERE instr(content, ?) > 0').get(ANNA).n).toBe(0);
+  });
+
   it('deletes nothing when the user runs it', async () => {
     const { core } = makeCore();
     const anna = await say(core, 1);
