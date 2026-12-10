@@ -387,6 +387,25 @@ describe('usage and cost', () => {
       system: [{ type: 'text', text: 'S', cache_control: { type: 'ephemeral' } }],
       output_config: { format: { type: 'json_schema', schema: { type: 'object' } } }
     });
+    expect(requests[0]).not.toHaveProperty('thinking');
+  });
+
+  it('sends the thinking setting it is given', async () => {
+    const requests = [];
+    const model = createAnthropicModel({ client: { messages: { create: async (request) => {
+      requests.push(request);
+      return { stop_reason: 'end_turn', content: [{ type: 'text', text: '{}' }], usage: {} };
+    } } } });
+    await model.complete({ model: HAIKU, system: 'S', messages: [], schema: { type: 'object' }, maxTokens: 50, thinking: { type: 'disabled' } });
+
+    expect(requests[0].thinking).toEqual({ type: 'disabled' });
+  });
+
+  it('turns thinking off for the check, so the verdict fits its cap', async () => {
+    const { core, model } = makeCore();
+    await core.handle(message());
+
+    expect(model.checks[0].thinking).toEqual({ type: 'disabled' });
   });
 });
 

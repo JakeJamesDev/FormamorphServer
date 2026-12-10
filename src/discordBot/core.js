@@ -115,7 +115,9 @@ const createBotCore = ({
         system: CHECK_SYSTEM,
         messages: [{ role: 'user', content }],
         schema: CHECK_SCHEMA,
-        maxTokens: CHECK_MAX_TOKENS
+        maxTokens: CHECK_MAX_TOKENS,
+        // Default thinking spends the whole cap before the verdict.
+        thinking: { type: 'disabled' }
       });
     } catch (error) {
       log(`Discord bot: the check call failed (${error.message}).`);

@@ -58,9 +58,10 @@ const createAnthropicModel = ({ client, apiKey } = {}) => {
      * @param {Object[]} [call.tools] - Tool definitions
      * @param {Function} [call.runTool] - `(name, input)` → `{ content, isError }`
      * @param {number} [call.toolRounds] - The most rounds that may call a tool
+     * @param {Object} [call.thinking] - The API's thinking setting; the model's default when absent
      * @returns {Promise<{ output: Object|null, usage: Object, stopReason: string|null }>}
      */
-    complete: async ({ model, system, messages, schema, maxTokens, tools = [], runTool, toolRounds = 0 }) => {
+    complete: async ({ model, system, messages, schema, maxTokens, tools = [], runTool, toolRounds = 0, thinking }) => {
       const turns = [...messages];
       let usage = tokensOf();
       for (let round = 0; ; round++) {
@@ -68,6 +69,7 @@ const createAnthropicModel = ({ client, apiKey } = {}) => {
         const response = await sdk().messages.create({
           model,
           max_tokens: maxTokens,
+          ...(thinking ? { thinking } : {}),
           system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }],
           messages: turns,
           // A tool round's prefix is cached for the next round.
