@@ -1650,6 +1650,11 @@ The scheduled task in the Claude desktop app, weekly on Monday at 06:00 local, b
 
 ## Deploy log
 
+- **2026-12-10** — deployed `7d69a9b`: the bot's worth-answering check turns thinking off. Before it, Haiku
+  5.5's default thinking spent the check's 200-token cap, so the first player question got no verdict and no
+  reply. A run first on a scratch copy of the app and database gave verdicts in 37 tokens and a full Sonnet
+  answer. Only `formamorph-discord-bot` was restarted; it loaded the v3.11.1 pack and reconnected.
+
 - **2026-12-10** — slimmed two full backups, no code deploy. `backups/evidence-2026-12-04` now holds the
   zstd database and the 19 uploads no longer in live storage (listed in `unique-files.txt`), 98 MB. The
   same set is in R2 at `formamorph-backups/evidence/2026-12-04`; `rclone check` found 0 differences. The
