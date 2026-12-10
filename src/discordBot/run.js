@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 require('../config/loadEnv');
-const { DISCORD_BOT, missingEnvKeys } = require('../config/discordBot');
+const { DISCORD_BOT, missingEnvKeys, validateDiscordBot } = require('../config/discordBot');
 
 // Before the database opens: a bad deploy should say what it lacks, not fail later at the first call.
 const missing = missingEnvKeys();
@@ -15,6 +15,9 @@ const Setting = require('../models/Setting');
 const { DISCORD_BOT_DIR } = require('../config/paths');
 const { waitForSchema } = require('./schemaWait');
 const { fileStore, createHelpPackSync, startHelpPackSync } = require('./helpPackSync');
+const { createBotCore } = require('./core');
+const { createAnthropicModel } = require('./anthropicModel');
+const { alertAdmins } = require('../utils/hostedAlerts');
 
 const main = async () => {
   await waitForSchema(db);
@@ -27,14 +30,32 @@ const main = async () => {
     ? `Help pack: ${helpPack.current().tag} from disk.`
     : 'Help pack: none yet.');
   const stopSync = startHelpPackSync(helpPack);
+  let disconnect = () => {};
 
   const shutdown = () => {
     stopSync();
+    void disconnect();
     db.close();
     process.exit(0);
   };
   process.on('SIGTERM', shutdown);
   process.on('SIGINT', shutdown);
+
+  const settings = () => Setting.get(DISCORD_BOT);
+  const core = createBotCore({
+    settings,
+    writeSettings: (value) => {
+      const problem = validateDiscordBot(value);
+      if (problem) throw new Error(problem);
+      Setting.set(DISCORD_BOT, value);
+    },
+    helpPack: () => helpPack.current()?.pack ?? null,
+    model: createAnthropicModel({ apiKey: process.env.ANTHROPIC_API_KEY }),
+    alert: alertAdmins
+  });
+  // Loaded here, after the schema wait, so a bot still waiting holds no gateway library.
+  const { startGateway } = require('./gateway');
+  disconnect = await startGateway({ core, token: process.env.DISCORD_BOT_TOKEN, settings });
 };
 
 main().catch((error) => {

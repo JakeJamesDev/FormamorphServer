@@ -133,6 +133,8 @@ The words the code uses, so a reader and a reviewer mean the same thing by them.
 | Term | Meaning |
 |---|---|
 | **Discord bot** | Morphie in the Discord #help channel: its own process (`npm run discord-bot`, unit `formamorph-discord-bot`) that shares the database and the `settings` table with the API. It never migrates the schema. Its switches, ids, models, prices and limits are the admin-only `discord_bot` setting; its token and API key are env keys. |
+| **Bot core** | The Discord bot's one test seam (`src/discordBot/core.js`): a normalized Discord event in, a list of actions out. It holds no Discord or SDK objects; the gateway and the model reach it through adapters. |
+| **Bot ceiling pause** | A UTC day on which the Discord bot's spend reached `dailyCeiling`. It answers nothing until 00:00 UTC, unless an admin runs `/morphie resume`. Separate from the admin pause, the setting's `paused`. |
 | **Help pack** | The JSON file the Discord bot answers from: the app's help prompts, guide sections with wiki links and vectors, and recent releases. The bot reads it from the app repo at the newest stable `v*` tag, hourly, and keeps the last good copy on disk. Until it has one, it answers nothing. |
 
 ## Clients

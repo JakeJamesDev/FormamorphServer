@@ -66,6 +66,16 @@ shares the checkout, the env file, the database and the `settings` table with th
 2. It waits until the API has migrated the database: `Waiting for the API to migrate the database: schema N, need M.` The bot never migrates.
 3. It loads the stored help pack, or logs `Help pack: none yet` and answers nothing until a sync succeeds.
 4. It reads the newest stable `v*` tag of `JakeJamesDev/formamorph` now and every hour. A new tag loads that tag's `src/lib/formaquestion/helpPack.json`. A failed sync keeps the last pack.
+5. It connects to Discord and registers `/morphie` to the guild of the setting's `channelId`. With no `channelId` set, it logs that and registers nothing.
+
+**While it runs:**
+
+| What | How |
+|---|---|
+| ⏸️ Pause or resume | `/morphie pause`, `/morphie resume` in Discord, Administrator only. The pause is the setting's `paused`, so it survives a restart. |
+| 💸 Daily ceiling | When the UTC day's spend reaches `dailyCeiling`, the bot stops answering and the admins get one alert. It clears at 00:00 UTC; `/morphie resume` lifts it for the rest of the day. |
+| 🧾 Spend | One `discord_usage` row per model call: tokens, and `cost_micros` at the setting's prices. |
+| 🔌 Reconnects | A message sent while the gateway was down, or replayed by a resume, is never answered. |
 
 **Create the unit (once).** Match the node path to the API's: `systemctl cat formamorph-api | grep ExecStart`.
 

@@ -813,6 +813,45 @@ const apply = (database) => {
     )
   `);
 
+  // Discord help bot: one row per model call, with its tokens and its cost at the setting's prices.
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS discord_usage (
+      id INTEGER PRIMARY KEY,
+      created_at TEXT NOT NULL,
+      kind TEXT NOT NULL CHECK (kind IN ('answer', 'check', 'note')),
+      model TEXT NOT NULL,
+      player_id TEXT,
+      message_id TEXT,
+      input_tokens INTEGER NOT NULL,
+      output_tokens INTEGER NOT NULL,
+      cache_write_tokens INTEGER NOT NULL,
+      cache_read_tokens INTEGER NOT NULL,
+      cost_micros INTEGER NOT NULL
+    )
+  `);
+
+  // Discord help bot: one row per UTC day whose spend reached the ceiling. A resume holds for the rest of that day.
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS discord_ceiling_pause (
+      day TEXT PRIMARY KEY,
+      paused_at TEXT NOT NULL,
+      lifted_at TEXT,
+      lifted_by TEXT
+    )
+  `);
+
+  // Discord help bot: each message it posted, and the player message it answers.
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS discord_replies (
+      message_id TEXT PRIMARY KEY,
+      channel_id TEXT NOT NULL,
+      player_message_id TEXT NOT NULL,
+      player_id TEXT NOT NULL,
+      part INTEGER NOT NULL,
+      created_at TEXT NOT NULL
+    )
+  `);
+
   return tableNames(database).length > before;
 };
 

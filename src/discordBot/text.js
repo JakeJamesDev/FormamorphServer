@@ -1,0 +1,86 @@
+/** Discord's cap on one message. */
+const DISCORD_MESSAGE_LIMIT = 2000;
+
+/** An answer never takes more messages than this. */
+const MAX_REPLY_PARTS = 3;
+
+const MIN_WORDS = 2;
+const MIN_CHARACTERS = 8;
+
+const CUSTOM_EMOJI = /<a?:\w+:\d+>/g;
+const MENTION = /<(?:@[!&]?|#)\d+>/g;
+// Emoji, their joiners and modifiers, punctuation, symbols and space: nothing a question is made of.
+const NOT_WORDS = /[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}⃣\p{P}\p{S}\p{Z}\s‍️]/gu;
+
+/**
+ * Whether a message is too short to be a question: under two words, under eight characters, or only
+ * emoji, mentions and punctuation.
+ *
+ * @param {string} content - The message text
+ * @returns {boolean}
+ */
+const isTooShort = (content) => {
+  const text = String(content ?? '').replace(CUSTOM_EMOJI, ' ').replace(MENTION, ' ');
+  if (text.replace(NOT_WORDS, '').length === 0) return true;
+  const words = text.trim().split(/\s+/).filter(Boolean);
+
+  return words.length < MIN_WORDS || [...words.join('')].length < MIN_CHARACTERS;
+};
+
+/** Cut text to at most `limit` characters, at a space when one is near the end. */
+const cutAt = (text, limit) => {
+  if (text.length <= limit) return text;
+  const space = text.lastIndexOf(' ', limit);
+
+  return text.slice(0, space > limit / 2 ? space : limit).trimEnd();
+};
+
+/** A paragraph longer than the limit, as pieces that fit: by line, then by word. */
+const pieces = (paragraph, limit) => {
+  if (paragraph.length <= limit) return [paragraph];
+  const lines = paragraph.split('\n');
+  if (lines.length > 1) return lines.flatMap((line) => pieces(line, limit));
+  const out = [];
+  let rest = paragraph;
+  while (rest.length > limit) {
+    const head = cutAt(rest, limit);
+    out.push(head);
+    rest = rest.slice(head.length).trimStart();
+  }
+  if (rest) out.push(rest);
+
+  return out;
+};
+
+/**
+ * Split an answer into Discord messages at paragraph breaks.
+ *
+ * A longer answer is cut to three messages. The tail, such as a mention, ends the last message and always fits.
+ *
+ * @param {string} text - The answer
+ * @param {Object} [options]
+ * @param {string} [options.tail] - Text that must end the last message
+ * @returns {string[]}
+ */
+const splitReply = (text, { tail = '' } = {}) => {
+  const limit = DISCORD_MESSAGE_LIMIT;
+  const paragraphs = String(text).trim().split(/\n\s*\n/).map((part) => part.trim()).filter(Boolean)
+    .flatMap((paragraph) => pieces(paragraph, limit));
+  const parts = [];
+  for (const paragraph of paragraphs) {
+    const last = parts.length - 1;
+    if (last >= 0 && parts[last].length + 2 + paragraph.length <= limit) parts[last] += `\n\n${paragraph}`;
+    else parts.push(paragraph);
+  }
+  const kept = parts.slice(0, MAX_REPLY_PARTS);
+  if (!tail) return kept;
+  if (kept.length === 0) return [tail];
+  const room = limit - tail.length - 2;
+  const last = kept.length - 1;
+  if (kept[last].length > room) kept[last] = `${cutAt(kept[last], room - 1)}…`;
+  kept[last] += `\n\n${tail}`;
+
+  return kept;
+};
+
+module.exports = { isTooShort, splitReply };

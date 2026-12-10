@@ -40,6 +40,9 @@ const TABLES = [
   'hosted_usage',
   'hosted_pause',
   'hosted_provider_spend',
+  'discord_usage',
+  'discord_ceiling_pause',
+  'discord_replies',
   'funnel_totals',
   'listing_dependencies',
   'listing_compatibility'
