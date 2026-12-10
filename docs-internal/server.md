@@ -78,6 +78,8 @@ shares the checkout, the env file, the database and the `settings` table with th
 | 💸 Daily ceiling | When the UTC day's spend reaches `dailyCeiling`, the bot stops answering and the admins get one alert. It clears at 00:00 UTC; `/morphie resume` lifts it for the rest of the day. |
 | 🧾 Spend | One `discord_usage` row per answer, with the tokens of every tool round, and `cost_micros` at the setting's prices. |
 | 🔎 Guide search | Each question gets the top 5 guide sections by keywords and MiniLM vectors. Sonnet can read more, and the release notes, through its one read-only tool, `read_guide`, for up to 3 rounds. The answer ends with one wiki link, wrapped in `<>` so Discord shows no embed. |
+| 🚦 Worth-answering check | Haiku reads each message first. Small talk gets silence. A question that needs a person, or that the guide misses, gets a fixed "not sure" reply that mentions `userId`; explicit story text gets a fixed decline with the same mention. Only the rest reaches Sonnet. |
+| ⏳ Player limits | `limits.perHour` and `limits.perDay` replies per player, per UTC clock hour and UTC day. Over a limit, the bot reacts ⏳ once per window and stays quiet. An image-only message gets one request for the error text per 10 minutes. |
 | 🔌 Reconnects | A message sent while the gateway was down, or replayed by a resume, is never answered. |
 
 **Create the unit (once).** Match the node path to the API's: `systemctl cat formamorph-api | grep ExecStart`.

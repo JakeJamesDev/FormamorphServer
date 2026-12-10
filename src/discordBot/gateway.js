@@ -27,6 +27,7 @@ const messageEvent = (message) => ({
   authorId: message.author.id,
   authorIsBot: message.author.bot === true,
   content: message.content ?? '',
+  hasImage: [...(message.attachments?.values() ?? [])].some((file) => file.contentType?.startsWith('image/') === true),
   createdAt: message.createdTimestamp
 });
 
@@ -37,7 +38,10 @@ const postingPort = (channel) => ({
     reply: { messageReference: messageId, failIfNotExists: false },
     flags: MessageFlags.SuppressEmbeds
   })).id,
-  send: async ({ content, allowedMentions }) => (await channel.send({ content, allowedMentions, flags: MessageFlags.SuppressEmbeds })).id
+  send: async ({ content, allowedMentions }) => (await channel.send({ content, allowedMentions, flags: MessageFlags.SuppressEmbeds })).id,
+  react: async ({ messageId, emoji }) => {
+    await channel.messages.react(messageId, emoji);
+  }
 });
 
 /**

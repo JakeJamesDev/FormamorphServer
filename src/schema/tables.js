@@ -852,6 +852,18 @@ const apply = (database) => {
     )
   `);
 
+  // Discord help bot: per-player limit counters, one row per reply slot or per window's over-limit reaction.
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS discord_limit_counts (
+      id INTEGER PRIMARY KEY,
+      player_id TEXT NOT NULL,
+      message_id TEXT NOT NULL,
+      kind TEXT NOT NULL CHECK (kind IN ('answer', 'handoff', 'decline', 'image', 'reaction')),
+      limit_window TEXT,
+      created_at TEXT NOT NULL
+    )
+  `);
+
   return tableNames(database).length > before;
 };
 

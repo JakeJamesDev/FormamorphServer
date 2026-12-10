@@ -29,20 +29,28 @@ const USER = '223456789012345678';
 const BOT = '323456789012345678';
 const PLAYER = '423456789012345678';
 const SONNET = 'claude-sonnet-5-5';
-const PRICES = { [SONNET]: { input: 3, output: 15, cacheWrite: 3.75, cacheRead: 0.3 } };
+const HAIKU = 'claude-haiku-5-5';
+const PRICES = {
+  [SONNET]: { input: 3, output: 15, cacheWrite: 3.75, cacheRead: 0.3 },
+  [HAIKU]: { input: 1, output: 5, cacheWrite: 1.25, cacheRead: 0.1 }
+};
+const ANSWERABLE = Object.freeze({ isSupportQuestion: true, answerable: true, needsHuman: false, explicit: false });
 const CONNECTED_AT = Date.parse('2026-12-10T12:00:00.000Z');
 const WIKI = 'https://github.com/JakeJamesDev/formamorph/wiki/';
 
 /** An embedder that knows the fixture's query vectors. */
 const fixtureEmbedder = () => ({ model: QUERY_MODEL, embed: async (text) => (QUERY_VECTORS[text] ? vectorOf(text) : null) });
 
+/** A model whose check lets every message through; `calls` holds the answer calls. */
 const fakeModel = (output) => {
   const calls = [];
   return {
     calls,
     complete: async (request) => {
+      const usage = { input: 1000, output: 200, cacheWrite: 0, cacheRead: 0 };
+      if (request.model === HAIKU) return { usage, output: ANSWERABLE };
       calls.push(request);
-      return { usage: { input: 1000, output: 200, cacheWrite: 0, cacheRead: 0 }, output: typeof output === 'function' ? await output(request) : output };
+      return { usage, output: typeof output === 'function' ? await output(request) : output };
     }
   };
 };
@@ -77,7 +85,7 @@ const message = (content) => ({
 const sectionIdsIn = (content) => [...content.matchAll(/<section id="([^"]+)">/g)].map((match) => match[1]);
 
 beforeEach(() => {
-  for (const table of ['discord_usage', 'discord_ceiling_pause', 'discord_replies', 'settings']) db.prepare(`DELETE FROM ${table}`).run();
+  for (const table of ['discord_usage', 'discord_ceiling_pause', 'discord_replies', 'discord_limit_counts', 'settings']) db.prepare(`DELETE FROM ${table}`).run();
   Setting.set(DISCORD_BOT, { ...DISCORD_BOT_DEFAULT, enabled: true, channelId: HELP, userId: USER, prices: PRICES, dailyCeiling: 1 });
 });
 
@@ -294,6 +302,29 @@ describe('an answer from the guide', () => {
     await makeCore({ model, embedder: { model: 'another-model', embed: async () => { throw new Error('must not embed'); } } }).handle(message(IMPORT));
 
     expect(sectionIdsIn(model.calls[0].messages[0].content)[0]).toBe('Feedback#correct-formamorphs-text');
+  });
+});
+
+describe('the worth-answering check', () => {
+  it('reads the same top sections as the answer, cut short, before the quoted message', async () => {
+    const checks = [];
+    const answers = [];
+    const model = {
+      complete: async (request) => {
+        const usage = { input: 1000, output: 200, cacheWrite: 0, cacheRead: 0 };
+        if (request.model === HAIKU) { checks.push(request); return { usage, output: ANSWERABLE }; }
+        answers.push(request);
+        return { usage, output: { reply: 'Hi there, friend.', handoff: false, sectionId: null } };
+      }
+    };
+    await makeCore({ model }).handle(message(IMPORT));
+    const content = checks[0].messages[0].content;
+    const checkIds = [...content.matchAll(/<section id="([^"]+)" title="[^"]*">/g)].map((match) => match[1]);
+
+    expect(checkIds).toEqual(sectionIdsIn(answers[0].messages[0].content));
+    expect(checkIds[0]).toBe('Library#how-to-import-a-world');
+    for (const block of content.split('</section>').slice(0, -1)) expect(block.length).toBeLessThan(500);
+    expect(content.endsWith(`<player_message>\n${IMPORT}\n</player_message>`)).toBe(true);
   });
 });
 

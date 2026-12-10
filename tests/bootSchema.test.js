@@ -43,6 +43,7 @@ const TABLES = [
   'discord_usage',
   'discord_ceiling_pause',
   'discord_replies',
+  'discord_limit_counts',
   'funnel_totals',
   'listing_dependencies',
   'listing_compatibility'

@@ -174,6 +174,7 @@ const apply = (database) => {
   database.exec(`
     CREATE INDEX IF NOT EXISTS idx_discord_usage_created ON discord_usage(created_at);
     CREATE INDEX IF NOT EXISTS idx_discord_replies_player ON discord_replies(player_id);
+    CREATE INDEX IF NOT EXISTS idx_discord_limit_counts_player ON discord_limit_counts(player_id, created_at);
   `);
 
   return indexNames(database).length > before;

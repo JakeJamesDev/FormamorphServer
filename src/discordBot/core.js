@@ -1,7 +1,12 @@
 const DiscordUsage = require('../models/DiscordUsage');
 const DiscordReply = require('../models/DiscordReply');
+const DiscordLimit = require('../models/DiscordLimit');
+const { MODEL_ROLES } = require('../config/discordBot');
 const { ceilingPaused, liftCeiling } = require('./ceiling');
-const { ANSWER_SCHEMA, answerSystemPrompt, questionContent } = require('./persona');
+const { LIMIT_EMOJI, askedForImageText, overLimit } = require('./limits');
+const {
+  ANSWER_SCHEMA, CHECK_SCHEMA, CHECK_SYSTEM, FIXED_REPLIES, answerSystemPrompt, checkContent, questionContent
+} = require('./persona');
 const { isTooShort, splitReply, stripWikiLinks } = require('./text');
 const { GUIDE_HITS, guideIndexOf } = require('./guideSearch');
 const { GUIDE_TOOL_ROUNDS, READ_GUIDE_TOOL, createGuideTool, isGuideSection, sectionBlock } = require('./guideTools');
@@ -10,6 +15,8 @@ const { GUIDE_TOOL_ROUNDS, READ_GUIDE_TOOL, createGuideTool, isGuideSection, sec
 const COMMAND = 'morphie';
 
 const ANSWER_MAX_TOKENS = 1500;
+const CHECK_MAX_TOKENS = 200;
+
 
 /** No query model: guide search runs on keywords. */
 const NO_EMBEDDER = Object.freeze({ model: null, embed: async () => null });
@@ -18,12 +25,14 @@ const NO_EMBEDDER = Object.freeze({ model: null, embed: async () => null });
  * The bot core: a normalized Discord event in, a list of actions out. It holds no Discord or SDK objects.
  *
  * Events:
- * - `{ type: 'message', id, channelId, parentId, authorId, authorIsBot, content, createdAt }`;
- *   `parentId` is the thread's parent channel, or null; `createdAt` is epoch milliseconds
+ * - `{ type: 'message', id, channelId, parentId, authorId, authorIsBot, content, hasImage, createdAt }`;
+ *   `parentId` is the thread's parent channel, or null; `hasImage` is whether an image is attached;
+ *   `createdAt` is epoch milliseconds
  * - `{ type: 'command', name, subcommand, userId, isAdmin }`
  *
  * Actions:
  * - `{ type: 'reply', channelId, messageId, playerId, parts, mentionUserId }`
+ * - `{ type: 'react', channelId, messageId, emoji }`
  * - `{ type: 'commandReply', content }`
  *
  * @param {Object} deps
@@ -43,27 +52,49 @@ const createBotCore = ({ settings, writeSettings, helpPack, model, embedder = NO
   const inHelp = (event, channelId) => channelId !== null
     && (event.channelId === channelId || event.parentId === channelId);
 
-  const onMessage = async (event) => {
-    const config = settings();
-    if (!config.enabled || !inHelp(event, config.channelId)) return [];
-    if (event.authorIsBot || event.authorId === selfId) return [];
-    // While the gateway is down, and anything a resume replays, was missed: never answered late.
-    if (liveSince === null || event.createdAt < liveSince) return [];
-    if (isTooShort(event.content)) return [];
-    const pack = helpPack();
-    if (!pack || config.paused) return [];
-    const modelId = config.models.answer;
-    const price = config.prices[modelId];
-    if (!price) return [];
-    if (ceilingPaused(now(), config.dailyCeiling, alert)) return [];
+  const replyAction = (event, reply, { link = '', mentionUserId = null } = {}) => {
+    const tail = [link, mentionUserId ? `<@${mentionUserId}>` : ''].filter(Boolean).join('\n');
 
-    let index;
+    return [{
+      type: 'reply', channelId: event.channelId, messageId: event.id, playerId: event.authorId,
+      parts: splitReply(reply, { tail }), mentionUserId
+    }];
+  };
+
+  const record = (event, kind, modelId, result, price) => DiscordUsage.record({
+    createdAt: now().toISOString(), kind, model: modelId, playerId: event.authorId, messageId: event.id, tokens: result.usage, price
+  });
+
+  /** The check's verdict, or null when the call failed or its output is not one. */
+  const check = async (event, config, hits) => {
+    const modelId = config.models.check;
     let result;
     try {
-      index = guideIndexOf(pack);
-      // Vectors of another model are not comparable with the query's.
-      const embed = async (text) => (embedder.model === index.model ? embedder.embed(text) : null);
-      const hits = index.search(event.content, { vector: await embed(event.content), limit: GUIDE_HITS });
+      result = await model.complete({
+        model: modelId,
+        system: CHECK_SYSTEM,
+        messages: [{ role: 'user', content: checkContent(hits, event.content) }],
+        schema: CHECK_SCHEMA,
+        maxTokens: CHECK_MAX_TOKENS
+      });
+    } catch (error) {
+      log(`Discord bot: the check call failed (${error.message}).`);
+      return null;
+    }
+    record(event, 'check', modelId, result, config.prices[modelId]);
+    const verdict = result.output;
+    if (!verdict || CHECK_SCHEMA.required.some((field) => typeof verdict[field] !== 'boolean')) {
+      log('Discord bot: the check returned no verdict.');
+      return null;
+    }
+
+    return verdict;
+  };
+
+  const answer = async (event, config, pack, { index, embed, hits }) => {
+    const modelId = config.models.answer;
+    let result;
+    try {
       result = await model.complete({
         model: modelId,
         system: answerSystemPrompt(pack),
@@ -76,25 +107,102 @@ const createBotCore = ({ settings, writeSettings, helpPack, model, embedder = NO
       });
     } catch (error) {
       log(`Discord bot: the answer call failed (${error.message}).`);
-      return [];
+      return { actions: [] };
     }
-    const at = now();
-    DiscordUsage.record({
-      createdAt: at.toISOString(), kind: 'answer', model: modelId, playerId: event.authorId, messageId: event.id, tokens: result.usage, price
-    });
-    ceilingPaused(at, config.dailyCeiling, alert);
+    record(event, 'answer', modelId, result, config.prices[modelId]);
+    ceilingPaused(now(), config.dailyCeiling, alert);
 
     const reply = typeof result.output?.reply === 'string' ? stripWikiLinks(result.output.reply, index.wikiBase).trim() : '';
-    const mentionUserId = result.output?.handoff === true ? config.userId : null;
+    const handoff = result.output?.handoff === true;
     const [sectionId] = typeof result.output?.sectionId === 'string' ? index.resolve(result.output.sectionId) : [];
     const section = sectionId ? index.get(sectionId) : null;
     // Angle brackets keep Discord from showing an embed for the link.
     const link = isGuideSection(section) ? `<${section.wikiUrl}>` : '';
-    if (!reply && !link) return [];
-    const tail = [link, mentionUserId ? `<@${mentionUserId}>` : ''].filter(Boolean).join('\n');
-    const parts = splitReply(reply, { tail });
+    if (!reply && !link) return { actions: [] };
 
-    return [{ type: 'reply', channelId: event.channelId, messageId: event.id, playerId: event.authorId, parts, mentionUserId }];
+    return {
+      kind: handoff ? 'handoff' : 'answer',
+      actions: replyAction(event, reply, { link, mentionUserId: handoff ? config.userId : null })
+    };
+  };
+
+  /** A fixed one-line reply that ends with the user's mention. */
+  const callUser = (event, kind, userId) => ({
+    kind,
+    actions: [{
+      type: 'reply', channelId: event.channelId, messageId: event.id, playerId: event.authorId,
+      parts: [`${FIXED_REPLIES[kind]} <@${userId}>`], mentionUserId: userId
+    }]
+  });
+
+  /** The guide index, the query embedder and the top hits for a message. */
+  const search = async (event, pack) => {
+    const index = guideIndexOf(pack);
+    // Vectors of another model are not comparable with the query's.
+    const embed = async (text) => (embedder.model === index.model ? embedder.embed(text) : null);
+
+    return { index, embed, hits: index.search(event.content, { vector: await embed(event.content), limit: GUIDE_HITS }) };
+  };
+
+  /** Search, check, then route: the answer model sees only a support question that passes every flag. */
+  const route = async (event, config, pack) => {
+    let found;
+    try {
+      found = await search(event, pack);
+    } catch (error) {
+      log(`Discord bot: the guide search failed (${error.message}).`);
+      return { actions: [] };
+    }
+
+    const verdict = await check(event, config, found.hits);
+    // Before the verdict test, so a check that reaches the ceiling alerts even when its output is unusable.
+    if (ceilingPaused(now(), config.dailyCeiling, alert) || !verdict) return { actions: [] };
+    if (verdict.explicit) return callUser(event, 'decline', config.userId);
+    if (!verdict.isSupportQuestion) return { actions: [] };
+    if (verdict.needsHuman || !verdict.answerable) return callUser(event, 'handoff', config.userId);
+
+    return answer(event, config, pack, found);
+  };
+
+  const onMessage = async (event) => {
+    const config = settings();
+    if (!config.enabled || !inHelp(event, config.channelId)) return [];
+    if (event.authorIsBot || event.authorId === selfId) return [];
+    // While the gateway is down, and anything a resume replays, was missed: never answered late.
+    if (liveSince === null || event.createdAt < liveSince) return [];
+    const tooShort = isTooShort(event.content);
+    const imageOnly = tooShort && event.hasImage === true;
+    if (tooShort && !imageOnly) return [];
+    const pack = helpPack();
+    if (!pack || config.paused) return [];
+    const at = now();
+    if (ceilingPaused(at, config.dailyCeiling, alert)) return [];
+
+    const slot = { playerId: event.authorId, messageId: event.id, createdAt: at.toISOString() };
+    const window = overLimit(event.authorId, at, config.limits);
+    if (window) {
+      return DiscordLimit.spendReaction({ ...slot, window })
+        ? [{ type: 'react', channelId: event.channelId, messageId: event.id, emoji: LIMIT_EMOJI }]
+        : [];
+    }
+    if (imageOnly) {
+      if (askedForImageText(event.authorId, at)) return [];
+      DiscordLimit.claim({ ...slot, kind: 'image' });
+      return replyAction(event, FIXED_REPLIES.image);
+    }
+    if (MODEL_ROLES.some((role) => !config.prices[config.models[role]])) return [];
+
+    // Held before the model calls, so a burst of messages cannot pass the limit together.
+    const slotId = DiscordLimit.claim({ ...slot, kind: 'answer' });
+    let routed = { actions: [] };
+    try {
+      routed = await route(event, config, pack);
+    } finally {
+      if (routed.actions.length === 0) DiscordLimit.release(slotId);
+      else DiscordLimit.settle(slotId, routed.kind);
+    }
+
+    return routed.actions;
   };
 
   const commandReply = (content) => [{ type: 'commandReply', content }];
@@ -150,6 +258,7 @@ const createBotCore = ({ settings, writeSettings, helpPack, model, embedder = NO
  * @param {Object} port
  * @param {Function} port.reply - `({ channelId, messageId, content, allowedMentions })` → the posted message id
  * @param {Function} port.send - `({ channelId, content, allowedMentions })` → the posted message id
+ * @param {Function} [port.react] - `({ channelId, messageId, emoji })` reacts to a message
  * @param {Function} [port.respond] - `({ content })` answers the slash command
  * @param {Object} [options]
  * @param {Function} [options.now] - Returns the current Date
@@ -158,6 +267,10 @@ const perform = async (actions, port, { now = () => new Date() } = {}) => {
   for (const action of actions) {
     if (action.type === 'commandReply') {
       await port.respond({ content: action.content });
+      continue;
+    }
+    if (action.type === 'react') {
+      await port.react({ channelId: action.channelId, messageId: action.messageId, emoji: action.emoji });
       continue;
     }
     if (action.type !== 'reply') continue;

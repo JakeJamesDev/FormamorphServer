@@ -137,6 +137,7 @@ module.exports = {
   APP_REPO,
   HELP_PACK_PATH,
   HELP_PACK_FORMAT,
+  MODEL_ROLES,
   SYNC_INTERVAL_MS,
   missingEnvKeys,
   validateDiscordBot
