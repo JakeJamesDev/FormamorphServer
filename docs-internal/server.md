@@ -1667,7 +1667,9 @@ The scheduled task in the Claude desktop app, weekly on Monday at 06:00 local, b
   connected as Morphie, read the help channel, registered `/morphie` and `/forget-me`, and logged the
   expected 404 for `v3.11.0`'s help pack. After `a7fb51d` (the 10 December date) was pulled, the Privacy
   Policy was published with no re-accept: the dry run showed only the date line and the Discord bot
-  section, the write printed `published acceptance_version=9`, and the public route serves both.
+  section, the write printed `published acceptance_version=9`, and the public route serves both. After the
+  v3.11.1 release, the hourly sync stored that tag's help pack, `enabled` was set to true, and the restarted
+  bot logged `Help pack: v3.11.1 from disk.` and connected.
 - **2026-12-09** — deployed `aa95a88`: one stored language per account; mail and notices written from a
   server text catalog, with Russian, Spanish and German drafts; the hosted window fit contract for clients.
   All 4,839 tests passed in 55.4 s (58 s wall). No new env key. Three schema steps applied on boot
