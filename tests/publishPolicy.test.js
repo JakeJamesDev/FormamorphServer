@@ -11,7 +11,8 @@ const require = createRequire(import.meta.url);
 const Database = require('better-sqlite3');
 const Policy = require('../src/models/Policy');
 const { publishPrivacyPolicy, diffLines } = require('../src/utils/publishPolicy');
-const { readPrivacyBody } = require('../src/utils/policyBody');
+const { readPrivacyBody, readAgreementBody } = require('../src/utils/policyBody');
+const { BODY_MAX, PRIVACY_POLICY, CONTRIBUTOR_AGREEMENT } = require('../src/config/policies');
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 
@@ -97,7 +98,8 @@ describe('refusals', () => {
   it('refuses a body the admin route would refuse, and writes nothing', () => {
     seedLiveRow();
 
-    expect(() => publishPrivacyPolicy({ write: true, body: 'x'.repeat(20001) })).toThrow(/20001/);
+    const tooLong = BODY_MAX[PRIVACY_POLICY] + 1;
+    expect(() => publishPrivacyPolicy({ write: true, body: 'x'.repeat(tooLong) })).toThrow(String(tooLong));
     expect(stored().body).toBe('Old wording.\n\nShared line.');
   });
 });
@@ -123,6 +125,13 @@ describe('the authored file', () => {
     fs.writeFileSync(file, 'First line.\r\n\r\nSecond line.\r\n');
 
     expect(readPrivacyBody(file)).toBe('First line.\n\nSecond line.');
+  });
+
+  it.each([
+    ['privacy policy', PRIVACY_POLICY, readPrivacyBody],
+    ['contributor agreement', CONTRIBUTOR_AGREEMENT, readAgreementBody]
+  ])('keeps the committed %s within its cap, so publish never refuses it', (_name, id, read) => {
+    expect(read().length).toBeLessThanOrEqual(BODY_MAX[id]);
   });
 });
 

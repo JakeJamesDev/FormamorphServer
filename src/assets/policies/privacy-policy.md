@@ -1,6 +1,6 @@
 **Last updated: 7 December 2026**
 
-This policy says what Formamorph stores about you, why, for how long, and who else handles it. It covers the community server: accounts, published worlds, comments, likes, follows, and feedback. It also covers a daily send that counts active installs, and Formamorph AI, if you choose to use it. The game runs on your device. Unless you use Formamorph AI, nothing about a playthrough reaches us.
+This policy says what Formamorph stores about you, why, for how long, and who else handles it. It covers the community server: accounts, published worlds, comments, likes, follows, and feedback. It also covers a daily send that counts active installs, and Formamorph AI, if you choose to use it. It covers the help bot in our Discord server too. The game runs on your device. Unless you use Formamorph AI, nothing about a playthrough reaches us.
 
 **Jake James** operates Formamorph. Write to **privacy@formamorph.ai** about anything in this policy.
 
@@ -132,6 +132,24 @@ We read our Patreon member list, and Patreon notifies us when a membership chang
 
 **While your flair is on, other people can see your tier and the date your pledge started**, beside your username and avatar. You can turn the flair off at any time.
 
+## The Discord bot
+
+Our Discord server has a help bot in the **#help** channel. **The bot is an AI.** It answers questions about Formamorph from our guide and from past answers in #help. This section covers you if you post in #help, whether or not you have a Formamorph account.
+
+**The bot reads every message in #help**, threads included. We keep a log of those messages: your Discord user id, the text, and when you sent it. The bot does not read images or attachments. If you delete a message, we delete our copies of it.
+
+**A third-party AI provider writes the replies.** Most messages in #help go to the provider, so the bot can decide whether to answer. When it answers you, the provider also receives the recent conversation, the bot's note about you, and past answers that match your question. A past answer can hold another person's message. When a conversation ends, the provider receives it again to write the note.
+
+**We store what the bot does:** its replies, the 👍 and 👎 reactions on them, and how many replies you got in the last hour and day. For each call to the provider, we record the model, the number of tokens, and the cost. Staff can read all of these records.
+
+**The bot keeps a short note about you.** An AI writes it after each conversation with you, and the bot reads it the next time you ask. It helps the bot remember what you already tried.
+
+**We delete the log, the notes, the replies, and their records after 180 days.**
+
+**Replies from Formamorph's operator are kept with no end date.** When the operator answers you in #help, we keep that reply and the message it answers. The bot uses these pairs to answer the same question later. A reply from the bot that gets a 👍 can be used the same way, but it goes after 180 days.
+
+**To delete what the bot stores about you, use `/forget-me` in our Discord server.** It deletes your note, your messages in the log, the bot's replies to you, their reactions and records, and your reply counts. It also removes your messages from the pairs above. The operator's replies stay, without your messages.
+
 ## Who else handles your data
 
 **Hetzner** hosts the server in **Helsinki, Finland**. Your data lives there.
@@ -143,6 +161,8 @@ We read our Patreon member list, and Patreon notifies us when a membership chang
 **Patreon** handles memberships and payments, under its own terms and privacy policy. If you link an account, Patreon tells us your Patreon user id and your membership details.
 
 **A third-party AI provider** writes the replies for Formamorph AI. It receives what the section above describes, and only if you use Formamorph AI.
+
+**A third-party AI provider** writes the replies of the Discord bot. It receives your messages in #help, as the Discord bot section above describes.
 
 **An AI assistant helps staff** review bug reports and how the service runs. It receives the titles and text of bug reports, and totals about the service, such as counts per day. When a supporter ends a pledge, it also receives that supporter's Formamorph AI use in the 14 days before, such as calls, errors, and spend, under a label like "c1". It receives the same for a supporter who has canceled and still has access, under a label like "p1", with the tier and the date that access ends. It receives no account, no Patreon user id, and no username.
 
@@ -168,6 +188,8 @@ Your worlds, saves, and settings stay in your own browser or on your own disk. T
 - **Records and refusal totals of Formamorph AI calls:** 30 days. We keep no text from your play.
 - **Daily records of active installs:** until the month closes.
 - **Totals of active installs:** kept, with no end date.
+- **The Discord bot's log, notes, replies, and their records:** 180 days.
+- **The operator's replies in #help, with the messages they answer:** kept, with no end date. `/forget-me` removes your messages from them.
 - **Nightly copies of the database:** up to 30 days.
 - **Published files:** mirrored to Cloudflare storage for as long as the listing exists.
 

@@ -24,13 +24,13 @@ const CONTRIBUTOR_AGREEMENT = 'contributor_agreement';
 const PRIVACY_TITLE = 'Privacy Policy';
 
 /**
- * How long each body may be. The popups mirror the message composer's cap; the Privacy Policy is a legal
- * document the server seeds at over six thousand characters, so it gets its own.
+ * How long each body may be. The popups mirror the message composer's cap; the Privacy Policy is a long
+ * legal document, so it gets its own.
  */
 const BODY_MAX = {
   [UPLOAD_GATE]: 4000,
   [TAG_NOTICE]: 4000,
-  [PRIVACY_POLICY]: 20000,
+  [PRIVACY_POLICY]: 40000,
   [CONTRIBUTOR_AGREEMENT]: 20000
 };
 

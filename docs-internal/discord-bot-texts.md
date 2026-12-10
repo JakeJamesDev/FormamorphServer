@@ -1,0 +1,26 @@
+# Discord bot texts
+
+Copy-ready texts for the Discord help bot. Post them once the bot is live and the privacy policy's **The Discord bot** section is published. Both link to that section.
+
+## 📌 Pinned note in #help
+
+```text
+🤖 **Morphie is an AI help bot.**
+Morphie answers questions here in #help from the Formamorph guide and from past answers. It can be wrong. When it isn't sure, it calls Jake in.
+
+📝 **What it keeps:** the bot logs the messages in #help and keeps a short note about each person it helps. Both go after 180 days. Jake's replies, and the questions they answer, are kept with no end date to help with the same question later.
+
+🧹 **Run `/forget-me`** to delete your messages, your note, and the bot's replies to you. Jake's replies stay, without your messages.
+
+🔒 Details: <https://formamorph.ai/privacy#discord-bot>
+```
+
+## 🪪 Bot bio (About Me)
+
+```text
+AI help bot for Formamorph. Answers in #help from the guide. Logs #help messages; /forget-me deletes yours. Privacy: https://formamorph.ai/privacy#discord-bot
+```
+
+> ⚠️ The `#discord-bot` anchor works once the site's privacy page has `id="discord-bot"` on the Discord bot heading.
+
+> ⚠️ The policy and the note promise **180 days**. The `discord_bot` setting's log retention must stay at 180 days, or the policy text changes first.
