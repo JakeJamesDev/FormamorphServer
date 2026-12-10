@@ -1655,8 +1655,10 @@ The scheduled task in the Claude desktop app, weekly on Monday at 06:00 local, b
   Discord bot section. No test run at deploy; the last landing's gate passed the full suite. A backup was
   taken first, since the bot tables are new. `npm ci` took 28 s and skipped `protobufjs`'s install script.
   Boot logged `Schema: applied tables`, the file is in WAL mode, and the eight `discord_*` tables exist. The
-  `discord_bot` setting was written with `enabled: false`; its enable check passes. The bot unit is not
-  created yet, and the policy is not published.
+  `discord_bot` setting was written with `enabled: false`; its enable check passes. Both env keys were
+  added, and the `formamorph-discord-bot` unit was created and enabled. Its first start loaded MiniLM,
+  connected as Morphie, read the help channel, registered `/morphie` and `/forget-me`, and logged the
+  expected 404 for `v3.11.0`'s help pack. The policy is not published.
 - **2026-12-09** — deployed `aa95a88`: one stored language per account; mail and notices written from a
   server text catalog, with Russian, Spanish and German drafts; the hosted window fit contract for clients.
   All 4,839 tests passed in 55.4 s (58 s wall). No new env key. Three schema steps applied on boot
