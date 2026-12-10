@@ -1650,6 +1650,13 @@ The scheduled task in the Claude desktop app, weekly on Monday at 06:00 local, b
 
 ## Deploy log
 
+- **2026-12-10** — slimmed two full backups, no code deploy. `backups/evidence-2026-12-04` now holds the
+  zstd database and the 19 uploads no longer in live storage (listed in `unique-files.txt`), 98 MB. The
+  same set is in R2 at `formamorph-backups/evidence/2026-12-04`; `rclone check` found 0 differences. The
+  `2ae86d2` deploy's `npm run backup` became `backups/pre-deploy-2ae86d2-2026-12-10T11-43-01Z.db.zst`; its
+  uploads all matched live storage. Both databases passed `integrity_check` and a hash round trip. Root
+  disk went from 79% to 45%.
+
 - **2026-12-10** — deployed `2ae86d2`: the Discord help bot (its own process, help pack sync, answers,
   guide search, the worth-answering check, conversations, memory and retention) and the privacy policy's
   Discord bot section. No test run at deploy; the last landing's gate passed the full suite. A backup was
