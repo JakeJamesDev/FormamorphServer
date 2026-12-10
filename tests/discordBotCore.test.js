@@ -99,7 +99,7 @@ const command = (subcommand, extra = {}) => ({ type: 'command', name: 'morphie',
 const usageRows = () => db.prepare('SELECT * FROM discord_usage ORDER BY id').all();
 
 beforeEach(() => {
-  for (const table of ['discord_usage', 'discord_ceiling_pause', 'discord_replies', 'discord_limit_counts', 'settings']) db.prepare(`DELETE FROM ${table}`).run();
+  for (const table of ['discord_usage', 'discord_ceiling_pause', 'discord_replies', 'discord_limit_counts', 'discord_help_log', 'settings']) db.prepare(`DELETE FROM ${table}`).run();
   Setting.set(DISCORD_BOT, enabled());
   clock = new Date('2026-12-10T12:00:05.000Z');
 });
@@ -231,7 +231,7 @@ describe('a handoff', () => {
     await perform(actions, {
       reply: async (post) => { posts.push(post); return '823456789012345678'; },
       send: async () => { throw new Error('one part only'); }
-    }, { now: () => clock });
+    }, { botId: BOT, now: () => clock });
     expect(posts[0].allowedMentions).toEqual({ parse: [], users: [USER], repliedUser: false });
   });
 
@@ -239,7 +239,7 @@ describe('a handoff', () => {
     const { core } = makeCore({ model: fakeModel(() => ({ output: { reply: '@everyone <@&1234567890123456> read the guide', handoff: false } })) });
     const actions = await core.handle(message());
     const posts = [];
-    await perform(actions, { reply: async (post) => { posts.push(post); return '823456789012345678'; } }, { now: () => clock });
+    await perform(actions, { reply: async (post) => { posts.push(post); return '823456789012345678'; } }, { botId: BOT, now: () => clock });
 
     expect(posts[0].allowedMentions).toEqual({ parse: [], users: [], repliedUser: false });
   });
@@ -291,7 +291,7 @@ describe('a long answer', () => {
     await perform(actions, {
       reply: async (post) => { posted.push(['reply', post]); return `80000000000000000${id++}`; },
       send: async (post) => { posted.push(['send', post]); return `80000000000000000${id++}`; }
-    }, { now: () => clock });
+    }, { botId: BOT, now: () => clock });
 
     expect(posted.map(([kind, post]) => [kind, post.content[0]])).toEqual([['reply', 'a'], ['send', 'b'], ['send', 'c']]);
     expect(posted[0][1].messageId).toBe(event.id);
@@ -510,7 +510,7 @@ const performed = async (actions) => {
   const out = { posts: [], reactions: [] };
   let id = 0;
   const post = async (entry) => { out.posts.push(entry); return `81000000000000000${id++}`; };
-  await perform(actions, { reply: post, send: post, react: async (entry) => { out.reactions.push(entry); } }, { now: () => clock });
+  await perform(actions, { reply: post, send: post, react: async (entry) => { out.reactions.push(entry); } }, { botId: BOT, now: () => clock });
   return out;
 };
 

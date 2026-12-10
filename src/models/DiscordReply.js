@@ -20,7 +20,16 @@ const DiscordReply = {
       INSERT INTO discord_replies (message_id, channel_id, player_message_id, player_id, part, created_at)
       VALUES (?, ?, ?, ?, ?, ?)
     `).run(messageId, channelId, playerMessageId, playerId, part, createdAt);
-  }
+  },
+
+  /**
+   * @param {string} messageId - The bot's Discord message
+   * @returns {{ messageId: string, channelId: string, playerId: string, createdAt: string }|undefined}
+   */
+  get: (messageId) => db.prepare(`
+    SELECT message_id AS messageId, channel_id AS channelId, player_id AS playerId, created_at AS createdAt
+    FROM discord_replies WHERE message_id = ?
+  `).get(messageId)
 };
 
 module.exports = DiscordReply;

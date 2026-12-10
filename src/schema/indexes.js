@@ -170,11 +170,15 @@ const apply = (database) => {
     CREATE INDEX IF NOT EXISTS idx_hidden_gem_rotations_at ON hidden_gem_rotations(rotated_at);
   `);
 
-  // The Discord bot's day spend, and its replies to one player.
+  // The Discord bot's day spend, its replies to one player, and the #help log by channel and author.
   database.exec(`
     CREATE INDEX IF NOT EXISTS idx_discord_usage_created ON discord_usage(created_at);
     CREATE INDEX IF NOT EXISTS idx_discord_replies_player ON discord_replies(player_id);
     CREATE INDEX IF NOT EXISTS idx_discord_limit_counts_player ON discord_limit_counts(player_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_discord_replies_channel_player ON discord_replies(channel_id, player_id);
+    CREATE INDEX IF NOT EXISTS idx_discord_replies_player_message ON discord_replies(player_message_id);
+    CREATE INDEX IF NOT EXISTS idx_discord_help_log_channel ON discord_help_log(channel_id, author_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_discord_help_log_reply_to ON discord_help_log(reply_to);
   `);
 
   return indexNames(database).length > before;

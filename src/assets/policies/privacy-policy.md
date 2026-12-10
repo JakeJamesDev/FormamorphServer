@@ -136,7 +136,7 @@ We read our Patreon member list, and Patreon notifies us when a membership chang
 
 Our Discord server has a help bot in the **#help** channel. **The bot is an AI.** It answers questions about Formamorph from our guide and from past answers in #help. This section covers you if you post in #help, whether or not you have a Formamorph account.
 
-**The bot reads every message in #help**, threads included. We keep a log of those messages: your Discord user id, the text, and when you sent it. The bot does not read images or attachments. If you delete a message, we delete our copies of it.
+**The bot reads every message in #help**, threads included. We keep a log of those messages: your Discord user id, the text, which message it replies to, and when you sent it. The bot does not read images or attachments. If you delete a message, we delete our copies of it.
 
 **A third-party AI provider writes the replies.** Most messages in #help go to the provider, so the bot can decide whether to answer. When it answers you, the provider also receives the recent conversation, the bot's note about you, and past answers that match your question. A past answer can hold another person's message. When a conversation ends, the provider receives it again to write the note.
 

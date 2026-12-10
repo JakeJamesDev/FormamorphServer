@@ -5,8 +5,9 @@
 
 const {
   Client, Events, GatewayIntentBits, Partials, PermissionFlagsBits, MessageFlags,
-  SlashCommandBuilder, InteractionContextType
+  SlashCommandBuilder, InteractionContextType, MessageReferenceType
 } = require('discord.js');
+const DiscordHelpLog = require('../models/DiscordHelpLog');
 const { COMMAND, perform } = require('./core');
 
 /** The admin command, registered to the bot's one guild. */
@@ -19,17 +20,48 @@ const commandData = () => new SlashCommandBuilder()
   .addSubcommand((sub) => sub.setName('resume').setDescription('Answer in #help again, and lift a ceiling pause for today'))
   .toJSON();
 
-const messageEvent = (message) => ({
+const parentOf = (channel) => (channel?.isThread?.() ? channel.parentId : null);
+
+const messageEvent = (message, { missed = false } = {}) => ({
   type: 'message',
   id: message.id,
   channelId: message.channelId,
-  parentId: message.channel?.isThread?.() ? message.channel.parentId : null,
+  parentId: parentOf(message.channel),
   authorId: message.author.id,
   authorIsBot: message.author.bot === true,
   content: message.content ?? '',
+  // A forward also carries a reference, but it is not a reply.
+  replyTo: message.reference?.type === MessageReferenceType.Default ? message.reference.messageId ?? null : null,
   hasImage: [...(message.attachments?.values() ?? [])].some((file) => file.contentType?.startsWith('image/') === true),
-  createdAt: message.createdTimestamp
+  createdAt: message.createdTimestamp,
+  missed
 });
+
+/** Pages of history read per channel after a reconnect. */
+const MISSED_PAGES = 10;
+const PAGE_SIZE = 100;
+
+/**
+ * Log what #help and its active threads got while the gateway was down. Each message goes to the core as
+ * missed, so it is logged and never answered. A channel with nothing logged yet starts at its thread's
+ * creation, or is skipped.
+ */
+const logMissed = async ({ client, core, channelId, log }) => {
+  const channel = await client.channels.fetch(channelId);
+  const { threads } = await channel.threads.fetchActive();
+  for (const each of [channel, ...threads.values()]) {
+    let after = DiscordHelpLog.newestIn(each.id) ?? (each.isThread() ? each.id : null);
+    for (let page = 0; after !== null && page < MISSED_PAGES; page += 1) {
+      const batch = [...(await each.messages.fetch({ after, limit: PAGE_SIZE })).values()]
+        .sort((a, b) => a.createdTimestamp - b.createdTimestamp);
+      for (const message of batch) {
+        if (!message.system) await core.handle(messageEvent(message, { missed: true }));
+      }
+      after = batch.length === PAGE_SIZE ? batch[batch.length - 1].id : null;
+    }
+  }
+  log(`Discord bot: read missed #help history (${threads.size} active threads).`);
+};
 
 const postingPort = (channel) => ({
   reply: async ({ messageId, content, allowedMentions }) => (await channel.send({
@@ -67,7 +99,15 @@ const startGateway = async ({ core, token, settings, log = console.log }) => {
   });
 
   // A close sends ShardReconnecting before a resume replays what was missed; the core goes live again after.
-  const live = () => core.connected({ id: client.user?.id ?? null, at: Date.now() });
+  let reading = null;
+  const live = () => {
+    core.connected({ id: client.user?.id ?? null, at: Date.now() });
+    const { channelId } = settings();
+    if (reading || !channelId || !client.user) return;
+    reading = logMissed({ client, core, channelId, log })
+      .catch((error) => log(`Discord bot: could not read missed history (${error.message}).`))
+      .finally(() => { reading = null; });
+  };
   client.on(Events.ShardReady, live);
   client.on(Events.ShardResume, live);
   client.on(Events.ShardReconnecting, () => core.disconnected());
@@ -91,13 +131,33 @@ const startGateway = async ({ core, token, settings, log = console.log }) => {
   });
 
   client.on(Events.MessageCreate, async (message) => {
+    if (message.system) return;
     try {
       const actions = await core.handle(messageEvent(message));
-      await perform(actions, postingPort(message.channel));
+      await perform(actions, postingPort(message.channel), { botId: client.user.id });
     } catch (error) {
       log(`Discord bot: a message failed (${error.message}).`);
     }
   });
+
+  client.on(Events.MessageUpdate, async (_old, message) => {
+    if (message.system || message.content === null) return;
+    try {
+      await core.handle({ type: 'edit', id: message.id, content: message.content });
+    } catch (error) {
+      log(`Discord bot: an edit failed (${error.message}).`);
+    }
+  });
+
+  const deleted = async (ids) => {
+    try {
+      await core.handle({ type: 'delete', ids });
+    } catch (error) {
+      log(`Discord bot: a delete failed (${error.message}).`);
+    }
+  };
+  client.on(Events.MessageDelete, (message) => deleted([message.id]));
+  client.on(Events.MessageBulkDelete, (messages) => deleted([...messages.keys()]));
 
   client.on(Events.InteractionCreate, async (interaction) => {
     if (!interaction.isChatInputCommand() || interaction.commandName !== COMMAND) return;

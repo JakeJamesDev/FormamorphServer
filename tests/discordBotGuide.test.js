@@ -85,7 +85,7 @@ const message = (content) => ({
 const sectionIdsIn = (content) => [...content.matchAll(/<section id="([^"]+)">/g)].map((match) => match[1]);
 
 beforeEach(() => {
-  for (const table of ['discord_usage', 'discord_ceiling_pause', 'discord_replies', 'discord_limit_counts', 'settings']) db.prepare(`DELETE FROM ${table}`).run();
+  for (const table of ['discord_usage', 'discord_ceiling_pause', 'discord_replies', 'discord_limit_counts', 'discord_help_log', 'settings']) db.prepare(`DELETE FROM ${table}`).run();
   Setting.set(DISCORD_BOT, { ...DISCORD_BOT_DEFAULT, enabled: true, channelId: HELP, userId: USER, prices: PRICES, dailyCeiling: 1 });
 });
 

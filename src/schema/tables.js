@@ -864,6 +864,18 @@ const apply = (database) => {
     )
   `);
 
+  // Discord help bot: the #help log. Each human message in #help and its threads, and each message the bot posted.
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS discord_help_log (
+      message_id TEXT PRIMARY KEY,
+      channel_id TEXT NOT NULL,
+      author_id TEXT NOT NULL,
+      content TEXT NOT NULL,
+      reply_to TEXT,
+      created_at TEXT NOT NULL
+    )
+  `);
+
   return tableNames(database).length > before;
 };
 

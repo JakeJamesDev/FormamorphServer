@@ -1,5 +1,7 @@
 const DiscordUsage = require('../models/DiscordUsage');
 const DiscordReply = require('../models/DiscordReply');
+const DiscordHelpLog = require('../models/DiscordHelpLog');
+const { conversationOf } = require('./conversations');
 const DiscordLimit = require('../models/DiscordLimit');
 const { MODEL_ROLES } = require('../config/discordBot');
 const { ceilingPaused, liftCeiling } = require('./ceiling');
@@ -25,9 +27,12 @@ const NO_EMBEDDER = Object.freeze({ model: null, embed: async () => null });
  * The bot core: a normalized Discord event in, a list of actions out. It holds no Discord or SDK objects.
  *
  * Events:
- * - `{ type: 'message', id, channelId, parentId, authorId, authorIsBot, content, hasImage, createdAt }`;
- *   `parentId` is the thread's parent channel, or null; `hasImage` is whether an image is attached;
- *   `createdAt` is epoch milliseconds
+ * - `{ type: 'message', id, channelId, parentId, authorId, authorIsBot, content, replyTo, hasImage, createdAt, missed }`;
+ *   `parentId` is the thread's parent channel, or null; `replyTo` is the message it is a Discord reply to, or
+ *   null; `hasImage` is whether an image is attached; `createdAt` is epoch milliseconds; `missed` marks a
+ *   message read from history after a reconnect, which is logged and never answered
+ * - `{ type: 'edit', id, content }`
+ * - `{ type: 'delete', ids }`
  * - `{ type: 'command', name, subcommand, userId, isAdmin }`
  *
  * Actions:
@@ -65,15 +70,20 @@ const createBotCore = ({ settings, writeSettings, helpPack, model, embedder = NO
     createdAt: now().toISOString(), kind, model: modelId, playerId: event.authorId, messageId: event.id, tokens: result.usage, price
   });
 
-  /** The check's verdict, or null when the call failed or its output is not one. */
-  const check = async (event, config, hits) => {
+  /** The message as the log holds it now: an edit before the reply is read, and a deleted message is null. */
+  const storedText = (event) => DiscordHelpLog.get(event.id)?.content ?? null;
+
+  /** The check's verdict, or null when the call failed, its output is not one, or the message is gone. */
+  const check = async (event, config, hits, earlier) => {
+    const text = storedText(event);
+    if (text === null) return null;
     const modelId = config.models.check;
     let result;
     try {
       result = await model.complete({
         model: modelId,
         system: CHECK_SYSTEM,
-        messages: [{ role: 'user', content: checkContent(hits, event.content) }],
+        messages: [{ role: 'user', content: checkContent(hits, text, earlier) }],
         schema: CHECK_SCHEMA,
         maxTokens: CHECK_MAX_TOKENS
       });
@@ -91,14 +101,16 @@ const createBotCore = ({ settings, writeSettings, helpPack, model, embedder = NO
     return verdict;
   };
 
-  const answer = async (event, config, pack, { index, embed, hits }) => {
+  const answer = async (event, config, pack, { index, embed, hits }, earlier) => {
+    const text = storedText(event);
+    if (text === null) return { actions: [] };
     const modelId = config.models.answer;
     let result;
     try {
       result = await model.complete({
         model: modelId,
         system: answerSystemPrompt(pack),
-        messages: [{ role: 'user', content: questionContent(hits.map(sectionBlock).join('\n\n'), event.content) }],
+        messages: [{ role: 'user', content: questionContent(hits.map(sectionBlock).join('\n\n'), text, earlier) }],
         schema: ANSWER_SCHEMA,
         maxTokens: ANSWER_MAX_TOKENS,
         tools: [READ_GUIDE_TOOL],
@@ -135,44 +147,58 @@ const createBotCore = ({ settings, writeSettings, helpPack, model, embedder = NO
     }]
   });
 
-  /** The guide index, the query embedder and the top hits for a message. */
-  const search = async (event, pack) => {
+  /** The guide index, the query embedder and the top hits for a message and the player's earlier messages. */
+  const search = async (event, pack, earlier) => {
     const index = guideIndexOf(pack);
     // Vectors of another model are not comparable with the query's.
     const embed = async (text) => (embedder.model === index.model ? embedder.embed(text) : null);
+    const query = [...earlier.filter(({ role }) => role === 'player').map(({ content }) => content), event.content]
+      .join('\n');
 
-    return { index, embed, hits: index.search(event.content, { vector: await embed(event.content), limit: GUIDE_HITS }) };
+    return { index, embed, hits: index.search(query, { vector: await embed(query), limit: GUIDE_HITS }) };
   };
 
   /** Search, check, then route: the answer model sees only a support question that passes every flag. */
-  const route = async (event, config, pack) => {
+  const route = async (event, config, pack, earlier) => {
     let found;
     try {
-      found = await search(event, pack);
+      found = await search(event, pack, earlier);
     } catch (error) {
       log(`Discord bot: the guide search failed (${error.message}).`);
       return { actions: [] };
     }
 
-    const verdict = await check(event, config, found.hits);
+    const verdict = await check(event, config, found.hits, earlier);
     // Before the verdict test, so a check that reaches the ceiling alerts even when its output is unusable.
     if (ceilingPaused(now(), config.dailyCeiling, alert) || !verdict) return { actions: [] };
     if (verdict.explicit) return callUser(event, 'decline', config.userId);
     if (!verdict.isSupportQuestion) return { actions: [] };
     if (verdict.needsHuman || !verdict.answerable) return callUser(event, 'handoff', config.userId);
 
-    return answer(event, config, pack, found);
+    return answer(event, config, pack, found, earlier);
   };
 
   const onMessage = async (event) => {
     const config = settings();
     if (!config.enabled || !inHelp(event, config.channelId)) return [];
     if (event.authorIsBot || event.authorId === selfId) return [];
+    DiscordHelpLog.record({
+      messageId: event.id,
+      channelId: event.channelId,
+      authorId: event.authorId,
+      content: event.content,
+      replyTo: event.replyTo,
+      createdAt: new Date(event.createdAt).toISOString()
+    });
+    // The user's messages only hold conversations.
+    if (event.missed === true || event.authorId === config.userId) return [];
     // While the gateway is down, and anything a resume replays, was missed: never answered late.
     if (liveSince === null || event.createdAt < liveSince) return [];
     const tooShort = isTooShort(event.content);
     const imageOnly = tooShort && event.hasImage === true;
     if (tooShort && !imageOnly) return [];
+    const conversation = conversationOf(event, config.userId);
+    if (conversation?.held) return [];
     const pack = helpPack();
     if (!pack || config.paused) return [];
     const at = now();
@@ -196,7 +222,9 @@ const createBotCore = ({ settings, writeSettings, helpPack, model, embedder = NO
     const slotId = DiscordLimit.claim({ ...slot, kind: 'answer' });
     let routed = { actions: [] };
     try {
-      routed = await route(event, config, pack);
+      routed = await route(event, config, pack, conversation?.earlier ?? []);
+      // Deleted while the models ran.
+      if (!DiscordHelpLog.get(event.id)) routed = { actions: [] };
     } finally {
       if (routed.actions.length === 0) DiscordLimit.release(slotId);
       else DiscordLimit.settle(slotId, routed.kind);
@@ -243,6 +271,9 @@ const createBotCore = ({ settings, writeSettings, helpPack, model, embedder = NO
     handle: async (event) => {
       if (event.type === 'message') return onMessage(event);
       if (event.type === 'command') return onCommand(event);
+      // Only logged messages change, whatever the setting says now.
+      if (event.type === 'edit') DiscordHelpLog.edit(event.id, event.content);
+      if (event.type === 'delete') DiscordHelpLog.remove(event.ids);
 
       return [];
     }
@@ -261,9 +292,11 @@ const createBotCore = ({ settings, writeSettings, helpPack, model, embedder = NO
  * @param {Function} [port.react] - `({ channelId, messageId, emoji })` reacts to a message
  * @param {Function} [port.respond] - `({ content })` answers the slash command
  * @param {Object} [options]
+ * @param {string} [options.botId] - The bot account, which the #help log names as the author of each post; a
+ *   reply action needs it
  * @param {Function} [options.now] - Returns the current Date
  */
-const perform = async (actions, port, { now = () => new Date() } = {}) => {
+const perform = async (actions, port, { botId, now = () => new Date() } = {}) => {
   for (const action of actions) {
     if (action.type === 'commandReply') {
       await port.respond({ content: action.content });
@@ -279,13 +312,22 @@ const perform = async (actions, port, { now = () => new Date() } = {}) => {
       const posted = index === 0
         ? await port.reply({ channelId: action.channelId, messageId: action.messageId, content, allowedMentions })
         : await port.send({ channelId: action.channelId, content, allowedMentions });
+      const createdAt = now().toISOString();
       DiscordReply.record({
         messageId: posted,
         channelId: action.channelId,
         playerMessageId: action.messageId,
         playerId: action.playerId,
         part: index + 1,
-        createdAt: now().toISOString()
+        createdAt
+      });
+      DiscordHelpLog.record({
+        messageId: posted,
+        channelId: action.channelId,
+        authorId: botId,
+        content,
+        replyTo: index === 0 ? action.messageId : null,
+        createdAt
       });
     }
   }
