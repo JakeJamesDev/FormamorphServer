@@ -128,6 +128,13 @@ The words the code uses, so a reader and a reviewer mean the same thing by them.
 | **Refusal code** | The `code` a refused Formamorph AI call answers with, such as `budget_exhausted`, `turn_expired` or `pledge_unconfirmed` (a pledge Patreon has not confirmed for 7 days), each with its own status. The list lives in `config/hostedAi` and the client mirrors it. |
 | **Refusal total** | The count of one account's refused Formamorph AI calls on one UTC day, per Refusal code and tier, and per prompt type for `window_exceeded`, with the spend subject and the first and last time. Every refusal adds to it except `upstream_error`, a provider failure. Retention deletes it by its first time; erasure nulls its account and keeps it. The usage report shows totals and distinct accounts, never an account. |
 
+## Discord bot
+
+| Term | Meaning |
+|---|---|
+| **Discord bot** | Morphie in the Discord #help channel: its own process (`npm run discord-bot`, unit `formamorph-discord-bot`) that shares the database and the `settings` table with the API. It never migrates the schema. Its switches, ids, models, prices and limits are the admin-only `discord_bot` setting; its token and API key are env keys. |
+| **Help pack** | The JSON file the Discord bot answers from: the app's help prompts, guide sections with wiki links and vectors, and recent releases. The bot reads it from the app repo at the newest stable `v*` tag, hourly, and keeps the last good copy on disk. Until it has one, it answers nothing. |
+
 ## Clients
 
 | Term | Meaning |
@@ -167,4 +174,5 @@ The words the code uses, so a reader and a reviewer mean the same thing by them.
 | Term | Meaning |
 |---|---|
 | **Schema module** | `src/schema/`. Its one interface is `migrate(db)`, which brings any database up to the current shape. |
+| **Schema version** | A hash of the schema module's files that `migrate` stamps in `PRAGMA user_version` after a full run. The Discord bot waits until the database carries its own value, so it runs only on a schema the API built from the same code. |
 | **Step** | One entry in the schema module's ordered list. Reads the live schema and changes only what is missing, so a run is safe to repeat. The first step creates every table; the last creates every index. |

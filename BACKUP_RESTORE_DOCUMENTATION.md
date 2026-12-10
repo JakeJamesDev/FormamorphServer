@@ -139,7 +139,7 @@ npm run restore before-update
 - Shows warning about data replacement
 - Provides restart reminder
 
-**Important:** Stop the server before running restore operations.
+**Important:** Stop the Discord bot first, then the server, before running restore operations. Start the server first and the bot last.
 
 ### npm run list-backups
 

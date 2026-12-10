@@ -245,8 +245,9 @@ const runScript = (script, env, { until, cwd = ROOT } = {}) => new Promise((reso
     output += chunk;
     if (until && output.includes(until)) {
       clearTimeout(timer);
+      // Resolve on exit: a dying process still holds the WAL files, so opening the database before then races it.
+      child.once('exit', () => resolve({ code: null, output }));
       child.kill();
-      resolve({ code: null, output });
     }
   };
   child.stdout.on('data', onData);

@@ -10,6 +10,7 @@ const { STORAGE_ALERTS } = require('./storage');
 const { TIER_HISTORY, TIER_HISTORY_SINCE, validateTierHistory } = require('./tierHistory');
 const { REFUSED_REQUESTS_SINCE } = require('./refusedRequests');
 const { REFUSAL_ALERT_LEVEL, validateRefusalAlertLevel } = require('./refusalAlert');
+const { DISCORD_BOT, DISCORD_BOT_DEFAULT, validateDiscordBot } = require('./discordBot');
 const {
   MIN_FLAGGED, FLAGGED_SHARE, BURST_SIZE, BURST_WINDOW_MINUTES,
   validateMinFlagged, validateFlaggedShare, validateBurstSize, validateBurstWindow
@@ -78,6 +79,8 @@ const SETTINGS = {
   [HOSTED_AI]: { default: HOSTED_AI_DEFAULT, validate: validateHostedAi, adminOnly: true, adminRead: true },
   // Null is off. Admin-only, so one mod cannot silence it. `config/refusalAlert` says what it means.
   [REFUSAL_ALERT_LEVEL]: { default: null, validate: validateRefusalAlertLevel, adminOnly: true },
+  // The Discord bot's switches, models, prices and limits. `adminRead`: it holds cost data and a GitHub token.
+  [DISCORD_BOT]: { default: DISCORD_BOT_DEFAULT, validate: validateDiscordBot, adminOnly: true, adminRead: true },
   // Written only by `utils/patreon`. Internal, so the staff routes never show or take a token.
   [PATREON_CREATOR_TOKENS]: { default: null, internal: true },
   // Written only by `utils/tierNames`. Internal: the prices come from Patreon, in cents.

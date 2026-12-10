@@ -5,6 +5,7 @@
   "main": "src/server.js",
   "scripts": {
     "start": "node src/server.js",
+    "discord-bot": "node src/discordBot/run.js",
     "dev": "nodemon src/server.js",
     "init-db": "node src/utils/initDb.js",
     "update-tags": "node src/utils/runUpdateWorldTags.js",

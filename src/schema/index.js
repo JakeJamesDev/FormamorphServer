@@ -11,6 +11,10 @@
  * throws stops the run, is rolled back, and is named in the error. The steps before it stay applied.
  */
 
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
+
 const STEPS = [
   require('./tables'),
   require('./steps/kind'),
@@ -94,6 +98,40 @@ const STEPS = [
 ];
 
 /**
+ * A 31-bit hash of every file in a schema folder, sorted by path, with line endings normalized.
+ *
+ * A new table changes `tables.js` without adding a step, so the version hashes the code, not the step count.
+ *
+ * @param {string} dir - The schema folder
+ * @returns {number} Above zero, so it never reads as an unmigrated database
+ */
+const schemaVersionFor = (dir) => hashSchemaFiles(fs.readdirSync(dir, { recursive: true })
+  .filter((file) => file.endsWith('.js'))
+  .map((file) => ({ file: file.split(path.sep).join('/'), text: fs.readFileSync(path.join(dir, file), 'utf8') })));
+
+/** The hash of `{ file, text }` entries, whatever order a file system lists them in. */
+const hashSchemaFiles = (entries) => {
+  const hash = crypto.createHash('sha256');
+  for (const { file, text } of [...entries].sort((a, b) => (a.file < b.file ? -1 : 1))) {
+    hash.update(`${file}\n`);
+    hash.update(text.replace(/\r\n/g, '\n'));
+  }
+
+  return (hash.digest().readUInt32BE(0) & 0x7fffffff) || 1;
+};
+
+/** The version `migrate` stamps in `PRAGMA user_version` after a full run. The Discord bot waits for it. */
+const SCHEMA_VERSION = schemaVersionFor(__dirname);
+
+/**
+ * The version a database was last fully migrated to, or 0 before any full run.
+ *
+ * @param {Object} database - An open connection
+ * @returns {number}
+ */
+const schemaVersionOf = (database) => database.pragma('user_version', { simple: true });
+
+/**
  * Bring a database up to the current schema.
  *
  * @param {Object} database - The connection to migrate
@@ -119,7 +157,10 @@ const migrate = (database) => {
     }
   }
 
+  // Only after every step, so a failed run leaves the version that tells the bot to keep waiting.
+  database.pragma(`user_version = ${SCHEMA_VERSION}`);
+
   return applied;
 };
 
-module.exports = { migrate };
+module.exports = { migrate, SCHEMA_VERSION, schemaVersionOf, schemaVersionFor, hashSchemaFiles };

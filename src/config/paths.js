@@ -22,6 +22,9 @@ const DB_PATH = process.env.DB_PATH || path.join(DATA_DIR, 'exotic-dangerous.db'
 /** The last good copy of each network list the classifier matches against. */
 const NETWORK_LISTS_DIR = process.env.NETWORK_LISTS_DIR || path.join(DATA_DIR, 'network-lists');
 
+/** The Discord bot's own files: the last good help pack. */
+const DISCORD_BOT_DIR = process.env.DISCORD_BOT_DIR || path.join(DATA_DIR, 'discord-bot');
+
 /** Root for user uploads; the worlds/thumbnails directories hang off it. */
 const STORAGE_ROOT = process.env.STORAGE_ROOT || path.join(PROJECT_ROOT, 'src', 'storage');
 
@@ -56,6 +59,7 @@ module.exports = {
   DATA_DIR,
   DB_PATH,
   NETWORK_LISTS_DIR,
+  DISCORD_BOT_DIR,
   STORAGE_ROOT,
   WORLDS_DIR,
   THUMBNAILS_DIR,

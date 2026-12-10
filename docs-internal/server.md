@@ -9,13 +9,14 @@ How api.formamorph.ai is hosted, backed up, and changed. Verified against the li
 | Provider | Hetzner CX22, hostname `formamorph-api` |
 | OS | Ubuntu 26.04 LTS, Node 24, rclone 1.75 |
 | Service | systemd unit `formamorph-api`, runs as user `formamorph` |
+| Discord bot | systemd unit `formamorph-discord-bot`, same user, checkout and database ([Discord bot](#discord-bot)) |
 | Checkout | `/srv/formamorph/app` (git clone of `main`) |
 | Env file | `/srv/formamorph/app/.env` (local copy: `.env.production`, gitignored) |
 | Proxy | Caddy, direct TLS via Let's Encrypt, proxies to `127.0.0.1:8797` |
 | Security log | `/var/log/caddy/api-access.log`, at most 30 days, not backed up ([Proxy access log](#proxy-access-log-once)) |
 | Firewall | ufw: 22, 80, 443 only |
 | SSH | key only, root login off. Local alias `formamorph-api` |
-| Database | `/srv/formamorph/data/exotic-dangerous.db` |
+| Database | `/srv/formamorph/data/exotic-dangerous.db`, WAL mode: `-wal` and `-shm` files sit beside it |
 | Uploads | `/srv/formamorph/storage/{avatars,event-posters,thumbnails,worlds}` |
 | Offsite | Cloudflare R2 buckets `formamorph-files` and `formamorph-backups` |
 
@@ -46,6 +47,56 @@ sudo systemctl restart formamorph-api       # restart
 ⚠️ Check `is-active` at least 6 s after a restart. At 2 s it still reports `activating`.
 A unit stuck in `activating` with repeated restarts almost always means a missing env key.
 
+## Discord bot
+
+The Discord help bot runs as its own unit, so a Discord outage or a bot crash never takes the API down. It
+shares the checkout, the env file, the database and the `settings` table with the API.
+
+| Item | Value |
+|---|---|
+| Unit | `/etc/systemd/system/formamorph-discord-bot.service` |
+| Entry | `npm run discord-bot` (`src/discordBot/run.js`) |
+| Env keys | `DISCORD_BOT_TOKEN`, `ANTHROPIC_API_KEY` in the shared `.env` |
+| Setting | `discord_bot`, admin-only to read and write. Off by default |
+| Help pack | Last good copy at `/srv/formamorph/data/discord-bot/help-pack.json` (`DISCORD_BOT_DIR` moves it) |
+
+**At start, in order:**
+
+1. A missing or blank env key stops it, naming each key: `Discord bot: refusing to start, ... not set.`
+2. It waits until the API has migrated the database: `Waiting for the API to migrate the database: schema N, need M.` The bot never migrates.
+3. It loads the stored help pack, or logs `Help pack: none yet` and answers nothing until a sync succeeds.
+4. It reads the newest stable `v*` tag of `JakeJamesDev/formamorph` now and every hour. A new tag loads that tag's `src/lib/formaquestion/helpPack.json`. A failed sync keeps the last pack.
+
+**Create the unit (once).** Match the node path to the API's: `systemctl cat formamorph-api | grep ExecStart`.
+
+```ini
+[Unit]
+Description=Formamorph Discord help bot
+After=network-online.target formamorph-api.service
+Wants=network-online.target
+
+[Service]
+User=formamorph
+WorkingDirectory=/srv/formamorph/app
+ExecStart=/usr/bin/node src/discordBot/run.js
+Restart=always
+RestartSec=5
+ProtectSystem=full
+ReadWritePaths=/srv/formamorph
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+sudo systemctl daemon-reload && sudo systemctl enable --now formamorph-discord-bot
+journalctl -u formamorph-discord-bot -n 50 -f       # logs
+```
+
+- 🔑 Add both env keys to the server `.env` by hand before you enable the unit.
+- 🐙 GitHub allows 60 unauthenticated API calls an hour per address. The hourly sync uses two. To raise the limit, put a token in the setting's `githubToken`.
+- 🗄️ Both processes open the database in WAL mode with a 5 s busy timeout. The API switches the file to WAL at its first boot.
+
 ## Deploying code
 
 1. Commit and push to `main` from GitHub Desktop.
@@ -56,6 +107,7 @@ cd /srv/formamorph/app && git pull && npm ci --omit=dev && sudo systemctl restar
 ```
 
 3. Wait 6 s, then check `systemctl is-active formamorph-api` and the journal.
+4. Once the bot unit exists, restart it after the API: `sudo systemctl restart formamorph-discord-bot`. It waits for the API's migration on its own.
 
 `npm ci` takes about 4 minutes because `better-sqlite3` compiles from source. Rollback is `git checkout <old sha>`
 and the same `npm ci` + restart.
@@ -844,7 +896,7 @@ The script does, in order:
 So there are three layers: DB history (local and offsite, 14 days), offsite file mirror (current), and
 offsite history of removed files (14 days). There is no local copy of uploads since 2026-09-09: it doubled
 disk use, peaked at three copies during the run, and only reached one day back. `npm run backup` still
-exists for a manual full copy; `npm run restore` only applies to a directory it made.
+exists for a manual full copy, and also uses the online backup API; `npm run restore` only applies to a directory it made.
 
 The backup does not copy the security log (`/var/log/caddy/api-access.log`). A restored server starts it empty.
 
@@ -863,10 +915,20 @@ rclone size r2:formamorph-files
 - **Whole server, recent**: the database from `db-history` (next bullet) plus the upload mirror (the **Lost upload files** bullet).
 - **A file removed or overwritten in the last 14 days**: find it under `r2:formamorph-backups/files-deleted/<date>/`,
   then `rclone copyto` it back to the same path under `/srv/formamorph/storage`. The next nightly sync re-mirrors it.
-- **Database from a specific day**: stop the unit, `rclone copyto r2:formamorph-backups/db-history/<date>.db.zst /tmp/db.zst`,
-  `zstd -d /tmp/db.zst -o /srv/formamorph/data/exotic-dangerous.db -f`, start the unit.
+- **Database from a specific day**: stop the bot first, then the API, and start them in reverse. Remove the old
+  `-wal` and `-shm` files before you start, or SQLite replays the old log over the restored file.
+
+  ```bash
+  sudo systemctl stop formamorph-discord-bot && sudo systemctl stop formamorph-api
+  rclone copyto r2:formamorph-backups/db-history/<date>.db.zst /tmp/db.zst
+  rm -f /srv/formamorph/data/exotic-dangerous.db-wal /srv/formamorph/data/exotic-dangerous.db-shm
+  zstd -d /tmp/db.zst -o /srv/formamorph/data/exotic-dangerous.db -f
+  sudo systemctl start formamorph-api && sleep 6 && sudo systemctl start formamorph-discord-bot
+  ```
+
+  `npm run restore` removes the two files itself. Stop and start the units around it in the same order.
 - **Lost upload files**: `rclone sync r2:formamorph-files /srv/formamorph/storage`. Note the direction.
-- **Lost host**: new box, install Node 24 + Caddy + rclone, recreate the unit and Caddyfile above, restore the env
+- **Lost host**: new box, install Node 24 + Caddy + rclone, recreate both units and the Caddyfile above, restore the env
   file from `.env.production`, restore the rclone config, then run the two rclone restores.
 
 ## Publishing a Supporter Mascot

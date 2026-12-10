@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const { promisify } = require('util');
 const { execSync } = require('child_process');
+const Database = require('better-sqlite3');
 
 // Promisify fs functions for async/await
 const copyFile = promisify(fs.copyFile);
@@ -243,13 +244,28 @@ const createBackupManifest = async (backupDir) => {
   return manifest;
 };
 
+/** Copy the live database with the driver's online backup, which includes writes still in the WAL file. */
+const copyDatabase = async (destination) => {
+  const source = new Database(DATABASE_PATH, { readonly: true, fileMustExist: true });
+  try {
+    await source.backup(destination);
+  } finally {
+    source.close();
+  }
+};
+
+/** Remove the WAL and shared-memory files, so a restored file never replays another database's log. */
+const removeWalFiles = () => {
+  for (const suffix of ['-wal', '-shm']) fs.rmSync(`${DATABASE_PATH}${suffix}`, { force: true });
+};
+
 // Backup database
 const backupDatabase = async (backupDir) => {
   console.log('Backing up database...');
   const dbBackupDir = path.join(backupDir, 'database');
   await ensureDir(dbBackupDir);
-  
-  await copyFile(DATABASE_PATH, path.join(dbBackupDir, 'exotic-dangerous.db'));
+
+  await copyDatabase(path.join(dbBackupDir, 'exotic-dangerous.db'));
   console.log('✓ Database backed up successfully');
 };
 
@@ -428,10 +444,11 @@ const restoreDatabase = async (backupDir) => {
     // Backup current database if it exists
     if (fs.existsSync(DATABASE_PATH)) {
       const backupDbPath = `${DATABASE_PATH}.backup-${Date.now()}`;
-      await copyFile(DATABASE_PATH, backupDbPath);
+      await copyDatabase(backupDbPath);
       console.log(`  Current database backed up to: ${path.basename(backupDbPath)}`);
     }
-    
+
+    removeWalFiles();
     await copyFile(dbBackupPath, DATABASE_PATH);
     console.log('✓ Database restored successfully');
   } else {
