@@ -1,4 +1,4 @@
-**Last updated: 7 December 2026**
+**Last updated: 10 December 2026**
 
 This policy says what Formamorph stores about you, why, for how long, and who else handles it. It covers the community server: accounts, published worlds, comments, likes, follows, and feedback. It also covers a daily send that counts active installs, and Formamorph AI, if you choose to use it. It covers the help bot in our Discord server too. The game runs on your device. Unless you use Formamorph AI, nothing about a playthrough reaches us.
 
