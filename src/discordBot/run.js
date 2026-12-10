@@ -17,6 +17,7 @@ const { waitForSchema } = require('./schemaWait');
 const { fileStore, createHelpPackSync, startHelpPackSync } = require('./helpPackSync');
 const { createBotCore } = require('./core');
 const { createAnthropicModel } = require('./anthropicModel');
+const { createQueryEmbedder } = require('./queryEmbedder');
 const { alertAdmins } = require('../utils/hostedAlerts');
 
 const main = async () => {
@@ -30,6 +31,8 @@ const main = async () => {
     ? `Help pack: ${helpPack.current().tag} from disk.`
     : 'Help pack: none yet.');
   const stopSync = startHelpPackSync(helpPack);
+  const embedder = createQueryEmbedder({ dir: DISCORD_BOT_DIR });
+  if (await embedder.load()) console.log(`Query model: ${embedder.model} loaded.`);
   let disconnect = () => {};
 
   const shutdown = () => {
@@ -51,6 +54,7 @@ const main = async () => {
     },
     helpPack: () => helpPack.current()?.pack ?? null,
     model: createAnthropicModel({ apiKey: process.env.ANTHROPIC_API_KEY }),
+    embedder,
     alert: alertAdmins
   });
   // Loaded here, after the schema wait, so a bot still waiting holds no gateway library.

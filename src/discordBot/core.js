@@ -1,13 +1,18 @@
 const DiscordUsage = require('../models/DiscordUsage');
 const DiscordReply = require('../models/DiscordReply');
 const { ceilingPaused, liftCeiling } = require('./ceiling');
-const { ANSWER_SCHEMA, answerSystemPrompt, quotePlayer } = require('./persona');
-const { isTooShort, splitReply } = require('./text');
+const { ANSWER_SCHEMA, answerSystemPrompt, questionContent } = require('./persona');
+const { isTooShort, splitReply, stripWikiLinks } = require('./text');
+const { GUIDE_HITS, guideIndexOf } = require('./guideSearch');
+const { GUIDE_TOOL_ROUNDS, READ_GUIDE_TOOL, createGuideTool, isGuideSection, sectionBlock } = require('./guideTools');
 
 /** The admin slash command and its subcommands. */
 const COMMAND = 'morphie';
 
 const ANSWER_MAX_TOKENS = 1500;
+
+/** No query model: guide search runs on keywords. */
+const NO_EMBEDDER = Object.freeze({ model: null, embed: async () => null });
 
 /**
  * The bot core: a normalized Discord event in, a list of actions out. It holds no Discord or SDK objects.
@@ -26,11 +31,12 @@ const ANSWER_MAX_TOKENS = 1500;
  * @param {Function} deps.writeSettings - Stores a new `discord_bot` value
  * @param {Function} deps.helpPack - Returns the loaded pack, or null before the first sync
  * @param {{ complete: Function }} deps.model - The model adapter
+ * @param {{ model: string, embed: Function }} [deps.embedder] - The query embedder, loaded at start
  * @param {Function} deps.alert - Sends an admin alert
  * @param {Function} [deps.now] - Returns the current Date
  * @param {Function} [deps.log] - Receives error lines
  */
-const createBotCore = ({ settings, writeSettings, helpPack, model, alert, now = () => new Date(), log = console.error }) => {
+const createBotCore = ({ settings, writeSettings, helpPack, model, embedder = NO_EMBEDDER, alert, now = () => new Date(), log = console.error }) => {
   let selfId = null;
   let liveSince = null;
 
@@ -51,14 +57,22 @@ const createBotCore = ({ settings, writeSettings, helpPack, model, alert, now = 
     if (!price) return [];
     if (ceilingPaused(now(), config.dailyCeiling, alert)) return [];
 
+    let index;
     let result;
     try {
+      index = guideIndexOf(pack);
+      // Vectors of another model are not comparable with the query's.
+      const embed = async (text) => (embedder.model === index.model ? embedder.embed(text) : null);
+      const hits = index.search(event.content, { vector: await embed(event.content), limit: GUIDE_HITS });
       result = await model.complete({
         model: modelId,
         system: answerSystemPrompt(pack),
-        messages: [{ role: 'user', content: quotePlayer(event.content) }],
+        messages: [{ role: 'user', content: questionContent(hits.map(sectionBlock).join('\n\n'), event.content) }],
         schema: ANSWER_SCHEMA,
-        maxTokens: ANSWER_MAX_TOKENS
+        maxTokens: ANSWER_MAX_TOKENS,
+        tools: [READ_GUIDE_TOOL],
+        runTool: createGuideTool({ index, embed, held: hits }).run,
+        toolRounds: GUIDE_TOOL_ROUNDS
       });
     } catch (error) {
       log(`Discord bot: the answer call failed (${error.message}).`);
@@ -70,10 +84,15 @@ const createBotCore = ({ settings, writeSettings, helpPack, model, alert, now = 
     });
     ceilingPaused(at, config.dailyCeiling, alert);
 
-    const reply = typeof result.output?.reply === 'string' ? result.output.reply.trim() : '';
-    if (!reply) return [];
-    const mentionUserId = result.output.handoff === true ? config.userId : null;
-    const parts = splitReply(reply, { tail: mentionUserId ? `<@${mentionUserId}>` : '' });
+    const reply = typeof result.output?.reply === 'string' ? stripWikiLinks(result.output.reply, index.wikiBase).trim() : '';
+    const mentionUserId = result.output?.handoff === true ? config.userId : null;
+    const [sectionId] = typeof result.output?.sectionId === 'string' ? index.resolve(result.output.sectionId) : [];
+    const section = sectionId ? index.get(sectionId) : null;
+    // Angle brackets keep Discord from showing an embed for the link.
+    const link = isGuideSection(section) ? `<${section.wikiUrl}>` : '';
+    if (!reply && !link) return [];
+    const tail = [link, mentionUserId ? `<@${mentionUserId}>` : ''].filter(Boolean).join('\n');
+    const parts = splitReply(reply, { tail });
 
     return [{ type: 'reply', channelId: event.channelId, messageId: event.id, playerId: event.authorId, parts, mentionUserId }];
   };

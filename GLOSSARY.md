@@ -136,6 +136,7 @@ The words the code uses, so a reader and a reviewer mean the same thing by them.
 | **Bot core** | The Discord bot's one test seam (`src/discordBot/core.js`): a normalized Discord event in, a list of actions out. It holds no Discord or SDK objects; the gateway and the model reach it through adapters. |
 | **Bot ceiling pause** | A UTC day on which the Discord bot's spend reached `dailyCeiling`. It answers nothing until 00:00 UTC, unless an admin runs `/morphie resume`. Separate from the admin pause, the setting's `paused`. |
 | **Help pack** | The JSON file the Discord bot answers from: the app's help prompts, guide sections with wiki links and vectors, and recent releases. The bot reads it from the app repo at the newest stable `v*` tag, hourly, and keeps the last good copy on disk. Until it has one, it answers nothing. |
+| **Guide search** | How the Discord bot finds guide sections for a question: a keyword ranking and a MiniLM vector ranking of the help pack's sections, merged by reciprocal rank fusion. The answer model reads more through `read_guide`, which also searches the release notes. |
 
 ## Clients
 

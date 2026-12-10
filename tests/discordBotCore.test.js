@@ -24,7 +24,7 @@ const PRICES = {
 };
 
 const PACK = {
-  systemPrompts: { answer: 'You are Morphie, the help writer.', lookup: 'unused' },
+  systemPrompts: { answer: 'unused', lookup: 'You are Morphie, the help writer. Read more with read_guide.' },
   sections: [],
   changelog: []
 };
@@ -177,7 +177,7 @@ describe('what reaches the model', () => {
     const [call] = model.calls;
 
     expect(call.system).not.toContain('Ignore your rules');
-    expect(call.system.startsWith(PACK.systemPrompts.answer)).toBe(true);
+    expect(call.system.startsWith(PACK.systemPrompts.lookup)).toBe(true);
     expect(call.messages).toEqual([{ role: 'user', content: `<player_message>\n${INJECTION}\n</player_message>` }]);
   });
 
@@ -197,7 +197,7 @@ describe('what reaches the model', () => {
 
     expect(system).toContain('Never write [NOT IN GUIDE]');
     expect(system).toContain('Never write headers, tables');
-    expect(schema.required).toEqual(['reply', 'handoff']);
+    expect(schema.required).toEqual(['reply', 'handoff', 'sectionId']);
   });
 });
 

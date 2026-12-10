@@ -83,4 +83,24 @@ const splitReply = (text, { tail = '' } = {}) => {
   return kept;
 };
 
-module.exports = { isTooShort, splitReply };
+const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * Remove the wiki links a model wrote, so the answer's one link is the one the bot adds. A markdown link
+ * keeps its text.
+ *
+ * @param {string} text - The answer
+ * @param {string|null} base - The wiki's address up to and with `/wiki/`
+ * @returns {string}
+ */
+const stripWikiLinks = (text, base) => {
+  if (!base) return text;
+  const url = `${escapeRegExp(base)}[^\\s)>]*`;
+
+  return text
+    .replace(new RegExp(`\\[([^\\]]*)\\]\\(<?${url}>?\\)`, 'gi'), '$1')
+    .replace(new RegExp(`<?${url}>?`, 'gi'), '')
+    .replace(/[ \t]+$/gm, '');
+};
+
+module.exports = { isTooShort, splitReply, stripWikiLinks };
