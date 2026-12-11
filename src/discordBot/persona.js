@@ -177,6 +177,16 @@ const readingBlocks = (transcription) => {
 };
 
 /**
+ * A message's body inside a quote: its typed text with quote tags taken out, then its image readings.
+ *
+ * @param {string|null} text - What the author wrote
+ * @param {{ images: string[], notRead: number }|null} [transcription] - The image read of the message
+ * @returns {string}
+ */
+const withReadings = (text, transcription = null) => [unquoted(text ?? ''), readingBlocks(transcription)]
+  .filter(Boolean).join('\n');
+
+/**
  * A player's message as quoted content, its image readings after the typed text. A closing tag inside the
  * text cannot end the quote early.
  *
@@ -184,9 +194,7 @@ const readingBlocks = (transcription) => {
  * @param {{ images: string[], notRead: number }|null} [transcription] - The image read of the message
  * @returns {string}
  */
-const quotePlayer = (text, transcription = null) => `<player_message>\n${
-  [unquoted(text), readingBlocks(transcription)].filter(Boolean).join('\n')
-}\n</player_message>`;
+const quotePlayer = (text, transcription = null) => `<player_message>\n${withReadings(text, transcription)}\n</player_message>`;
 
 /**
  * Earlier messages of a conversation as quoted content, oldest first, or empty.
@@ -201,15 +209,17 @@ const earlierBlock = (earlier) => (earlier.length > 0
   : '');
 
 /**
- * One past answer as quoted content. A pair whose question is gone shows the answer alone.
+ * One past answer as quoted content, each side with its image readings. A pair whose question is gone shows the
+ * answer alone.
  *
- * @param {{ kind: 'user'|'bot', question: string|null, answer: string }} pair
+ * @param {{ kind: 'user'|'bot', question: string|null, questionTranscription?: Object|null, answer: string,
+ *   answerTranscription?: Object|null }} pair
  * @returns {string}
  */
-const pastAnswerBlock = ({ kind, question, answer }) => [
+const pastAnswerBlock = ({ kind, question, questionTranscription = null, answer, answerTranscription = null }) => [
   `<past_answer from="${kind === 'user' ? 'operator' : 'morphie'}">`,
-  ...(question ? [`<question>\n${unquoted(question)}\n</question>`] : []),
-  `<answer>\n${unquoted(answer)}\n</answer>`,
+  ...(question !== null ? [`<question>\n${withReadings(question, questionTranscription)}\n</question>`] : []),
+  `<answer>\n${withReadings(answer, answerTranscription)}\n</answer>`,
   '</past_answer>'
 ].join('\n');
 
@@ -292,7 +302,7 @@ const imageReadContent = (images) => images.flatMap(({ url }, at) => [
 ]);
 
 module.exports = {
-  IMAGE_READ_SCHEMA, IMAGE_READ_SYSTEM, imageReadContent, readingBlocks,
+  IMAGE_READ_SCHEMA, IMAGE_READ_SYSTEM, imageReadContent, readingBlocks, withReadings,
   NOTE_MAX_CHARS, NOTE_SCHEMA, NOTE_SYSTEM, noteContent, pastAnswerBlock,
   ANSWER_SCHEMA, CHECK_SCHEMA, CHECK_SYSTEM, FIXED_REPLIES, answerSystemPrompt, checkContent, questionContent, quotePlayer
 };

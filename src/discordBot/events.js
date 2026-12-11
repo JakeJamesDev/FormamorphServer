@@ -9,6 +9,7 @@ const REPLY_REFERENCE = 0;
 
 const parentOf = (channel) => (channel?.isThread?.() ? channel.parentId : null);
 
+/** A message's readable images, as the core's `images` and `moreImages`. */
 const imagesOfMessage = (message) => imagesOf([...(message.attachments?.values() ?? [])]);
 
 /** A created message as the core's `message` event. */
@@ -29,4 +30,4 @@ const messageEvent = (message, { missed = false } = {}) => ({
 /** An updated message as the core's `edit` event. */
 const editEvent = (message) => ({ type: 'edit', id: message.id, content: message.content, ...imagesOfMessage(message) });
 
-module.exports = { editEvent, messageEvent };
+module.exports = { editEvent, imagesOfMessage, messageEvent };

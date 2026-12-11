@@ -10,7 +10,7 @@ const DiscordLimit = require('../models/DiscordLimit');
 const { MODEL_ROLES } = require('../config/discordBot');
 const { ceilingPaused, liftCeiling } = require('./ceiling');
 const { LIMIT_EMOJI, overLimit } = require('./limits');
-const { readImages, withTranscription } = require('./images');
+const { isEmptyRow, readImages, withTranscription } = require('./images');
 const {
   ANSWER_SCHEMA, CHECK_SCHEMA, CHECK_SYSTEM, FIXED_REPLIES, answerSystemPrompt, checkContent, questionContent
 } = require('./persona');
@@ -77,6 +77,7 @@ const createBotCore = ({
 }) => {
   let selfId = null;
   let liveSince = null;
+  let fetchImages = null;
   const past = createPastAnswers({ embedder });
   const notes = createNoteKeeper({ settings, model, alert, now, log, schedule, cancel });
 
@@ -219,8 +220,78 @@ const createBotCore = ({
     };
   };
 
+  /** Whether a check or an image read may call the model now: enabled, not paused, priced, and under the ceiling. */
+  const mayRead = (config) => config.enabled && !config.paused && Boolean(config.prices[config.models.check])
+    && !ceilingPaused(now(), config.dailyCeiling, alert);
+
+  /**
+   * A pair-time image read of one logged message (Q10, Q11): its images from `given`, or fetched from Discord for
+   * fresh links. A gated read, a failed fetch, or a first read that fails leaves the read owed to the hourly
+   * recheck; a read that calls the model on the recheck is its last. Resolves to whether it stored a transcription.
+   *
+   * @param {string} messageId
+   * @param {Object} [options]
+   * @param {{ images: Object[], moreImages: number }} [options.given] - The message's images as it arrived
+   * @param {boolean} [options.retry] - The hourly recheck's read
+   */
+  const pairRead = async (messageId, { given, retry = false } = {}) => {
+    const row = DiscordHelpLog.get(messageId);
+    if (!row || row.transcription !== null) {
+      if (row) DiscordHelpLog.setImageReadOwed(messageId, false);
+      return false;
+    }
+    const config = settings();
+    if (!mayRead(config)) {
+      DiscordHelpLog.setImageReadOwed(messageId, true);
+      return false;
+    }
+    let found = given;
+    if (!found) {
+      try {
+        if (!fetchImages) throw new Error('no Discord connection');
+        found = await fetchImages({ channelId: row.channelId, messageId });
+      } catch (error) {
+        log(`Discord bot: could not fetch a message to read its images (${error.message}).`);
+        DiscordHelpLog.setImageReadOwed(messageId, true);
+        return false;
+      }
+    }
+    // Nothing to read: deleted from Discord or the log, or no images left.
+    if (!found || found.images.length === 0 || !DiscordHelpLog.get(messageId)) {
+      DiscordHelpLog.setImageReadOwed(messageId, false);
+      return false;
+    }
+    const modelId = config.models.check;
+    const read = await readImages({
+      model, modelId, images: found.images, moreImages: found.moreImages ?? 0, log,
+      record: (result) => record({ id: messageId, authorId: row.authorId }, 'check', modelId, result, config.prices[modelId])
+    });
+    ceilingPaused(now(), config.dailyCeiling, alert);
+    DiscordHelpLog.setImageReadOwed(messageId, read.status === 'failed' && !retry);
+    // The operator's explicit images are left unread; a player's mark the message, so it leaves its pair (Q45).
+    if (read.status === 'explicit' && row.authorId !== config.userId) DiscordHelpLog.markExplicit(messageId);
+    if (read.status !== 'read') return false;
+    DiscordHelpLog.setPairTranscription(messageId, read.transcription);
+
+    return DiscordHelpLog.get(messageId)?.transcription !== null;
+  };
+
+  /** The reads the hourly recheck owes, oldest first, each once; a gated run leaves the rest owed. */
+  const readOwed = async () => {
+    for (const messageId of DiscordHelpLog.owedImageReads()) {
+      if (!mayRead(settings())) return;
+      // A message that left every pair owes nothing.
+      if (DiscordPair.holding(messageId).length === 0) {
+        DiscordHelpLog.setImageReadOwed(messageId, false);
+        continue;
+      }
+      if (await pairRead(messageId, { retry: true })) await past.reembed(messageId);
+    }
+  };
+
   let screening = null;
   let screenAgain = false;
+  let readsWanted = false;
 
   /**
    * Check each question a user pair holds before the pair is searchable (Q45). An explicit one leaves its
@@ -230,19 +301,20 @@ const createBotCore = ({
     for (const question of DiscordPair.unscreenedQuestions()) {
       if (question.screen !== 'explicit') {
         const config = settings();
-        const ready = config.enabled && !config.paused && config.prices[config.models.check];
-        if (!ready || ceilingPaused(now(), config.dailyCeiling, alert)) return;
-        const text = DiscordHelpLog.get(question.messageId)?.content;
-        if (text === undefined) continue;
-        await check({ id: question.messageId, authorId: question.authorId }, text, config, { hits: [], pastHits: [] }, []);
+        if (!mayRead(config)) return;
+        const row = DiscordHelpLog.get(question.messageId);
+        // A question that holds nothing reaches no model, and its pair counts it as none.
+        if (!row || isEmptyRow(row)) continue;
+        await check({ id: question.messageId, authorId: question.authorId }, row.content, config, { hits: [], pastHits: [] }, [], row.transcription);
         ceilingPaused(now(), config.dailyCeiling, alert);
       }
       if (DiscordHelpLog.get(question.messageId)?.screen === 'explicit') DiscordPair.dropQuestions([question.messageId]);
     }
   };
 
-  /** One run at a time; a call during a run gets one more run after it. */
-  const screenPastAnswers = () => {
+  /** One run at a time; a call during a run gets one more run after it. Only the hourly recheck reads what is owed. */
+  const screenPastAnswers = ({ owedReads = false } = {}) => {
+    readsWanted ||= owedReads;
     if (screening) {
       screenAgain = true;
       return screening;
@@ -250,6 +322,10 @@ const createBotCore = ({
     screening = (async () => {
       do {
         screenAgain = false;
+        if (readsWanted) {
+          readsWanted = false;
+          await readOwed();
+        }
         await screenQuestions();
       } while (screenAgain);
     })().finally(() => { screening = null; });
@@ -328,7 +404,21 @@ const createBotCore = ({
     });
     if (event.authorId === config.userId) {
       try {
-        await past.pairUser(event.id, { userId: config.userId, selfId });
+        const read = new Set();
+        const readOnce = async (messageId, given) => {
+          if (read.has(messageId)) return;
+          read.add(messageId);
+          await pairRead(messageId, { given });
+        };
+        await past.pairUser(event.id, {
+          userId: config.userId,
+          selfId,
+          // The reply's own links are fresh; the question's are fetched.
+          beforePair: async (questionId, answerId) => {
+            await readOnce(questionId);
+            await readOnce(answerId, { images: event.images ?? [], moreImages: event.moreImages ?? 0 });
+          }
+        });
         await screenPastAnswers();
       } catch (error) {
         log(`Discord bot: a past answer was not stored (${error.message}).`);
@@ -432,10 +522,14 @@ const createBotCore = ({
   };
 
   return {
-    /** The gateway is live as of `at`, as the bot account `id`. */
-    connected: ({ id, at }) => {
+    /**
+     * The gateway is live as of `at`, as the bot account `id`. `fetch` is `({ channelId, messageId })` → the
+     * message's `{ images, moreImages }`, or null when it is gone.
+     */
+    connected: ({ id, at, fetch = null }) => {
       selfId = id;
       liveSince = at;
+      fetchImages = fetch;
     },
 
     /** The gateway dropped. A resume replays missed events before it reports, so nothing is answered until `connected`. */
@@ -449,8 +543,8 @@ const createBotCore = ({
     /** Embed the past answers the query model has no vectors for. Resolves to how many it embedded. */
     refreshPastAnswers: () => past.reembedStale(),
 
-    /** Check the questions past answers hold that no check read yet, at start and hourly. */
-    screenPastAnswers,
+    /** At start and hourly: read the images past answers owe, then check the questions no check read yet. */
+    screenPastAnswers: () => screenPastAnswers({ owedReads: true }),
 
     /** Drop the note timers, at shutdown. */
     stop: () => notes.stop(),

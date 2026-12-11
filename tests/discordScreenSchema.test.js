@@ -5,6 +5,7 @@ const require = createRequire(import.meta.url);
 const Database = require('better-sqlite3');
 const step = require('../src/schema/steps/discordScreen');
 const transcriptionStep = require('../src/schema/steps/discordTranscription');
+const owedStep = require('../src/schema/steps/discordImageReadOwed');
 
 /** The #help log and reply counts as a live server holds them before the check's verdict had a column. */
 const LEGACY_SQL = `
@@ -44,6 +45,18 @@ describe('the discordScreen step', () => {
       .map((row) => [row.message_id, row.screen]));
     expect(screens).toEqual({ declined: 'explicit', answered: 'clean', handed: 'clean', image: null, over: null, silent: null });
     expect(step.apply(database)).toBe(false);
+  });
+});
+
+describe('the discordImageReadOwed step', () => {
+  it('adds an unset owed-read mark to each logged message, once', () => {
+    const database = new Database(':memory:');
+    database.exec(LEGACY_SQL);
+    database.prepare("INSERT INTO discord_help_log VALUES ('m', 'c', 'p', 'text', NULL, '2026-12-01')").run();
+
+    expect(owedStep.apply(database)).toBe(true);
+    expect(database.prepare('SELECT image_read_owed FROM discord_help_log').get()).toEqual({ image_read_owed: null });
+    expect(owedStep.apply(database)).toBe(false);
   });
 });
 

@@ -5,6 +5,7 @@ const DiscordReaction = require('../models/DiscordReaction');
 const DiscordReply = require('../models/DiscordReply');
 const { CONVERSATION_GAP_MS, runsOf } = require('./conversations');
 const { VECTOR_FLOOR, dot } = require('./guideSearch');
+const { isEmptyRow, withTranscription } = require('./images');
 const { pastAnswerBlock } = require('./persona');
 
 /**
@@ -42,8 +43,11 @@ const mentionedIds = (content) => [...new Set([...content.matchAll(/<@!?(\d{17,2
  * @returns {Object}
  */
 const createPastAnswers = ({ embedder }) => {
+  /** A message's text for embedding: typed text with its image readings; empty when it holds nothing. */
+  const textOf = (row) => (row && !isEmptyRow(row) ? withTranscription(row.content, row.transcription) : '');
+
   const vectors = async (question, answer) => {
-    const [questionVector, answerVector] = [question ? await embedder.embed(question) : null, await embedder.embed(answer)];
+    const [questionVector, answerVector] = [question ? await embedder.embed(question) : null, answer ? await embedder.embed(answer) : null];
 
     return { vectorModel: answerVector ? embedder.model : null, questionVector, answerVector };
   };
@@ -68,10 +72,15 @@ const createPastAnswers = ({ embedder }) => {
   };
 
   // A user message answers one question; the table refuses a second pair on it.
-  const addUserPair = async (question, answer) => {
+  // Each side's images are read first (Q10, Q11), so the vectors embed the readings.
+  const addUserPair = async (question, answer, beforePair) => {
+    await beforePair(question.messageId, answer.messageId);
+    const [asked, answered] = [DiscordHelpLog.get(question.messageId), DiscordHelpLog.get(answer.messageId)];
+    if (!answered) return;
+    // A question deleted during its read leaves the answer alone (Q38).
     DiscordPair.add({
-      kind: 'user', questionId: question.messageId, answerId: answer.messageId, createdAt: answer.createdAt,
-      ...(await vectors(question.content, answer.content))
+      kind: 'user', questionId: asked ? question.messageId : null, answerId: answer.messageId, createdAt: answer.createdAt,
+      ...(await vectors(textOf(asked), textOf(answered)))
     });
   };
 
@@ -81,14 +90,17 @@ const createPastAnswers = ({ embedder }) => {
      * question of the conversation it replies into or mentions.
      *
      * @param {string} messageId - The user's logged message
-     * @param {{ userId: string, selfId: string|null }} ids
+     * @param {Object} options
+     * @param {string} options.userId
+     * @param {string|null} options.selfId
+     * @param {Function} [options.beforePair] - `(questionId, answerId)` reads each side's images before the pair is stored
      */
-    pairUser: async (messageId, { userId, selfId }) => {
+    pairUser: async (messageId, { userId, selfId, beforePair = async () => {} }) => {
       const answer = DiscordHelpLog.get(messageId);
       if (!answer || answer.authorId !== userId) return;
       const target = answer.replyTo ? DiscordHelpLog.get(answer.replyTo) : undefined;
       if (target?.channelId === answer.channelId && isQuestion(target, userId, selfId)) {
-        await addUserPair(target, answer);
+        await addUserPair(target, answer, beforePair);
         return;
       }
 
@@ -99,7 +111,7 @@ const createPastAnswers = ({ embedder }) => {
         if (playerId === userId || playerId === selfId) continue;
         const question = openQuestion(answer, playerId, userId, anchorId);
         if (question && isQuestion(DiscordHelpLog.get(question.messageId), userId, selfId)) {
-          await addUserPair(DiscordHelpLog.get(question.messageId), answer);
+          await addUserPair(DiscordHelpLog.get(question.messageId), answer, beforePair);
         }
       }
     },
@@ -127,20 +139,20 @@ const createPastAnswers = ({ embedder }) => {
       if (!answer) return;
       DiscordPair.add({
         kind: 'bot', questionId: question.messageId, answerId: parts[0].messageId, createdAt: parts[0].createdAt,
-        ...(await vectors(question.content, answer))
+        ...(await vectors(textOf(question), answer))
       });
     },
 
     /**
-     * Embed a user pair again after an edit to one of its messages.
+     * Embed a user pair again after an edit to one of its messages, or a later read of its images.
      *
      * @param {string} messageId
      */
     reembed: async (messageId) => {
       for (const pair of DiscordPair.holding(messageId).filter(({ kind }) => kind === 'user')) {
-        const answer = DiscordHelpLog.get(pair.answerId)?.content;
+        const answer = textOf(DiscordHelpLog.get(pair.answerId));
         if (!answer) continue;
-        const question = pair.questionId ? DiscordHelpLog.get(pair.questionId)?.content ?? null : null;
+        const question = pair.questionId ? textOf(DiscordHelpLog.get(pair.questionId)) : '';
         DiscordPair.setVectors(pair.id, await vectors(question, answer));
       }
     },
@@ -153,7 +165,10 @@ const createPastAnswers = ({ embedder }) => {
     reembedStale: async () => {
       let done = 0;
       for (const pair of DiscordPair.all().filter(({ vectorModel }) => vectorModel !== embedder.model)) {
-        const fresh = await vectors(pair.question, pair.answer);
+        const fresh = await vectors(
+          pair.question === null ? '' : withTranscription(pair.question, pair.questionTranscription),
+          withTranscription(pair.answer, pair.answerTranscription)
+        );
         if (!fresh.vectorModel) continue;
         DiscordPair.setVectors(pair.id, fresh);
         done += 1;

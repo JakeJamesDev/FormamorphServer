@@ -1,4 +1,5 @@
 const db = require('../config/db');
+const { isEmptyRow } = require('../discordBot/images');
 
 /**
  * The Discord help bot's past answers. `schema/tables` says what a row holds.
@@ -111,36 +112,46 @@ const DiscordPair = {
   `).all().map(({ messageId, authorId, screen }) => ({ messageId, authorId, screen })),
 
   /**
-   * Every pair with its text and vectors. A pair whose answer text is gone is left out. `screened` is false
-   * while the pair holds a question no check found clean.
+   * Every pair with its text, image readings and vectors. A pair whose answer holds nothing is left out, and a
+   * question that holds nothing counts as none. `screened` is false while the pair holds a question no check
+   * found clean.
    *
-   * @returns {{ id: number, kind: 'user'|'bot', question: string|null, answer: string, screened: boolean,
-   *   vectorModel: string|null, questionVector: Float32Array|null, answerVector: Float32Array|null }[]}
+   * @returns {{ id: number, kind: 'user'|'bot', question: string|null, questionTranscription: Object|null,
+   *   answer: string, answerTranscription: Object|null, screened: boolean, vectorModel: string|null,
+   *   questionVector: Float32Array|null, answerVector: Float32Array|null }[]}
    */
   all: () => {
     const parts = db.prepare(`
       SELECT l.content FROM discord_replies r JOIN discord_help_log l ON l.message_id = r.message_id
       WHERE r.player_message_id = ? ORDER BY r.part
     `);
+    const parse = (value) => (value ? JSON.parse(value) : null);
     return db.prepare(`
-      SELECT p.id, p.kind, p.question_id AS questionId, q.content AS question, q.screen AS questionScreen, a.content AS userAnswer,
+      SELECT p.id, p.kind, p.question_id AS questionId, q.content AS question, q.transcription AS questionTranscription,
+        q.screen AS questionScreen, a.content AS userAnswer, a.transcription AS answerTranscription,
         p.vector_model AS vectorModel, p.question_vector AS questionVector, p.answer_vector AS answerVector
       FROM discord_pairs p
       LEFT JOIN discord_help_log q ON q.message_id = p.question_id
       LEFT JOIN discord_help_log a ON a.message_id = p.answer_id AND p.kind = 'user'
       ORDER BY p.id
-    `).all().map((row) => ({
-      id: row.id,
-      kind: row.kind,
-      question: row.question ?? null,
-      answer: row.kind === 'user'
-        ? row.userAnswer ?? ''
-        : parts.all(row.questionId).map(({ content }) => content).join('\n\n'),
-      screened: row.question === null || row.questionScreen === 'clean',
-      vectorModel: row.vectorModel,
-      questionVector: row.question === null ? null : fromBlob(row.questionVector),
-      answerVector: fromBlob(row.answerVector)
-    })).filter((pair) => pair.answer);
+    `).all().map((row) => {
+      const questionTranscription = parse(row.questionTranscription);
+      const hasQuestion = row.question !== null && !isEmptyRow({ content: row.question, transcription: questionTranscription });
+      return {
+        id: row.id,
+        kind: row.kind,
+        question: hasQuestion ? row.question : null,
+        questionTranscription: hasQuestion ? questionTranscription : null,
+        answer: row.kind === 'user'
+          ? row.userAnswer ?? ''
+          : parts.all(row.questionId).map(({ content }) => content).join('\n\n'),
+        answerTranscription: row.kind === 'user' ? parse(row.answerTranscription) : null,
+        screened: !hasQuestion || row.questionScreen === 'clean',
+        vectorModel: row.vectorModel,
+        questionVector: hasQuestion ? fromBlob(row.questionVector) : null,
+        answerVector: fromBlob(row.answerVector)
+      };
+    }).filter((pair) => !isEmptyRow({ content: pair.answer, transcription: pair.answerTranscription }));
   }
 };
 

@@ -55,6 +55,7 @@ const DiscordBotData = {
     db.prepare(`
       UPDATE discord_help_log SET
         content = replace(replace(content, '<@' || @playerId || '>', '@player'), '<@!' || @playerId || '>', '@player'),
+        transcription = replace(replace(transcription, '<@' || @playerId || '>', '@player'), '<@!' || @playerId || '>', '@player'),
         reply_to = CASE
           WHEN reply_to IN (SELECT message_id FROM discord_help_log WHERE author_id = @playerId)
             OR reply_to IN (SELECT message_id FROM discord_replies WHERE player_id = @playerId) THEN NULL

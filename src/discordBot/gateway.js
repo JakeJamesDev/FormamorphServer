@@ -9,7 +9,7 @@ const {
 } = require('discord.js');
 const DiscordHelpLog = require('../models/DiscordHelpLog');
 const { COMMAND, FORGET_COMMAND, perform } = require('./core');
-const { editEvent, messageEvent } = require('./events');
+const { editEvent, imagesOfMessage, messageEvent } = require('./events');
 
 /** The admin command and the member's /forget-me, registered to the bot's one guild. */
 const commandData = () => [
@@ -155,12 +155,23 @@ const startGateway = async ({ core, token, settings, log = console.log }) => {
     allowedMentions: { parse: [], repliedUser: false }
   });
 
+  /** A logged message's images with freshly signed links, or null when the message or its channel is gone. */
+  const fetchImages = async ({ channelId, messageId }) => {
+    try {
+      const channel = await client.channels.fetch(channelId);
+      return imagesOfMessage(await channel.messages.fetch({ message: messageId, force: true }));
+    } catch (error) {
+      if (error.code === RESTJSONErrorCodes.UnknownMessage || error.code === RESTJSONErrorCodes.UnknownChannel) return null;
+      throw error;
+    }
+  };
+
   // A resume replays missed events, deletes included; a fresh session replays nothing, so it reconciles.
   let reading = null;
   let readingFresh = false;
   let freshWaiting = false;
   const live = (fresh) => {
-    core.connected({ id: client.user?.id ?? null, at: Date.now() });
+    core.connected({ id: client.user?.id ?? null, at: Date.now(), fetch: fetchImages });
     const { channelId } = settings();
     if (!channelId || !client.user) return;
     if (reading) {

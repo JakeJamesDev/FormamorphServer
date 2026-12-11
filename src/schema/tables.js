@@ -867,6 +867,7 @@ const apply = (database) => {
   // Discord help bot: the #help log. Each human message in #help and its threads, and each message the bot posted.
   // `screen` is the check's explicit-text verdict on a player message; null when no check read it.
   // `transcription` is the image read's JSON `{ images, notRead }`; null when no read stored one. Never the image.
+  // `image_read_owed` is 1 while a pair-time read waits for the hourly recheck.
   database.exec(`
     CREATE TABLE IF NOT EXISTS discord_help_log (
       message_id TEXT PRIMARY KEY,
@@ -876,7 +877,8 @@ const apply = (database) => {
       reply_to TEXT,
       created_at TEXT NOT NULL,
       screen TEXT CHECK (screen IN ('clean', 'explicit', 'failed')),
-      transcription TEXT
+      transcription TEXT,
+      image_read_owed INTEGER
     )
   `);
 

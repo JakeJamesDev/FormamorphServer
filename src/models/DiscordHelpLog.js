@@ -61,6 +61,39 @@ const DiscordHelpLog = {
   },
 
   /**
+   * Store a pair-time read's transcription (Q10, Q11), unless the row holds one. A clean mark goes, so the pair
+   * check covers the reading.
+   *
+   * @param {string} messageId
+   * @param {{ images: string[], notRead: number }} transcription
+   */
+  setPairTranscription: (messageId, transcription) => {
+    db.prepare(`
+      UPDATE discord_help_log SET transcription = ?, screen = CASE WHEN screen = 'clean' THEN NULL ELSE screen END
+      WHERE message_id = ? AND transcription IS NULL
+    `).run(JSON.stringify(transcription), messageId);
+  },
+
+  /**
+   * Mark or clear a pair-time read the hourly recheck owes.
+   *
+   * @param {string} messageId
+   * @param {boolean} owed
+   */
+  setImageReadOwed: (messageId, owed) => {
+    db.prepare('UPDATE discord_help_log SET image_read_owed = ? WHERE message_id = ?').run(owed ? 1 : null, messageId);
+  },
+
+  /**
+   * Messages whose pair-time read is owed, oldest first.
+   *
+   * @returns {string[]} Message ids
+   */
+  owedImageReads: () => db.prepare(`
+    SELECT message_id FROM discord_help_log WHERE image_read_owed = 1 ORDER BY created_at
+  `).all().map((row) => row.message_id),
+
+  /**
    * Mark a message explicit from its images, whatever the text is now (Q6).
    *
    * @param {string} messageId
