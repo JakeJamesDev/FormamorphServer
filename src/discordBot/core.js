@@ -9,7 +9,8 @@ const { conversationOf } = require('./conversations');
 const DiscordLimit = require('../models/DiscordLimit');
 const { MODEL_ROLES } = require('../config/discordBot');
 const { ceilingPaused, liftCeiling } = require('./ceiling');
-const { LIMIT_EMOJI, askedForImageText, overLimit } = require('./limits');
+const { LIMIT_EMOJI, overLimit } = require('./limits');
+const { readImages, withTranscription } = require('./images');
 const {
   ANSWER_SCHEMA, CHECK_SCHEMA, CHECK_SYSTEM, FIXED_REPLIES, answerSystemPrompt, checkContent, questionContent
 } = require('./persona');
@@ -40,11 +41,12 @@ const NO_EMBEDDER = Object.freeze({ model: null, embed: async () => null });
  * The bot core: a normalized Discord event in, a list of actions out. It holds no Discord or SDK objects.
  *
  * Events:
- * - `{ type: 'message', id, channelId, parentId, authorId, authorIsBot, content, replyTo, hasImage, createdAt, missed }`;
+ * - `{ type: 'message', id, channelId, parentId, authorId, authorIsBot, content, replyTo, images, moreImages, createdAt, missed }`;
  *   `parentId` is the thread's parent channel, or null; `replyTo` is the message it is a Discord reply to, or
- *   null; `hasImage` is whether an image is attached; `createdAt` is epoch milliseconds; `missed` marks a
- *   message read from history after a reconnect, which is logged and never answered
- * - `{ type: 'edit', id, content }`
+ *   null; `images` is the first 4 readable images, `{ url, contentType }` each, and `moreImages` counts the
+ *   readable ones beyond them; `createdAt` is epoch milliseconds; `missed` marks a message read from history
+ *   after a reconnect, which is logged and never answered
+ * - `{ type: 'edit', id, content, images, moreImages }`
  * - `{ type: 'delete', ids }`
  * - `{ type: 'reconcile', channelId, seenIds, from, until }`: a history read after a fresh connect saw `seenIds`
  *   in a channel or thread from `from` (ISO, inclusive; null from its first row) to `until` (ISO, exclusive), so
@@ -97,9 +99,9 @@ const createBotCore = ({
   /** The message as the log holds it now: an edit before the reply is read, and a deleted message is null. */
   const storedText = (event) => DiscordHelpLog.get(event.id)?.content ?? null;
 
-  /** The check's verdict on `text`, or null when it has none; the message keeps it as its screen. */
-  const check = async (event, text, config, { hits, pastHits }, earlier) => {
-    const verdict = await callCheck(event, config, checkContent(hits, text, earlier, pastHits));
+  /** The check's verdict on `text` and its image readings, or null when it has none; the message keeps it as its screen. */
+  const check = async (event, text, config, { hits, pastHits }, earlier, transcription = null) => {
+    const verdict = await callCheck(event, config, checkContent(hits, text, earlier, pastHits, transcription));
     DiscordHelpLog.setScreen(event.id, text, verdict ? (verdict.explicit ? 'explicit' : 'clean') : 'failed');
 
     return verdict;
@@ -134,7 +136,7 @@ const createBotCore = ({
   };
 
   /** The answer to the text the check passed, never to a later edit of it. */
-  const answer = async (event, text, config, pack, { index, embed, hits, pastHits }, earlier) => {
+  const answer = async (event, text, config, pack, { index, embed, hits, pastHits }, earlier, transcription) => {
     if (storedText(event) === null) return { actions: [] };
     const modelId = config.models.answer;
     let result;
@@ -146,7 +148,7 @@ const createBotCore = ({
           role: 'user',
           // Only a player message the check read as clean reaches this model (Q45).
           content: questionContent(hits.map(sectionBlock).join('\n\n'), text, earlier.filter(isScreenedClean), {
-            past: pastHits, note: DiscordNote.get(event.authorId)?.note ?? null
+            past: pastHits, note: DiscordNote.get(event.authorId)?.note ?? null, transcription
           })
         }],
         schema: ANSWER_SCHEMA,
@@ -194,13 +196,15 @@ const createBotCore = ({
   };
 
   /** The guide index, the query embedder, and the top guide hits and past answers for a message and the player's earlier messages. */
-  const search = async (event, pack, earlier) => {
+  const search = async (event, pack, earlier, transcription) => {
     const index = guideIndexOf(pack);
     // Vectors of another model are not comparable with the query's.
     const sameModel = embedder.model === index.model;
     const embed = async (text) => (sameModel ? embedder.embed(text) : null);
-    const query = [...earlier.filter(({ role }) => role === 'player').map(({ content }) => content), event.content]
-      .join('\n');
+    const query = [
+      ...earlier.filter(({ role }) => role === 'player').map(({ content }) => content),
+      withTranscription(event.content, transcription)
+    ].join('\n');
     // Past answers carry the embedder's own vectors, so the query is embedded whatever the pack's model.
     const vector = await Promise.resolve().then(() => embedder.embed(query)).catch((error) => {
       log(`Discord bot: a query embed failed (${error.message}).`);
@@ -253,11 +257,40 @@ const createBotCore = ({
     return screening;
   };
 
-  /** Search, check, then route: the answer model sees only a support question that passes every flag. */
-  const route = async (event, config, pack, earlier) => {
+  /**
+   * The image read of a message (Q2, Q6, Q7): its transcription, stored whatever the text is now; `explicit`; or
+   * null when it has no images or the read failed.
+   */
+  const readOf = async (event, config) => {
+    const images = event.images ?? [];
+    if (images.length === 0) return null;
+    const modelId = config.models.check;
+    const read = await readImages({
+      model, modelId, images, moreImages: event.moreImages ?? 0, log,
+      record: (result) => record(event, 'check', modelId, result, config.prices[modelId])
+    });
+    if (read.status === 'explicit') {
+      DiscordHelpLog.markExplicit(event.id);
+      return 'explicit';
+    }
+    if (read.status !== 'read') return null;
+    DiscordHelpLog.setTranscription(event.id, read.transcription);
+
+    return read.transcription;
+  };
+
+  /** Read the images, search, check, then route: the answer model sees only a support question that passes every flag. */
+  const route = async (event, config, pack, earlier, { textPasses }) => {
+    const outcome = await readOf(event, config);
+    if (ceilingPaused(now(), config.dailyCeiling, alert)) return { actions: [] };
+    if (outcome === 'explicit') return callUser(event, 'decline', config.userId);
+    // A failed read leaves the typed text, when it is a question alone (Q13).
+    if (outcome === null && !textPasses) return { actions: [] };
+    const transcription = outcome;
+
     let found;
     try {
-      found = await search(event, pack, earlier);
+      found = await search(event, pack, earlier, transcription);
     } catch (error) {
       log(`Discord bot: the guide search failed (${error.message}).`);
       return { actions: [] };
@@ -265,12 +298,12 @@ const createBotCore = ({
 
     let text = storedText(event);
     if (text === null) return { actions: [] };
-    let verdict = await check(event, text, config, found, earlier);
+    let verdict = await check(event, text, config, found, earlier, transcription);
     // An edit during the check gets one check of its own; a later edit is not read (Q46).
     const edited = storedText(event);
     if (verdict && edited !== null && edited !== text && !ceilingPaused(now(), config.dailyCeiling, alert)) {
       text = edited;
-      verdict = await check(event, text, config, found, earlier);
+      verdict = await check(event, text, config, found, earlier, transcription);
     }
     // Before the verdict test, so a check that reaches the ceiling alerts even when its output is unusable.
     if (ceilingPaused(now(), config.dailyCeiling, alert) || !verdict) return { actions: [] };
@@ -278,7 +311,7 @@ const createBotCore = ({
     if (!verdict.isSupportQuestion) return { actions: [] };
     if (verdict.needsHuman || !verdict.answerable) return callUser(event, 'handoff', config.userId);
 
-    return answer(event, text, config, pack, found, earlier);
+    return answer(event, text, config, pack, found, earlier, transcription);
   };
 
   const onMessage = async (event) => {
@@ -306,9 +339,9 @@ const createBotCore = ({
     if (event.missed === true) return [];
     // While the gateway is down, and anything a resume replays, was missed: never answered late.
     if (liveSince === null || event.createdAt < liveSince) return [];
-    const tooShort = isTooShort(event.content);
-    const imageOnly = tooShort && event.hasImage === true;
-    if (tooShort && !imageOnly) return [];
+    // A readable image passes the short-message bar (Q2).
+    const textPasses = !isTooShort(event.content);
+    if (!textPasses && !(event.images?.length > 0)) return [];
     const conversation = conversationOf(event, config.userId);
     if (conversation?.held) return [];
     const pack = helpPack();
@@ -323,18 +356,13 @@ const createBotCore = ({
         ? [{ type: 'react', channelId: event.channelId, messageId: event.id, emoji: LIMIT_EMOJI }]
         : [];
     }
-    if (imageOnly) {
-      if (askedForImageText(event.authorId, at)) return [];
-      DiscordLimit.claim({ ...slot, kind: 'image' });
-      return replyAction(event, FIXED_REPLIES.image);
-    }
     if (MODEL_ROLES.some((role) => !config.prices[config.models[role]])) return [];
 
     // Held before the model calls, so a burst of messages cannot pass the limit together.
     const slotId = DiscordLimit.claim({ ...slot, kind: 'answer' });
     let routed = { actions: [] };
     try {
-      routed = await route(event, config, pack, conversation?.earlier ?? []);
+      routed = await route(event, config, pack, conversation?.earlier ?? [], { textPasses });
       // Deleted while the models ran.
       if (!DiscordHelpLog.get(event.id)) routed = { actions: [] };
     } finally {

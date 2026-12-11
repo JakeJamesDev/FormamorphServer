@@ -10,7 +10,7 @@ const DiscordLimit = {
    * @param {Object} row
    * @param {string} row.playerId
    * @param {string} row.messageId - The player message
-   * @param {'answer'|'handoff'|'decline'|'image'} row.kind - The reply it will be
+   * @param {'answer'|'handoff'|'decline'} row.kind - The reply it will be; old rows may hold `image`
    * @param {string} row.createdAt - ISO instant
    * @returns {number} The slot id
    */
@@ -22,7 +22,7 @@ const DiscordLimit = {
    * Name the reply a held slot became.
    *
    * @param {number} id - From `claim`
-   * @param {'answer'|'handoff'|'decline'|'image'} kind
+   * @param {'answer'|'handoff'|'decline'} kind
    */
   settle: (id, kind) => {
     db.prepare('UPDATE discord_limit_counts SET kind = ? WHERE id = ?').run(kind, id);
@@ -49,17 +49,6 @@ const DiscordLimit = {
     SELECT COUNT(*) AS n FROM discord_limit_counts
     WHERE player_id = ? AND kind != 'reaction' AND created_at >= ? AND created_at < ?
   `).get(playerId, from, to).n,
-
-  /**
-   * The newest reply of one kind to a player.
-   *
-   * @param {string} playerId
-   * @param {'answer'|'handoff'|'decline'|'image'} kind
-   * @returns {string|null} ISO instant
-   */
-  lastOfKind: (playerId, kind) => db.prepare(`
-    SELECT MAX(created_at) AS at FROM discord_limit_counts WHERE player_id = ? AND kind = ?
-  `).get(playerId, kind).at,
 
   /**
    * The reply a player message got, as its slot names it.

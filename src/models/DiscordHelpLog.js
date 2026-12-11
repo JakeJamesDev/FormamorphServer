@@ -1,5 +1,8 @@
 const db = require('../config/db');
 
+/** A stored transcription column as `{ images, notRead }`, or null. */
+const parseTranscription = (value) => (value ? JSON.parse(value) : null);
+
 /**
  * The Discord help bot's #help log. `schema/tables` says what a row holds.
  */
@@ -47,15 +50,39 @@ const DiscordHelpLog = {
   },
 
   /**
+   * Store the image read's transcription, whatever the text is now. A deleted message stays deleted.
+   *
+   * @param {string} messageId
+   * @param {{ images: string[], notRead: number }} transcription
+   */
+  setTranscription: (messageId, transcription) => {
+    db.prepare('UPDATE discord_help_log SET transcription = ? WHERE message_id = ?')
+      .run(JSON.stringify(transcription), messageId);
+  },
+
+  /**
+   * Mark a message explicit from its images, whatever the text is now (Q6).
+   *
+   * @param {string} messageId
+   */
+  markExplicit: (messageId) => {
+    db.prepare("UPDATE discord_help_log SET screen = 'explicit' WHERE message_id = ?").run(messageId);
+  },
+
+  /**
    * @param {string} messageId
    * @returns {{ messageId: string, channelId: string, authorId: string, content: string, replyTo: string|null,
-   *   createdAt: string, screen: string|null }|undefined}
+   *   createdAt: string, screen: string|null, transcription: { images: string[], notRead: number }|null }|undefined}
    */
-  get: (messageId) => db.prepare(`
-    SELECT message_id AS messageId, channel_id AS channelId, author_id AS authorId, content, reply_to AS replyTo,
-      created_at AS createdAt, screen
-    FROM discord_help_log WHERE message_id = ?
-  `).get(messageId),
+  get: (messageId) => {
+    const row = db.prepare(`
+      SELECT message_id AS messageId, channel_id AS channelId, author_id AS authorId, content, reply_to AS replyTo,
+        created_at AS createdAt, screen, transcription
+      FROM discord_help_log WHERE message_id = ?
+    `).get(messageId);
+
+    return row && { ...row, transcription: parseTranscription(row.transcription) };
+  },
 
   /**
    * Each channel or thread the log holds rows in, with its oldest and newest row.

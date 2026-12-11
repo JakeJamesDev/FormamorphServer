@@ -1,14 +1,15 @@
 /**
- * The Discord adapter: the gateway connection, the guild command, and posting. Not unit-tested; the core
- * and `perform` carry the behavior.
+ * The Discord adapter: the gateway connection, the guild command, and posting. Not unit-tested; the core,
+ * `perform` and the event mapping in `events` carry the behavior.
  */
 
 const {
   Client, Events, GatewayIntentBits, Partials, PermissionFlagsBits, MessageFlags,
-  SlashCommandBuilder, InteractionContextType, MessageReferenceType, RESTJSONErrorCodes
+  SlashCommandBuilder, InteractionContextType, RESTJSONErrorCodes
 } = require('discord.js');
 const DiscordHelpLog = require('../models/DiscordHelpLog');
 const { COMMAND, FORGET_COMMAND, perform } = require('./core');
+const { editEvent, messageEvent } = require('./events');
 
 /** The admin command and the member's /forget-me, registered to the bot's one guild. */
 const commandData = () => [
@@ -26,23 +27,6 @@ const commandData = () => [
     .setContexts(InteractionContextType.Guild)
     .toJSON()
 ];
-
-const parentOf = (channel) => (channel?.isThread?.() ? channel.parentId : null);
-
-const messageEvent = (message, { missed = false } = {}) => ({
-  type: 'message',
-  id: message.id,
-  channelId: message.channelId,
-  parentId: parentOf(message.channel),
-  authorId: message.author.id,
-  authorIsBot: message.author.bot === true,
-  content: message.content ?? '',
-  // A forward also carries a reference, but it is not a reply.
-  replyTo: message.reference?.type === MessageReferenceType.Default ? message.reference.messageId ?? null : null,
-  hasImage: [...(message.attachments?.values() ?? [])].some((file) => file.contentType?.startsWith('image/') === true),
-  createdAt: message.createdTimestamp,
-  missed
-});
 
 /** Pages of history read per channel after a reconnect. */
 const MISSED_PAGES = 10;
@@ -230,7 +214,7 @@ const startGateway = async ({ core, token, settings, log = console.log }) => {
   client.on(Events.MessageUpdate, async (_old, message) => {
     if (message.system || message.content === null) return;
     try {
-      await core.handle({ type: 'edit', id: message.id, content: message.content });
+      await core.handle(editEvent(message));
     } catch (error) {
       log(`Discord bot: an edit failed (${error.message}).`);
     }
