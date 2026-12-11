@@ -3,6 +3,9 @@ const db = require('../config/db');
 /** A stored transcription column as `{ images, notRead }`, or null. */
 const parseTranscription = (value) => (value ? JSON.parse(value) : null);
 
+/** Rows with their transcription column parsed. */
+const withParsed = (rows) => rows.map((row) => ({ ...row, transcription: parseTranscription(row.transcription) }));
+
 /**
  * The Discord help bot's #help log. `schema/tables` says what a row holds.
  */
@@ -26,37 +29,54 @@ const DiscordHelpLog = {
   },
 
   /**
-   * Take an edit, unless the bot already replied to the message. New text drops the check's verdict.
+   * Take an edit, unless the bot already replied to the message (Q38). New text, or readings dropped, drops
+   * the check's verdict.
    *
    * @param {string} messageId
    * @param {string} content - The new text
+   * @param {Function} reconcile - `(transcription)` → the transcription the edit leaves
    */
-  edit: (messageId, content) => {
-    db.prepare(`
-      UPDATE discord_help_log SET content = ?, screen = CASE WHEN content = ? THEN screen END
+  edit: (messageId, content, reconcile) => {
+    const row = db.prepare(`
+      SELECT content, screen, transcription FROM discord_help_log
       WHERE message_id = ? AND NOT EXISTS (SELECT 1 FROM discord_replies WHERE player_message_id = ?)
-    `).run(content, content, messageId, messageId);
+    `).get(messageId, messageId);
+    if (!row) return;
+    const before = parseTranscription(row.transcription);
+    const after = reconcile(before);
+    const readingsChanged = JSON.stringify(before?.images ?? []) !== JSON.stringify(after?.images ?? []);
+    db.prepare('UPDATE discord_help_log SET content = ?, transcription = ?, screen = ? WHERE message_id = ?').run(
+      content, after ? JSON.stringify(after) : null, row.content === content && !readingsChanged ? row.screen : null, messageId
+    );
   },
 
   /**
-   * Store the check's verdict on a message, unless an edit changed the text it read.
+   * Store the check's verdict on a message, unless an edit changed the text it read or removed images whose
+   * readings it read.
    *
    * @param {string} messageId
    * @param {string} content - The text the check read
    * @param {'clean'|'explicit'|'failed'} screen
+   * @param {{ images: string[] }|null} [seen] - The transcription the check read, as stored
    */
-  setScreen: (messageId, content, screen) => {
-    db.prepare('UPDATE discord_help_log SET screen = ? WHERE message_id = ? AND content = ?').run(screen, messageId, content);
+  setScreen: (messageId, content, screen, seen = null) => {
+    if (!(seen?.images?.length > 0)) {
+      db.prepare('UPDATE discord_help_log SET screen = ? WHERE message_id = ? AND content = ?').run(screen, messageId, content);
+      return;
+    }
+    db.prepare('UPDATE discord_help_log SET screen = ? WHERE message_id = ? AND content = ? AND transcription = ?')
+      .run(screen, messageId, content, JSON.stringify(seen));
   },
 
   /**
-   * Store the image read's transcription, whatever the text is now. A deleted message stays deleted.
+   * Store the image read's transcription, whatever the text is now. A deleted message stays deleted, and
+   * images an edit removed during the read stay removed.
    *
    * @param {string} messageId
    * @param {{ images: string[], notRead: number }} transcription
    */
   setTranscription: (messageId, transcription) => {
-    db.prepare('UPDATE discord_help_log SET transcription = ? WHERE message_id = ?')
+    db.prepare('UPDATE discord_help_log SET transcription = ? WHERE message_id = ? AND transcription IS NULL')
       .run(JSON.stringify(transcription), messageId);
   },
 
@@ -94,13 +114,14 @@ const DiscordHelpLog = {
   `).all().map((row) => row.message_id),
 
   /**
-   * Mark a message explicit from its images, whatever the text is now (Q6).
+   * Mark a message explicit from its images, whatever the text is now (Q6), unless an edit removed them.
    *
    * @param {string} messageId
+   * @returns {boolean} Whether the mark landed
    */
-  markExplicit: (messageId) => {
-    db.prepare("UPDATE discord_help_log SET screen = 'explicit' WHERE message_id = ?").run(messageId);
-  },
+  markExplicit: (messageId) => db.prepare(
+    "UPDATE discord_help_log SET screen = 'explicit' WHERE message_id = ? AND transcription IS NULL"
+  ).run(messageId).changes > 0,
 
   /**
    * @param {string} messageId
@@ -153,7 +174,8 @@ const DiscordHelpLog = {
    * Every row that belongs to one player's side of a channel, oldest first: their messages, the bot's posts to
    * them, and the user's messages that reply to either or mention them. `role` is `player`, `bot` or `user`.
    * A bot post whose log row is gone keeps its time and has null content. `toUser` is 1 on a player message
-   * that replies to the user. `screen` is the check's verdict on a player message.
+   * that replies to the user. `screen` is the check's verdict on a player message. `transcription` is the
+   * message's image read, or null.
    *
    * @param {Object} query
    * @param {string} query.channelId
@@ -161,30 +183,30 @@ const DiscordHelpLog = {
    * @param {string|null} query.userId - The user's account id from the setting
    * @param {string} query.before - ISO instant, exclusive
    * @returns {{ messageId: string, role: string, content: string|null, replyTo: string|null, toUser: number,
-   *   createdAt: string, screen: string|null }[]}
+   *   createdAt: string, screen: string|null, transcription: { images: string[], notRead: number }|null }[]}
    */
-  playerSide: ({ channelId, playerId, userId, before }) => db.prepare(`
+  playerSide: ({ channelId, playerId, userId, before }) => withParsed(db.prepare(`
     WITH bot AS (
       SELECT message_id, created_at FROM discord_replies WHERE channel_id = @channelId AND player_id = @playerId
     ), player AS (
-      SELECT message_id, content, reply_to, created_at, screen FROM discord_help_log
+      SELECT message_id, content, reply_to, created_at, screen, transcription FROM discord_help_log
       WHERE channel_id = @channelId AND author_id = @playerId
     ), user_side AS (
-      SELECT message_id, content, reply_to, created_at FROM discord_help_log
+      SELECT message_id, content, reply_to, created_at, transcription FROM discord_help_log
       WHERE channel_id = @channelId AND author_id = @userId
     )
     SELECT * FROM (
       SELECT message_id AS messageId, 'player' AS role, content, reply_to AS replyTo,
-        reply_to IN (SELECT message_id FROM user_side) AS toUser, created_at AS createdAt, screen
+        reply_to IN (SELECT message_id FROM user_side) AS toUser, created_at AS createdAt, screen, transcription
       FROM player
       UNION ALL
-      SELECT bot.message_id, 'bot', log.content, NULL, 0, bot.created_at, NULL FROM bot LEFT JOIN discord_help_log log USING (message_id)
+      SELECT bot.message_id, 'bot', log.content, NULL, 0, bot.created_at, NULL, NULL FROM bot LEFT JOIN discord_help_log log USING (message_id)
       UNION ALL
-      SELECT message_id, 'user', content, reply_to, 0, created_at, NULL FROM user_side
+      SELECT message_id, 'user', content, reply_to, 0, created_at, NULL, transcription FROM user_side
       WHERE reply_to IN (SELECT message_id FROM player) OR reply_to IN (SELECT message_id FROM bot)
         OR instr(content, '<@' || @playerId || '>') > 0 OR instr(content, '<@!' || @playerId || '>') > 0
     ) WHERE createdAt < @before ORDER BY createdAt
-  `).all({ channelId, playerId, userId, before }),
+  `).all({ channelId, playerId, userId, before })),
 
   /**
    * What a player's note reads, across #help and its threads, oldest first: their messages except those the
@@ -196,26 +218,27 @@ const DiscordHelpLog = {
    * @param {string} query.after - ISO instant, exclusive
    * @param {string} query.until - ISO instant, inclusive
    * @param {number} [query.limit] - The newest rows to keep
-   * @returns {{ role: 'player'|'bot'|'user', content: string, createdAt: string }[]}
+   * @returns {{ role: 'player'|'bot'|'user', content: string, createdAt: string,
+   *   transcription: { images: string[], notRead: number }|null }[]}
    */
-  noteSource: ({ playerId, userId, after, until, limit = 40 }) => db.prepare(`
+  noteSource: ({ playerId, userId, after, until, limit = 40 }) => withParsed(db.prepare(`
     WITH bot AS (
       SELECT message_id, created_at FROM discord_replies WHERE player_id = @playerId
     ), player AS (
-      SELECT message_id, content, created_at FROM discord_help_log
+      SELECT message_id, content, created_at, transcription FROM discord_help_log
       WHERE author_id = @playerId
         AND screen IS NOT 'explicit' AND screen IS NOT 'failed'
     )
     SELECT * FROM (
-      SELECT 'player' AS role, content, created_at AS createdAt FROM player
+      SELECT 'player' AS role, content, created_at AS createdAt, transcription FROM player
       UNION ALL
-      SELECT 'bot', log.content, bot.created_at FROM bot JOIN discord_help_log log USING (message_id)
+      SELECT 'bot', log.content, bot.created_at, NULL FROM bot JOIN discord_help_log log USING (message_id)
       UNION ALL
-      SELECT 'user', content, created_at FROM discord_help_log
+      SELECT 'user', content, created_at, transcription FROM discord_help_log
       WHERE author_id = @userId AND (reply_to IN (SELECT message_id FROM player) OR reply_to IN (SELECT message_id FROM bot)
         OR instr(content, '<@' || @playerId || '>') > 0 OR instr(content, '<@!' || @playerId || '>') > 0)
     ) WHERE createdAt > @after AND createdAt <= @until ORDER BY createdAt DESC LIMIT @limit
-  `).all({ playerId, userId, after, until, limit }).reverse()
+  `).all({ playerId, userId, after, until, limit }).reverse())
 };
 
 module.exports = DiscordHelpLog;

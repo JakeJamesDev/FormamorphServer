@@ -10,7 +10,7 @@ const DiscordLimit = require('../models/DiscordLimit');
 const { MODEL_ROLES } = require('../config/discordBot');
 const { ceilingPaused, liftCeiling } = require('./ceiling');
 const { LIMIT_EMOJI, overLimit } = require('./limits');
-const { isEmptyRow, readImages, withTranscription } = require('./images');
+const { hasReadings, isEmptyRow, keptReadings, readImages, withTranscription } = require('./images');
 const {
   ANSWER_SCHEMA, CHECK_SCHEMA, CHECK_SYSTEM, FIXED_REPLIES, answerSystemPrompt, checkContent, questionContent
 } = require('./persona');
@@ -33,6 +33,12 @@ const CHECK_MAX_TOKENS = 200;
 
 /** What the answer model may read of a conversation: the bot's posts, and player messages a check found clean. */
 const isScreenedClean = ({ role, screen }) => role !== 'player' || screen === 'clean';
+
+/** The ids of a message or edit's first 4 images, and how many images it has. */
+const attachedOf = (event) => ({
+  ids: (event.images ?? []).map(({ id }) => id),
+  total: (event.images?.length ?? 0) + (event.moreImages ?? 0)
+});
 
 /** No query model: guide search runs on keywords. */
 const NO_EMBEDDER = Object.freeze({ model: null, embed: async () => null });
@@ -103,7 +109,7 @@ const createBotCore = ({
   /** The check's verdict on `text` and its image readings, or null when it has none; the message keeps it as its screen. */
   const check = async (event, text, config, { hits, pastHits }, earlier, transcription = null) => {
     const verdict = await callCheck(event, config, checkContent(hits, text, earlier, pastHits, transcription));
-    DiscordHelpLog.setScreen(event.id, text, verdict ? (verdict.explicit ? 'explicit' : 'clean') : 'failed');
+    DiscordHelpLog.setScreen(event.id, text, verdict ? (verdict.explicit ? 'explicit' : 'clean') : 'failed', transcription);
 
     return verdict;
   };
@@ -203,7 +209,7 @@ const createBotCore = ({
     const sameModel = embedder.model === index.model;
     const embed = async (text) => (sameModel ? embedder.embed(text) : null);
     const query = [
-      ...earlier.filter(({ role }) => role === 'player').map(({ content }) => content),
+      ...earlier.filter(({ role }) => role === 'player').map((row) => withTranscription(row.content, row.transcription)),
       withTranscription(event.content, transcription)
     ].join('\n');
     // Past answers carry the embedder's own vectors, so the query is embedded whatever the pack's model.
@@ -305,6 +311,7 @@ const createBotCore = ({
         const row = DiscordHelpLog.get(question.messageId);
         // A question that holds nothing reaches no model, and its pair counts it as none.
         if (!row || isEmptyRow(row)) continue;
+        // A recheck reads the stored transcription, never the images (Q3).
         await check({ id: question.messageId, authorId: question.authorId }, row.content, config, { hits: [], pastHits: [] }, [], row.transcription);
         ceilingPaused(now(), config.dailyCeiling, alert);
       }
@@ -333,26 +340,45 @@ const createBotCore = ({
     return screening;
   };
 
+  /** The images each running read's message has now, by message id: an edit during the read updates them. */
+  const reading = new Map();
+
   /**
    * The image read of a message (Q2, Q6, Q7): its transcription, stored whatever the text is now; `explicit`; or
-   * null when it has no images or the read failed.
+   * null when it has no images, the read failed, or an edit removed the images during the read.
    */
   const readOf = async (event, config) => {
     const images = event.images ?? [];
     if (images.length === 0) return null;
     const modelId = config.models.check;
-    const read = await readImages({
-      model, modelId, images, moreImages: event.moreImages ?? 0, log,
-      record: (result) => record(event, 'check', modelId, result, config.prices[modelId])
-    });
-    if (read.status === 'explicit') {
-      DiscordHelpLog.markExplicit(event.id);
-      return 'explicit';
+    reading.set(event.id, attachedOf(event));
+    let read;
+    let attached;
+    try {
+      read = await readImages({
+        model, modelId, images, moreImages: event.moreImages ?? 0, log,
+        record: (result) => record(event, 'check', modelId, result, config.prices[modelId])
+      });
+    } finally {
+      attached = reading.get(event.id);
+      reading.delete(event.id);
     }
+    // Images an edit removed during the read are not judged.
+    if (read.status === 'explicit') return DiscordHelpLog.markExplicit(event.id) ? 'explicit' : null;
     if (read.status !== 'read') return null;
-    DiscordHelpLog.setTranscription(event.id, read.transcription);
+    DiscordHelpLog.setTranscription(event.id, keptReadings(read.transcription, attached));
+    const stored = DiscordHelpLog.get(event.id)?.transcription;
 
-    return read.transcription;
+    return hasReadings(stored) ? stored : null;
+  };
+
+  /**
+   * The transcription to check after an edit changed the stored one, or `transcription` itself when it did not.
+   * Null when no reading is left.
+   */
+  const afterEdit = (transcription, stored) => {
+    if (!hasReadings(transcription) || JSON.stringify(stored?.images ?? []) === JSON.stringify(transcription.images)) return transcription;
+    return hasReadings(stored) ? stored : null;
   };
 
   /** Read the images, search, check, then route: the answer model sees only a support question that passes every flag. */
@@ -362,23 +388,30 @@ const createBotCore = ({
     if (outcome === 'explicit') return callUser(event, 'decline', config.userId);
     // A failed read leaves the typed text, when it is a question alone (Q13).
     if (outcome === null && !textPasses) return { actions: [] };
-    const transcription = outcome;
 
     let found;
     try {
-      found = await search(event, pack, earlier, transcription);
+      found = await search(event, pack, earlier, outcome);
     } catch (error) {
       log(`Discord bot: the guide search failed (${error.message}).`);
       return { actions: [] };
     }
 
-    let text = storedText(event);
-    if (text === null) return { actions: [] };
+    const current = DiscordHelpLog.get(event.id);
+    if (!current) return { actions: [] };
+    let text = current.content;
+    // An edit that removed images before the check leaves their readings out.
+    let transcription = afterEdit(outcome, current.transcription);
+    // With every image gone, the message is checked on its text, when that is a question alone.
+    if (!transcription && isTooShort(text)) return { actions: [] };
     let verdict = await check(event, text, config, found, earlier, transcription);
     // An edit during the check gets one check of its own; a later edit is not read (Q46).
-    const edited = storedText(event);
-    if (verdict && edited !== null && edited !== text && !ceilingPaused(now(), config.dailyCeiling, alert)) {
-      text = edited;
+    const edited = DiscordHelpLog.get(event.id);
+    const kept = edited ? afterEdit(transcription, edited.transcription) : transcription;
+    if (verdict && edited && (edited.content !== text || kept !== transcription) && !ceilingPaused(now(), config.dailyCeiling, alert)) {
+      text = edited.content;
+      transcription = kept;
+      if (!transcription && isTooShort(text)) return { actions: [] };
       verdict = await check(event, text, config, found, earlier, transcription);
     }
     // Before the verdict test, so a check that reaches the ceiling alerts even when its output is unusable.
@@ -559,7 +592,9 @@ const createBotCore = ({
       if (event.type === 'reaction' || event.type === 'reactionClear') return onReaction(event);
       // Only logged messages change, whatever the setting says now.
       if (event.type === 'edit') {
-        DiscordHelpLog.edit(event.id, event.content);
+        const attached = attachedOf(event);
+        if (reading.has(event.id)) reading.set(event.id, attached);
+        DiscordHelpLog.edit(event.id, event.content, (stored) => keptReadings(stored, attached));
         await past.reembed(event.id);
         // An edited pair question waits for a new check.
         await screenPastAnswers();

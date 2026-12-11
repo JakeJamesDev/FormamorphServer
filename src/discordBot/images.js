@@ -20,17 +20,45 @@ const IMAGE_READ_MAX_TOKENS = 3000;
 /**
  * The images of a message the read takes: supported, within the API's limits, in attachment order.
  *
- * @param {{ contentType?: string|null, size?: number, width?: number|null, height?: number|null, url: string }[]} attachments
- * @returns {{ images: { url: string, contentType: string }[], moreImages: number }} The first 4, and how many more
+ * @param {{ id: string, contentType?: string|null, size?: number, width?: number|null, height?: number|null, url: string }[]} attachments
+ * @returns {{ images: { id: string, url: string, contentType: string }[], moreImages: number }} The first 4, and how many more
  */
 const imagesOf = (attachments) => {
   const fits = attachments
     .map((file) => ({ ...file, contentType: String(file.contentType ?? '').split(';')[0].trim().toLowerCase() }))
     .filter(({ contentType, size, width, height }) => IMAGE_TYPES.has(contentType) && size <= MAX_IMAGE_BYTES
       && width > 0 && height > 0 && width <= MAX_IMAGE_SIDE && height <= MAX_IMAGE_SIDE)
-    .map(({ url, contentType }) => ({ url, contentType }));
+    .map(({ id, url, contentType }) => ({ id, url, contentType }));
 
   return { images: fits.slice(0, MAX_IMAGES), moreImages: Math.max(0, fits.length - MAX_IMAGES) };
+};
+
+/**
+ * Whether a transcription holds a reading; an edit that removed the images leaves an empty one.
+ *
+ * @param {{ images: string[] }|null|undefined} transcription
+ * @returns {boolean}
+ */
+const hasReadings = (transcription) => transcription?.images?.length > 0;
+
+/**
+ * What an edit leaves of a stored transcription: the readings of the images still attached. An edit cannot add
+ * images, so one with none leaves an empty read that no later read overwrites. Readings stored without ids
+ * are cleared in full when any image goes.
+ *
+ * @param {{ images: string[], notRead: number, ids?: string[] }|null} stored
+ * @param {{ ids: string[], total: number }} attached - The ids of the edited message's first 4 images, and how many it has
+ * @returns {{ images: string[], notRead: number, ids?: string[] }|null}
+ */
+const keptReadings = (stored, { ids, total }) => {
+  if (ids.length === 0) return { images: [], notRead: 0 };
+  if (!hasReadings(stored)) return stored;
+  if (!Array.isArray(stored.ids)) return total < stored.images.length + stored.notRead ? { images: [], notRead: 0 } : stored;
+  const still = new Set(ids);
+  const kept = stored.ids.flatMap((id, at) => (still.has(id) ? [at] : []));
+  if (kept.length === stored.ids.length) return stored;
+
+  return { images: kept.map((at) => stored.images[at]), notRead: stored.notRead, ids: kept.map((at) => stored.ids[at]) };
 };
 
 /**
@@ -39,7 +67,7 @@ const imagesOf = (attachments) => {
  * @param {{ content: string|null, transcription?: { images: string[] }|null }} row
  * @returns {boolean}
  */
-const isEmptyRow = ({ content, transcription }) => !String(content ?? '').trim() && !(transcription?.images?.length > 0);
+const isEmptyRow = ({ content, transcription }) => !String(content ?? '').trim() && !hasReadings(transcription);
 
 /**
  * A message's typed text with its transcription, as plain text for search and embedding.
@@ -57,11 +85,11 @@ const withTranscription = (content, transcription) => [content, ...(transcriptio
  * @param {Object} options
  * @param {{ complete: Function }} options.model
  * @param {string} options.modelId - The check model
- * @param {{ url: string }[]} options.images - At most 4
+ * @param {{ id?: string, url: string }[]} options.images - At most 4
  * @param {number} options.moreImages - Supported images beyond them
  * @param {Function} options.record - `(result)` stores the call's usage
  * @param {Function} [options.log]
- * @returns {Promise<{ status: 'read', transcription: { images: string[], notRead: number } }|{ status: 'explicit' }|{ status: 'failed' }>}
+ * @returns {Promise<{ status: 'read', transcription: { images: string[], notRead: number, ids?: string[] } }|{ status: 'explicit' }|{ status: 'failed' }>}
  */
 const readImages = async ({ model, modelId, images, moreImages, record, log = () => {} }) => {
   let result;
@@ -90,8 +118,13 @@ const readImages = async ({ model, modelId, images, moreImages, record, log = ()
 
   return {
     status: 'read',
-    transcription: { images: read.map((text) => text.trim().slice(0, MAX_TRANSCRIPTION_CHARS)), notRead: moreImages }
+    transcription: {
+      images: read.map((text) => text.trim().slice(0, MAX_TRANSCRIPTION_CHARS)),
+      notRead: moreImages,
+      // Each reading keeps its attachment id, so an edit can drop only the images it removed.
+      ...(images.every(({ id }) => id) ? { ids: images.map(({ id }) => id) } : {})
+    }
   };
 };
 
-module.exports = { MAX_IMAGE_BYTES, MAX_IMAGE_SIDE, imagesOf, isEmptyRow, readImages, withTranscription };
+module.exports = { MAX_IMAGE_BYTES, MAX_IMAGE_SIDE, hasReadings, imagesOf, isEmptyRow, keptReadings, readImages, withTranscription };

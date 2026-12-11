@@ -1,6 +1,7 @@
 const DiscordHelpLog = require('../models/DiscordHelpLog');
 const DiscordReply = require('../models/DiscordReply');
 const { MINUTE_MS } = require('../config/time');
+const { isEmptyRow } = require('./images');
 
 /**
  * Conversations (Q13, Q26, Q42), derived from stored rows only, so a restart rebuilds them as they were.
@@ -42,7 +43,8 @@ const runsOf = (rows) => {
  * @param {string|null} message.replyTo - The message it is a Discord reply to
  * @param {number} message.createdAt - Epoch milliseconds
  * @param {string|null} userId - The user's account id from the setting
- * @returns {{ held: boolean, earlier: { role: 'player'|'bot', content: string, screen: string|null }[] }|null}
+ * @returns {{ held: boolean, earlier: { role: 'player'|'bot', content: string, screen: string|null,
+ *   transcription: { images: string[], notRead: number }|null }[] }|null}
  *   Null when the message starts fresh; `held` when the user is in it; `earlier` is what the check sees, oldest
  *   first, without withheld messages
  */
@@ -63,7 +65,7 @@ const conversationOf = ({ channelId, authorId, replyTo, createdAt }, userId) => 
   const run = ownReply ? runs.find((each) => each.some((row) => row.messageId === replied.messageId)) ?? [] : recent;
   // A reply to the bot's answer to another player brings that answer along.
   const quotedText = replied && !ownReply ? DiscordHelpLog.get(replied.messageId)?.content : null;
-  const quoted = quotedText ? [{ role: 'bot', content: quotedText, screen: null }] : [];
+  const quoted = quotedText ? [{ role: 'bot', content: quotedText, screen: null, transcription: null }] : [];
   // The user's later reply to a message of a run holds that run too, whatever its time.
   const userReplied = new Set(rows.filter((row) => row.role === 'user').map((row) => row.replyTo));
   const userIn = (row) => row.role === 'user' || row.toUser === 1 || userReplied.has(row.messageId);
@@ -74,9 +76,9 @@ const conversationOf = ({ channelId, authorId, replyTo, createdAt }, userId) => 
     held: run.some(userIn),
     earlier: [
       ...quoted,
-      ...run.filter((row) => row.content && !isWithheld(row))
+      ...run.filter((row) => !isEmptyRow(row) && !isWithheld(row))
         .slice(quoted.length - CONTEXT_MESSAGES)
-        .map(({ role, content, screen }) => ({ role, content, screen }))
+        .map(({ role, content, screen, transcription }) => ({ role, content, screen, transcription }))
     ]
   };
 };

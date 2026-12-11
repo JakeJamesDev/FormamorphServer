@@ -6,7 +6,7 @@ const { editEvent, messageEvent } = require('../src/discordBot/events');
 const { MAX_IMAGE_BYTES, MAX_IMAGE_SIDE } = require('../src/discordBot/images');
 
 const file = (name, extra = {}) => ({
-  url: `https://cdn.discordapp.com/attachments/1/2/${name}`, contentType: 'image/png', size: 200_000, width: 1280, height: 720, ...extra
+  id: `att-${name}`, url: `https://cdn.discordapp.com/attachments/1/2/${name}`, contentType: 'image/png', size: 200_000, width: 1280, height: 720, ...extra
 });
 
 /** A discord.js message as the mapping reads it, with attachments in posting order. */
@@ -25,7 +25,7 @@ const discordMessage = (attachments, extra = {}) => ({
 const urlsOf = (event) => event.images.map(({ url }) => url.split('/').pop());
 
 describe('the gateway message mapping', () => {
-  it('keeps each supported image type, with its URL and content type', () => {
+  it('keeps each supported image type, with its attachment id, URL and content type', () => {
     const event = messageEvent(discordMessage([
       file('a.jpg', { contentType: 'image/jpeg' }),
       file('b.png'),
@@ -34,10 +34,10 @@ describe('the gateway message mapping', () => {
     ]));
 
     expect(event.images).toEqual([
-      { url: file('a.jpg').url, contentType: 'image/jpeg' },
-      { url: file('b.png').url, contentType: 'image/png' },
-      { url: file('c.gif').url, contentType: 'image/gif' },
-      { url: file('d.webp').url, contentType: 'image/webp' }
+      { id: 'att-a.jpg', url: file('a.jpg').url, contentType: 'image/jpeg' },
+      { id: 'att-b.png', url: file('b.png').url, contentType: 'image/png' },
+      { id: 'att-c.gif', url: file('c.gif').url, contentType: 'image/gif' },
+      { id: 'att-d.webp', url: file('d.webp').url, contentType: 'image/webp' }
     ]);
     expect(event.moreImages).toBe(0);
     expect(event).not.toHaveProperty('hasImage');

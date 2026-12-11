@@ -2,6 +2,7 @@ const DiscordHelpLog = require('../models/DiscordHelpLog');
 const DiscordNote = require('../models/DiscordNote');
 const DiscordUsage = require('../models/DiscordUsage');
 const { CONVERSATION_GAP_MS } = require('./conversations');
+const { isEmptyRow } = require('./images');
 const { ceilingPaused } = require('./ceiling');
 const { NOTE_MAX_CHARS, NOTE_SCHEMA, NOTE_SYSTEM, noteContent } = require('./persona');
 
@@ -54,7 +55,7 @@ const createNoteKeeper = ({ settings, model, alert, now, log, schedule = unrefTi
     }
     const previous = DiscordNote.get(playerId);
     const rows = DiscordHelpLog.noteSource({ playerId, userId: config.userId, after: previous?.coveredUntil ?? '', until: lastAt })
-      .filter(({ content }) => content);
+      .filter((row) => !isEmptyRow(row));
     // Every message of the conversation was deleted.
     if (rows.length === 0) return;
     const modelId = config.models.check;
