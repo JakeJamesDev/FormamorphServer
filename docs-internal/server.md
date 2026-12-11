@@ -1650,6 +1650,13 @@ The scheduled task in the Claude desktop app, weekly on Monday at 06:00 local, b
 
 ## Deploy log
 
+- **2026-12-11** — deployed `7d1aeed`: the Discord bot reads images in #help (Discord Bot Images, tickets
+  01–03 plus two follow-ups). Tests: 5140 pass, 60 s wall. Two additive help-log columns (`transcription`,
+  `image_read_owed`); backup `backups/pre-deploy-7d69a9b-2026-12-11T11-05-41.306Z.db` (integrity ok). Both
+  `formamorph-api` and `formamorph-discord-bot` restarted: active, `NRestarts=0`, Morphie reconnected and
+  read #help history, `/api/events/active` 200. Privacy policy published as acceptance_version 9, no
+  re-accept.
+
 - **2026-12-10** — deployed `7d69a9b`: the bot's worth-answering check turns thinking off. Before it, Haiku
   5.5's default thinking spent the check's 200-token cap, so the first player question got no verdict and no
   reply. A run first on a scratch copy of the app and database gave verdicts in 37 tokens and a full Sonnet
