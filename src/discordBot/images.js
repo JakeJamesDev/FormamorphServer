@@ -43,8 +43,8 @@ const hasReadings = (transcription) => transcription?.images?.length > 0;
 
 /**
  * What an edit leaves of a stored transcription: the readings of the images still attached. An edit cannot add
- * images, so one with none leaves an empty read that no later read overwrites. Readings stored without ids
- * are cleared in full when any image goes.
+ * images, so one with none leaves an empty read that no later read overwrites. The images still attached
+ * without a reading count as not read. Readings stored without ids are cleared in full when any image goes.
  *
  * @param {{ images: string[], notRead: number, ids?: string[] }|null} stored
  * @param {{ ids: string[], total: number }} attached - The ids of the edited message's first 4 images, and how many it has
@@ -56,9 +56,10 @@ const keptReadings = (stored, { ids, total }) => {
   if (!Array.isArray(stored.ids)) return total < stored.images.length + stored.notRead ? { images: [], notRead: 0 } : stored;
   const still = new Set(ids);
   const kept = stored.ids.flatMap((id, at) => (still.has(id) ? [at] : []));
-  if (kept.length === stored.ids.length) return stored;
+  const notRead = Math.max(0, total - kept.length);
+  if (kept.length === stored.ids.length && notRead === stored.notRead) return stored;
 
-  return { images: kept.map((at) => stored.images[at]), notRead: stored.notRead, ids: kept.map((at) => stored.ids[at]) };
+  return { images: kept.map((at) => stored.images[at]), notRead, ids: kept.map((at) => stored.ids[at]) };
 };
 
 /**

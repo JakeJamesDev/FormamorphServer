@@ -344,6 +344,16 @@ describe('an edit that removes some of the images', () => {
     expect(row(event.id).transcription).toEqual({ images: [READING], notRead: 3, ids: [SHOT.id] });
   });
 
+  it('drops the not-read count when the unread image is removed', async () => {
+    const { core } = makeCore(notAnswered());
+    const { event } = await say(core, 1, { ...twoShots, moreImages: 1 });
+    expect(row(event.id).transcription).toEqual({ images: [READING, SECOND], notRead: 1, ids: [SHOT.id, SHOT_2.id] });
+
+    await core.handle({ type: 'edit', id: event.id, content: event.content, images: [SHOT, SHOT_2], moreImages: 0 });
+
+    expect(row(event.id).transcription).toEqual({ images: [READING, SECOND], notRead: 0, ids: [SHOT.id, SHOT_2.id] });
+  });
+
   it('clears readings stored without ids in full', async () => {
     const { core } = makeCore(notAnswered());
     const noIds = [SHOT, SHOT_2].map(({ url, contentType }) => ({ url, contentType }));
