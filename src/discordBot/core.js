@@ -262,7 +262,7 @@ const createBotCore = ({
         return false;
       }
     }
-    // Nothing to read: deleted from Discord or the log, or no images left.
+    // Nothing to read: Discord will never return it, it left the log, or no images are left.
     if (!found || found.images.length === 0 || !DiscordHelpLog.get(messageId)) {
       DiscordHelpLog.setImageReadOwed(messageId, false);
       return false;
@@ -557,7 +557,7 @@ const createBotCore = ({
   return {
     /**
      * The gateway is live as of `at`, as the bot account `id`. `fetch` is `({ channelId, messageId })` → the
-     * message's `{ images, moreImages }`, or null when it is gone.
+     * message's `{ images, moreImages }`, or null when Discord will never return it; it throws on an error that may pass.
      */
     connected: ({ id, at, fetch = null }) => {
       selfId = id;

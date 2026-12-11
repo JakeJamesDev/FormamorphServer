@@ -9,7 +9,7 @@ const {
 } = require('discord.js');
 const DiscordHelpLog = require('../models/DiscordHelpLog');
 const { COMMAND, FORGET_COMMAND, perform } = require('./core');
-const { editEvent, imagesOfMessage, messageEvent } = require('./events');
+const { editEvent, imagesOfMessage, isLastingFetchError, messageEvent } = require('./events');
 
 /** The admin command and the member's /forget-me, registered to the bot's one guild. */
 const commandData = () => [
@@ -155,13 +155,13 @@ const startGateway = async ({ core, token, settings, log = console.log }) => {
     allowedMentions: { parse: [], repliedUser: false }
   });
 
-  /** A logged message's images with freshly signed links, or null when the message or its channel is gone. */
+  /** A logged message's images with freshly signed links, or null when Discord will never return it. */
   const fetchImages = async ({ channelId, messageId }) => {
     try {
       const channel = await client.channels.fetch(channelId);
       return imagesOfMessage(await channel.messages.fetch({ message: messageId, force: true }));
     } catch (error) {
-      if (error.code === RESTJSONErrorCodes.UnknownMessage || error.code === RESTJSONErrorCodes.UnknownChannel) return null;
+      if (isLastingFetchError(error)) return null;
       throw error;
     }
   };

@@ -1,7 +1,8 @@
 const { imagesOf } = require('./images');
 
 /**
- * Discord messages as the core's events. Kept apart from the gateway, so it loads without discord.js.
+ * Discord messages as the core's events, and how a failed fetch counts. Kept apart from the gateway, so it loads
+ * without discord.js.
  */
 
 /** Discord's reference type for a reply (`MessageReferenceType.Default`); a forward is another type. */
@@ -30,4 +31,16 @@ const messageEvent = (message, { missed = false } = {}) => ({
 /** An updated message as the core's `edit` event. */
 const editEvent = (message) => ({ type: 'edit', id: message.id, content: message.content, ...imagesOfMessage(message) });
 
-module.exports = { editEvent, imagesOfMessage, messageEvent };
+/** Discord's JSON error codes that never change for a message: Unknown Channel, Unknown Message, Missing Access. */
+const LASTING_FETCH_CODES = new Set([10003, 10008, 50001]);
+
+/**
+ * Whether a failed Discord fetch fails for good. Any other error, such as a network error, a 5xx, a rate limit
+ * or a bad token, may pass on a later try.
+ *
+ * @param {{ code?: number|string }} error
+ * @returns {boolean}
+ */
+const isLastingFetchError = (error) => LASTING_FETCH_CODES.has(error?.code);
+
+module.exports = { editEvent, imagesOfMessage, isLastingFetchError, messageEvent };

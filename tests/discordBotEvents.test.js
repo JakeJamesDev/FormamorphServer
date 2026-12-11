@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { createRequire } from 'module';
 
 const require = createRequire(import.meta.url);
-const { editEvent, messageEvent } = require('../src/discordBot/events');
+const { editEvent, isLastingFetchError, messageEvent } = require('../src/discordBot/events');
 const { MAX_IMAGE_BYTES, MAX_IMAGE_SIDE } = require('../src/discordBot/images');
 
 const file = (name, extra = {}) => ({
@@ -90,5 +90,25 @@ describe('the gateway message mapping', () => {
     expect(editEvent(message)).toEqual({
       type: 'edit', id: message.id, content: 'new text', images: messageEvent(message).images, moreImages: 1
     });
+  });
+});
+
+describe('a failed Discord fetch', () => {
+  it.each([
+    ['Missing Access', { status: 403, code: 50001 }],
+    ['Unknown Message', { status: 404, code: 10008 }],
+    ['Unknown Channel', { status: 404, code: 10003 }]
+  ])('counts %s as lasting', (_, error) => {
+    expect(isLastingFetchError(Object.assign(new Error('fetch failed'), error))).toBe(true);
+  });
+
+  it.each([
+    ['a rate limit', { status: 429 }],
+    ['a server error', { status: 503 }],
+    ['a network error', { code: 'ECONNRESET' }],
+    ['a bad token', { status: 401, code: 0 }],
+    ['Missing Permissions', { status: 403, code: 50013 }]
+  ])('counts %s as one that may pass', (_, error) => {
+    expect(isLastingFetchError(Object.assign(new Error('fetch failed'), error))).toBe(false);
   });
 });
