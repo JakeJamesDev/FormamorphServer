@@ -6,7 +6,7 @@ const DiscordReaction = require('../models/DiscordReaction');
 const DiscordBotData = require('../models/DiscordBotData');
 const DiscordPair = require('../models/DiscordPair');
 const DiscordThread = require('../models/DiscordThread');
-const { conversationOf } = require('./conversations');
+const { asShown, conversationOf, isThreadHeld, threadConversation } = require('./conversations');
 const DiscordLimit = require('../models/DiscordLimit');
 const { MODEL_ROLES } = require('../config/discordBot');
 const { ceilingPaused, liftCeiling } = require('./ceiling');
@@ -34,8 +34,11 @@ const CHECK_MAX_TOKENS = 200;
 /** A thread archives after 3 quiet days (Q13). */
 const AUTO_ARCHIVE_MINUTES = 4320;
 
-/** What the answer model may read of a conversation: the bot's posts, and player messages a check found clean. */
-const isScreenedClean = ({ role, screen }) => role !== 'player' || screen === 'clean';
+/** Whether an earlier message is a player's, so a check must read it before the answer model does. */
+const isPlayers = ({ role }) => role === 'asker' || role === 'member';
+
+/** What the answer model may read of a conversation: the bot's and the user's posts, and player text a check found clean. */
+const isScreenedClean = (row) => !isPlayers(row) || row.screen === 'clean' || (row.screen === null && isEmptyRow(row));
 
 /** The ids of a message or edit's first 4 images, and how many images it has. */
 const attachedOf = (event) => ({
@@ -50,9 +53,9 @@ const NO_EMBEDDER = Object.freeze({ model: null, embed: async () => null });
  * The bot core: a normalized Discord event in, a list of actions out. It holds no Discord or SDK objects.
  *
  * Events:
- * - `{ type: 'message', id, channelId, parentId, authorId, authorIsBot, content, replyTo, images, moreImages, createdAt, missed }`;
- *   `parentId` is the thread's parent channel, or null; `replyTo` is the message it is a Discord reply to, or
- *   null; `images` is the first 4 readable images, `{ url, contentType }` each, and `moreImages` counts the
+ * - `{ type: 'message', id, channelId, parentId, authorId, authorIsBot, content, replyTo, replyToAuthorId, images,
+ *   moreImages, createdAt, missed }`; `parentId` is the thread's parent channel, or null; `replyTo` is the message
+ *   it is a Discord reply to, and `replyToAuthorId` who wrote that one when Discord says, or null; `images` is the first 4 readable images, `{ url, contentType }` each, and `moreImages` counts the
  *   readable ones beyond them; `createdAt` is epoch milliseconds; `missed` marks a message read from history
  *   after a reconnect, which is logged and never answered
  * - `{ type: 'edit', id, content, images, moreImages }`
@@ -69,8 +72,9 @@ const NO_EMBEDDER = Object.freeze({ model: null, embed: async () => null });
  *
  * Actions:
  * - `{ type: 'openThread', channelId, messageId, playerId, name }`: before the reply that goes in it
- * - `{ type: 'reply', channelId, messageId, threadId, playerId, parts, mentionUserId }`; `channelId` is where the
- *   message is, and `threadId` the thread that gets the reply to a channel message, or null
+ * - `{ type: 'reply', kind, channelId, messageId, threadId, playerId, parts, mentionUserId, pingPlayer }`; `kind` is
+ *   `answer`, `handoff` or `decline`; `channelId` is where the message is, and `threadId` the thread that gets the
+ *   reply to a channel message, or null; `pingPlayer` marks a reply that starts with the player's mention
  * - `{ type: 'react', channelId, messageId, emoji }`
  * - `{ type: 'commandReply', content }`
  *
@@ -93,20 +97,34 @@ const createBotCore = ({
   let liveSince = null;
   let fetchImages = null;
   let fetchThread = null;
+  let selfRoleId = () => null;
   const past = createPastAnswers({ embedder });
   const notes = createNoteKeeper({ settings, model, alert, now, log, schedule, cancel });
 
   const inHelp = (event, channelId) => channelId !== null
     && (event.channelId === channelId || event.parentId === channelId);
 
-  const replyAction = (event, reply, { link = '', mentionUserId = null } = {}) => {
+  const replyAction = (event, kind, reply, { link = '', mentionUserId = null, pingPlayer = false } = {}) => {
     const tail = [link, mentionUserId ? `<@${mentionUserId}>` : ''].filter(Boolean).join('\n');
 
     return [{
-      type: 'reply', channelId: event.channelId, messageId: event.id, threadId: null, playerId: event.authorId,
-      parts: splitReply(reply, { tail }), mentionUserId
+      type: 'reply', kind, channelId: event.channelId, messageId: event.id, threadId: null, playerId: event.authorId,
+      parts: splitReply(pingPlayer ? `<@${event.authorId}> ${reply}` : reply, { tail }), mentionUserId, pingPlayer
     }];
   };
+
+  /** The bot's own mentions: its account, and the role Discord gave it. */
+  const selfMentions = () => [`<@${selfId}>`, `<@!${selfId}>`, ...(selfRoleId() ? [`<@&${selfRoleId()}>`] : [])];
+
+  const mentionsSelf = (content) => selfMentions().some((mention) => content.includes(mention));
+
+  /** Text as the models read it: the bot's mention as its name. */
+  const named = (content) => selfMentions().reduce((text, mention) => text.replaceAll(mention, '@Morphie'), content);
+
+  /** Whether a message in a thread calls the bot: a mention of it, or a reply to one of its posts (Q2, Q3). */
+  // /forget-me and retention delete the rows of posts that still stand in Discord.
+  const isCall = ({ content, replyTo, replyToAuthorId }) => mentionsSelf(content)
+    || (Boolean(replyToAuthorId) && replyToAuthorId === selfId) || Boolean(replyTo && DiscordReply.get(replyTo));
 
   const record = (event, kind, modelId, result, price) => DiscordUsage.record({
     createdAt: now().toISOString(), kind, model: modelId, playerId: event.authorId, messageId: event.id, tokens: result.usage, price
@@ -116,12 +134,17 @@ const createBotCore = ({
   const storedText = (event) => DiscordHelpLog.get(event.id)?.content ?? null;
 
   /** The check's verdict on `text` and its image readings, or null when it has none; the message keeps it as its screen. */
-  const check = async (event, text, config, { hits, pastHits }, earlier, transcription = null) => {
-    const verdict = await callCheck(event, config, checkContent(hits, text, earlier, pastHits, transcription));
+  const check = async (event, text, config, { hits, pastHits }, earlier, transcription = null, from = 'asker') => {
+    const verdict = await callCheck(event, config, checkContent(hits, named(text), earlier, pastHits, transcription, from));
     DiscordHelpLog.setScreen(event.id, text, verdict ? (verdict.explicit ? 'explicit' : 'clean') : 'failed', transcription);
 
     return verdict;
   };
+
+  /** The check of one logged message, read alone. */
+  const checkAlone = ({ messageId, authorId, content, transcription }, config, from) => (
+    check({ id: messageId, authorId }, content, config, { hits: [], pastHits: [] }, [], transcription, from)
+  );
 
   /** One check call, recorded; null when the call failed or its output is not a verdict. */
   const callCheck = async (event, config, content) => {
@@ -151,8 +174,28 @@ const createBotCore = ({
     return verdict;
   };
 
+  /**
+   * The earlier messages the answer model may read, as the log holds them now. A player's post no check read is
+   * checked first, on its text and the readings it has.
+   */
+  const screened = async (earlier, config) => {
+    const current = () => earlier.flatMap(({ messageId, role }) => {
+      const row = DiscordHelpLog.get(messageId);
+      const shown = row && asShown({ ...row, role });
+
+      return shown ? [shown] : [];
+    });
+    await Promise.all(current().filter((row) => isPlayers(row) && row.screen === null && !isEmptyRow(row))
+      .map(({ messageId, role }) => checkAlone(DiscordHelpLog.get(messageId), config, role)));
+
+    return current().filter(isScreenedClean).map((row) => ({ ...row, content: named(row.content) }));
+  };
+
   /** The answer to the text the check passed, never to a later edit of it. */
-  const answer = async (event, text, config, pack, { index, embed, hits, pastHits }, earlier, transcription) => {
+  const answer = async (event, text, config, pack, { index, embed, hits, pastHits }, earlier, transcription, { from, userId, pingPlayer }) => {
+    // Only a player message the check read as clean reaches the answer model (Q45).
+    const seen = await screened(earlier, config);
+    if (ceilingPaused(now(), config.dailyCeiling, alert)) return { actions: [] };
     if (storedText(event) === null) return { actions: [] };
     const modelId = config.models.answer;
     let result;
@@ -162,9 +205,8 @@ const createBotCore = ({
         system: answerSystemPrompt(pack),
         messages: [{
           role: 'user',
-          // Only a player message the check read as clean reaches this model (Q45).
-          content: questionContent(hits.map(sectionBlock).join('\n\n'), text, earlier.filter(isScreenedClean), {
-            past: pastHits, note: DiscordNote.get(event.authorId)?.note ?? null, transcription
+          content: questionContent(hits.map(sectionBlock).join('\n\n'), named(text), seen, {
+            past: pastHits, note: DiscordNote.get(event.authorId)?.note ?? null, transcription, from
           })
         }],
         schema: ANSWER_SCHEMA,
@@ -185,22 +227,18 @@ const createBotCore = ({
     const [sectionId] = typeof result.output?.sectionId === 'string' ? index.resolve(result.output.sectionId) : [];
     const section = sectionId ? index.get(sectionId) : null;
     const link = isGuideSection(section) ? readMoreLine(section) : '';
-    if (!reply && !link) return handoff ? callUser(event, 'handoff', config.userId) : { actions: [] };
+    if (!reply && !link) return handoff ? callUser(event, 'handoff', { userId, pingPlayer }) : { actions: [] };
+    const kind = handoff ? 'handoff' : 'answer';
 
-    return {
-      kind: handoff ? 'handoff' : 'answer',
-      actions: replyAction(event, reply, { link, mentionUserId: handoff ? config.userId : null })
-    };
+    return { kind, actions: replyAction(event, kind, reply, { link, mentionUserId: handoff ? userId : null, pingPlayer }) };
   };
 
-  /** A fixed one-line reply that ends with the user's mention. */
-  const callUser = (event, kind, userId) => ({
-    kind,
-    actions: [{
-      type: 'reply', channelId: event.channelId, messageId: event.id, threadId: null, playerId: event.authorId,
-      parts: [`${FIXED_REPLIES[kind]} <@${userId}>`], mentionUserId: userId
-    }]
-  });
+  /** A fixed one-line reply that ends with the user's mention, unless `userId` is null. */
+  const callUser = (event, kind, { userId, pingPlayer }) => {
+    const line = [FIXED_REPLIES[kind], ...(userId ? [`<@${userId}>`] : [])].join(' ');
+
+    return { kind, actions: replyAction(event, kind, line, { pingPlayer }).map((action) => ({ ...action, mentionUserId: userId })) };
+  };
 
   /** One answer's tools: each call goes to the tool it names. */
   const toolsFor = ({ index, embed, hits, pastHits }) => {
@@ -217,8 +255,8 @@ const createBotCore = ({
     const sameModel = embedder.model === index.model;
     const embed = async (text) => (sameModel ? embedder.embed(text) : null);
     const query = [
-      ...earlier.filter(({ role }) => role === 'player').map((row) => withTranscription(row.content, row.transcription)),
-      withTranscription(event.content, transcription)
+      ...earlier.filter(isPlayers).map((row) => withTranscription(row.content, row.transcription)),
+      withTranscription(named(event.content), transcription)
     ].join('\n');
     // Past answers carry the embedder's own vectors, so the query is embedded whatever the pack's model.
     const vector = await Promise.resolve().then(() => embedder.embed(query)).catch((error) => {
@@ -320,7 +358,7 @@ const createBotCore = ({
         // A question that holds nothing reaches no model, and its pair counts it as none.
         if (!row || isEmptyRow(row)) continue;
         // A recheck reads the stored transcription, never the images (Q3).
-        await check({ id: question.messageId, authorId: question.authorId }, row.content, config, { hits: [], pastHits: [] }, [], row.transcription);
+        await checkAlone(row, config);
         ceilingPaused(now(), config.dailyCeiling, alert);
       }
       if (DiscordHelpLog.get(question.messageId)?.screen === 'explicit') DiscordPair.dropQuestions([question.messageId]);
@@ -389,17 +427,33 @@ const createBotCore = ({
     return hasReadings(stored) ? stored : null;
   };
 
-  /** Read the images, search, check, then route: the answer model sees only a support question that passes every flag. */
-  const route = async (event, config, pack, earlier, { textPasses }) => {
+  /**
+   * Read the images, search, check, then route: the answer model sees only a support question that passes every flag.
+   *
+   * @param {Object} event
+   * @param {Object} config
+   * @param {Object} pack
+   * @param {Object[]} earlier - The conversation before the message
+   * @param {Object} terms
+   * @param {string} terms.from - The role of who wrote the message
+   * @param {boolean} terms.called - Whether it calls the bot
+   * @param {string|null} terms.userId - The user, when a hand-off or a decline pings them
+   * @param {boolean} terms.pingPlayer - Whether the reply pings who wrote the message
+   */
+  const route = async (event, config, pack, earlier, terms) => {
+    const { from, called } = terms;
+    // A call needs no text of its own.
+    const passes = (text) => called || !isTooShort(text);
     const outcome = await readOf(event, config);
     if (ceilingPaused(now(), config.dailyCeiling, alert)) return { actions: [] };
-    if (outcome === 'explicit') return callUser(event, 'decline', config.userId);
+    if (outcome === 'explicit') return callUser(event, 'decline', terms);
     // A failed read leaves the typed text, when it is a question alone (Q13).
-    if (outcome === null && !textPasses) return { actions: [] };
+    if (outcome === null && !passes(event.content)) return { actions: [] };
 
+    const context = earlier.map((row) => ({ ...row, content: named(row.content) }));
     let found;
     try {
-      found = await search(event, pack, earlier, outcome);
+      found = await search(event, pack, context, outcome);
     } catch (error) {
       log(`Discord bot: the guide search failed (${error.message}).`);
       return { actions: [] };
@@ -411,35 +465,35 @@ const createBotCore = ({
     // An edit that removed images before the check leaves their readings out.
     let transcription = afterEdit(outcome, current.transcription);
     // With every image gone, the message is checked on its text, when that is a question alone.
-    if (!transcription && isTooShort(text)) return { actions: [] };
-    let verdict = await check(event, text, config, found, earlier, transcription);
+    if (!transcription && !passes(text)) return { actions: [] };
+    let verdict = await check(event, text, config, found, context, transcription, from);
     // An edit during the check gets one check of its own; a later edit is not read (Q46).
     const edited = DiscordHelpLog.get(event.id);
     const kept = edited ? afterEdit(transcription, edited.transcription) : transcription;
     if (verdict && edited && (edited.content !== text || kept !== transcription) && !ceilingPaused(now(), config.dailyCeiling, alert)) {
       text = edited.content;
       transcription = kept;
-      if (!transcription && isTooShort(text)) return { actions: [] };
-      verdict = await check(event, text, config, found, earlier, transcription);
+      if (!transcription && !passes(text)) return { actions: [] };
+      verdict = await check(event, text, config, found, context, transcription, from);
     }
     // Before the verdict test, so a check that reaches the ceiling alerts even when its output is unusable.
     if (ceilingPaused(now(), config.dailyCeiling, alert) || !verdict) return { actions: [] };
-    if (verdict.explicit) return callUser(event, 'decline', config.userId);
+    if (verdict.explicit) return callUser(event, 'decline', terms);
     if (!verdict.isSupportQuestion) return { actions: [] };
     const routed = verdict.needsHuman || !verdict.answerable
-      ? callUser(event, 'handoff', config.userId)
-      : await answer(event, text, config, pack, found, earlier, transcription);
+      ? callUser(event, 'handoff', terms)
+      : await answer(event, text, config, pack, found, earlier, transcription, terms);
 
     return { ...routed, title: verdict.title };
   };
 
   /** The routed actions where they go: a channel message's post goes in its thread, opened first when it has none (Q1). */
-  const placed = (event, joinedId, { actions, title }) => {
+  const placed = (event, threadId, { actions, title }) => {
     if (event.parentId !== null || actions.length === 0) return actions;
     // A thread deleted while the models ran is no place for the post.
-    const threadId = joinedId !== null && DiscordThread.get(joinedId) ? joinedId : event.id;
-    const inThread = actions.map((action) => ({ ...action, threadId }));
-    if (DiscordThread.get(threadId)) return inThread;
+    const target = threadId !== null && DiscordThread.get(threadId) ? threadId : event.id;
+    const inThread = actions.map((action) => ({ ...action, threadId: target }));
+    if (DiscordThread.get(target)) return inThread;
 
     return [
       { type: 'openThread', channelId: event.channelId, messageId: event.id, playerId: event.authorId, name: threadName(title) },
@@ -483,9 +537,14 @@ const createBotCore = ({
     return DiscordThread.get(channelId);
   };
 
-  /** The thread a channel message belongs to because it came before the bot's first post there, kept on its log row. */
+  /**
+   * The thread a player's channel message belongs to, kept on its log row, or null: the thread of theirs it replies
+   * into (Q5), or the one whose first bot post it came before.
+   */
   const joinThread = (event) => {
-    const threadId = event.parentId === null ? DiscordThread.openAt(event.authorId, event.id) : null;
+    const repliedIn = event.replyTo ? DiscordThread.ofMessage(event.replyTo) : null;
+    const own = repliedIn !== null && DiscordThread.get(repliedIn).askerId === event.authorId ? repliedIn : null;
+    const threadId = own ?? DiscordThread.openAt(event.authorId, event.id);
     if (threadId !== null) DiscordHelpLog.setThread(event.id, threadId);
 
     return threadId;
@@ -493,19 +552,86 @@ const createBotCore = ({
 
   const turns = new Map();
 
-  /** Run a player's messages one at a time, in the order they came. */
-  const inTurn = (playerId, run) => {
-    const turn = (turns.get(playerId) ?? Promise.resolve()).then(run);
+  /** Run one key's messages one at a time, in the order they came: a player's, or a thread's. */
+  const inTurn = (key, run) => {
+    const turn = (turns.get(key) ?? Promise.resolve()).then(run);
     const ended = turn.catch(() => {}).then(() => {
-      if (turns.get(playerId) === ended) turns.delete(playerId);
+      if (turns.get(key) === ended) turns.delete(key);
     });
-    turns.set(playerId, ended);
+    turns.set(key, ended);
 
     return turn;
   };
 
-  /** Messages that wait for their player's turn, by id: an edit meanwhile updates them. */
+  /** Messages that wait for their author's turn and their thread's, by id: an edit meanwhile updates them. */
   const waiting = new Map();
+
+  /**
+   * Answer a message in its author's turn, then its thread's, so each answer sees the posts before it.
+   *
+   * @param {Object} event
+   * @param {Function} post - Performs the actions
+   * @param {Function} threadIdOf - The thread the message is in or belongs to, or null, read in the author's turn
+   */
+  const respond = (event, post, threadIdOf) => {
+    waiting.set(event.id, event);
+
+    return inTurn(event.authorId, async () => {
+      const threadId = await threadIdOf();
+
+      return inTurn(`thread:${threadId ?? event.id}`, async () => {
+        const latest = waiting.get(event.id);
+        waiting.delete(event.id);
+        const actions = await answerMessage(latest, threadId);
+        await post(actions);
+
+        return actions;
+      });
+    });
+  };
+
+  /** Pair the user's message with the question it answers, with each side's images read first. */
+  const learnFrom = async (event, config) => {
+    const read = new Set();
+    const readOnce = async (messageId, given) => {
+      if (read.has(messageId)) return;
+      read.add(messageId);
+      await pairRead(messageId, { given });
+    };
+    await past.pairUser(event.id, {
+      userId: config.userId,
+      selfId,
+      // The reply's own links are fresh; the question's are fetched.
+      beforePair: async (questionId, answerId) => {
+        await readOnce(questionId);
+        await readOnce(answerId, { images: event.images ?? [], moreImages: event.moreImages ?? 0 });
+      }
+    });
+    await screenPastAnswers();
+  };
+
+  /**
+   * The user's message: it holds the thread it is in or replies into (Q3, Q17), and teaches. Only a call in a
+   * thread gets an answer.
+   */
+  const onUserMessage = async (event, post, { config, missed }) => {
+    const joinedId = event.parentId === null && event.replyTo ? DiscordThread.ofMessage(event.replyTo) : null;
+    if (joinedId !== null) DiscordHelpLog.setThread(event.id, joinedId);
+    const inThread = event.parentId !== null || joinedId !== null;
+    const actions = missed || !inThread || !isCall(event)
+      ? []
+      : await respond(event, post, async () => joinedId ?? (await threadOf(event))?.threadId ?? null);
+    // A question the bot answered is no answer to a player.
+    if (joinedId === null && actions.length === 0) {
+      try {
+        await learnFrom(event, config);
+      } catch (error) {
+        log(`Discord bot: a past answer was not stored (${error.message}).`);
+      }
+    }
+
+    return actions;
+  };
 
   const onMessage = async (event, post) => {
     const config = settings();
@@ -522,69 +648,52 @@ const createBotCore = ({
       authorId: event.authorId,
       content: event.content,
       replyTo: event.replyTo,
-      createdAt: new Date(event.createdAt).toISOString()
+      createdAt: new Date(event.createdAt).toISOString(),
+      imageCount: attachedOf(event).total
     });
-    if (event.authorId === config.userId) {
-      try {
-        const read = new Set();
-        const readOnce = async (messageId, given) => {
-          if (read.has(messageId)) return;
-          read.add(messageId);
-          await pairRead(messageId, { given });
-        };
-        await past.pairUser(event.id, {
-          userId: config.userId,
-          selfId,
-          // The reply's own links are fresh; the question's are fetched.
-          beforePair: async (questionId, answerId) => {
-            await readOnce(questionId);
-            await readOnce(answerId, { images: event.images ?? [], moreImages: event.moreImages ?? 0 });
-          }
-        });
-        await screenPastAnswers();
-      } catch (error) {
-        log(`Discord bot: a past answer was not stored (${error.message}).`);
-      }
-      // The user's messages hold conversations and teach; the bot never answers them.
-      return [];
-    }
+    if (event.authorId === config.userId) return onUserMessage(event, post, { config, missed });
     if (missed) {
       // The player's message before it may still be on its way to a thread.
       return inTurn(event.authorId, async () => {
-        joinThread(event);
+        if (event.parentId === null) joinThread(event);
         return [];
       });
     }
-    waiting.set(event.id, event);
 
-    return inTurn(event.authorId, async () => {
-      const thread = event.parentId === null ? null : await threadOf(event);
-      const latest = waiting.get(event.id);
-      waiting.delete(event.id);
-      const actions = await answerMessage(latest, thread);
-      await post(actions);
-
-      return actions;
-    });
+    return respond(event, post, async () => (
+      event.parentId === null ? joinThread(event) : (await threadOf(event))?.threadId ?? null
+    ));
   };
 
-  /** Answer one player message, in its turn. `thread` is the stored thread it is in, if any. */
-  const answerMessage = async (event, thread) => {
+  /** Whether a message may get an answer, with the conversation before it, or null when the bot stays out. */
+  const admitted = (event, thread, { called, config }) => {
+    if (thread && !called && event.authorId !== thread.askerId) return null;
+    // The user's channel reply to the message counts before a thread exists.
+    if (!called && isThreadHeld(thread?.threadId ?? event.id, config.userId)) return null;
+    if (thread) return threadConversation(event, thread, config.userId);
+    const conversation = conversationOf(event, config.userId);
+
+    return conversation?.held ? null : conversation?.earlier ?? [];
+  };
+
+  /** Answer one message, in its turn. `threadId` is the thread it is in or belongs to, or null. */
+  const answerMessage = async (event, threadId) => {
     const config = settings();
     // Switched off, or the message deleted, while it waited.
     if (!config.enabled || !DiscordHelpLog.get(event.id)) return [];
-    if (event.parentId !== null && !thread?.askerId) return [];
-    const joinedId = joinThread(event);
-    // A readable image passes the short-message bar (Q2).
-    const textPasses = !isTooShort(event.content);
-    if (!textPasses && !(event.images?.length > 0)) return [];
-    const conversation = conversationOf(event, config.userId, thread?.askerId === event.authorId ? thread.threadId : joinedId);
-    if (conversation?.held) return [];
+    const thread = threadId === null ? undefined : DiscordThread.get(threadId);
+    if (event.parentId !== null && !thread) return [];
+    const called = Boolean(thread) && isCall(event);
+    // A readable image passes the short-message bar (Q2), and so does a call.
+    if (!called && isTooShort(event.content) && !(event.images?.length > 0)) return [];
+    const earlier = admitted(event, thread, { called, config });
+    if (earlier === null) return [];
     const pack = helpPack();
     if (!pack || config.paused) return [];
     const at = now();
     if (ceilingPaused(at, config.dailyCeiling, alert)) return [];
 
+    const fromUser = event.authorId === config.userId;
     const slot = { playerId: event.authorId, messageId: event.id, createdAt: at.toISOString() };
     const window = overLimit(event.authorId, at, config.limits);
     if (window) {
@@ -595,19 +704,46 @@ const createBotCore = ({
     if (MODEL_ROLES.some((role) => !config.prices[config.models[role]])) return [];
 
     // Held before the model calls, so a burst of messages cannot pass the limit together.
-    const slotId = DiscordLimit.claim({ ...slot, kind: 'answer' });
+    const slotId = fromUser ? null : DiscordLimit.claim({ ...slot, kind: 'answer' });
+    const role = thread && event.authorId !== thread.askerId ? 'member' : 'asker';
     let routed = { actions: [] };
     try {
-      routed = await route(event, config, pack, conversation?.earlier ?? [], { textPasses });
+      routed = await route(event, config, pack, earlier, {
+        from: fromUser ? 'user' : role,
+        called,
+        // A user who calls needs no ping.
+        userId: fromUser ? null : config.userId,
+        pingPlayer: !fromUser && repliesIntoOlder(event, threadId)
+      });
       // Deleted while the models ran.
       if (!DiscordHelpLog.get(event.id)) routed = { actions: [] };
+      if (!called && isSilenced(event, threadId, routed.kind, config)) routed = { actions: [] };
     } finally {
-      if (routed.actions.length === 0) DiscordLimit.release(slotId);
-      else DiscordLimit.settle(slotId, routed.kind);
+      if (slotId !== null) {
+        if (routed.actions.length === 0) DiscordLimit.release(slotId);
+        else DiscordLimit.settle(slotId, routed.kind);
+      }
     }
     if (routed.actions.length > 0) notes.touch(event.authorId);
 
-    return placed(event, joinedId, routed);
+    return placed(event, threadId, routed);
+  };
+
+  /** Whether a channel message got to its thread by a reply to an older message, which Discord tells nobody there of (Q5). */
+  const repliesIntoOlder = (event, threadId) => event.parentId === null && threadId !== null
+    && DiscordThread.openAt(event.authorId, event.id) !== threadId;
+
+  /** The player's channel messages that wait and would join the thread this one opens. */
+  const joiningNext = ({ authorId }) => [...waiting.values()]
+    .filter((each) => each.authorId === authorId && each.parentId === null && !DiscordThread.ofMessage(each.replyTo))
+    .map(({ id }) => id);
+
+  /** Whether an uncalled post stays unsent: the user stepped in while the models ran, or the thread had its one hand-off (Q21). */
+  const isSilenced = (event, threadId, kind, config) => {
+    const held = threadId === null ? [event.id, ...joiningNext(event)] : [threadId];
+    if (held.some((id) => isThreadHeld(id, config.userId))) return true;
+
+    return kind !== 'answer' && threadId !== null && DiscordThread.get(threadId)?.handedOff === true;
   };
 
   const commandReply = (content) => [{ type: 'commandReply', content }];
@@ -671,13 +807,15 @@ const createBotCore = ({
     /**
      * The gateway is live as of `at`, as the bot account `id`. `fetch` is `({ channelId, messageId })` → the
      * message's `{ images, moreImages }`, or null when Discord will never return it; it throws on an error that may pass.
-     * `fetchThread` is `(threadId)` → its `thread` event, and throws when Discord does not return it.
+     * `fetchThread` is `(threadId)` → its `thread` event, and throws when Discord does not return it. `roleId` is
+     * `()` → the id of the role Discord gave the bot, or null.
      */
-    connected: ({ id, at, fetch = null, fetchThread: readThread = null }) => {
+    connected: ({ id, at, fetch = null, fetchThread: readThread = null, roleId = () => null }) => {
       selfId = id;
       liveSince = at;
       fetchImages = fetch;
       fetchThread = readThread;
+      selfRoleId = roleId;
     },
 
     /** The gateway dropped. A resume replays missed events before it reports, so nothing is answered until `connected`. */
@@ -699,8 +837,8 @@ const createBotCore = ({
 
     /**
      * @param {Object} event - A normalized event
-     * @param {Function} [post] - `(actions)` performs a message's actions. The player's next message waits for it,
-     *   so that message sees the thread and the posts it made
+     * @param {Function} [post] - `(actions)` performs a message's actions. The player's next message and the thread's
+     *   wait for it, so they see the thread and the posts it made
      * @returns {Promise<Object[]>} The actions to perform, or the ones `post` performed
      */
     handle: async (event, post = async () => {}) => {
@@ -717,7 +855,7 @@ const createBotCore = ({
             ...waiting.get(event.id), content: event.content, images: event.images ?? [], moreImages: event.moreImages ?? 0
           });
         }
-        DiscordHelpLog.edit(event.id, event.content, (stored) => keptReadings(stored, attached));
+        DiscordHelpLog.edit(event.id, event.content, attached.total, (stored) => keptReadings(stored, attached));
         await past.reembed(event.id);
         // An edited pair question waits for a new check.
         await screenPastAnswers();
@@ -735,8 +873,8 @@ const createBotCore = ({
 /**
  * Perform a core's actions through a Discord port.
  *
- * Every post may ping only the user the action names, and never the player it replies to. A reply that cannot
- * go in its thread is posted in the channel, on the message.
+ * Every post may ping only the user the action names, and the player when the action says so. A reply that cannot
+ * go in its thread is posted in the channel, on the message. A hand-off or a decline marks its thread.
  *
  * @param {Object[]} actions - From `handle`
  * @param {Object} port
@@ -775,7 +913,9 @@ const perform = async (actions, port, { botId, now = () => new Date(), log = con
       continue;
     }
     if (action.type !== 'reply') continue;
-    const allowedMentions = { parse: [], users: action.mentionUserId ? [action.mentionUserId] : [], repliedUser: false };
+    const allowedMentions = {
+      parse: [], users: [action.pingPlayer ? action.playerId : null, action.mentionUserId].filter(Boolean), repliedUser: false
+    };
     let threadId = unopened.has(action.threadId) ? null : action.threadId;
     for (const [index, content] of action.parts.entries()) {
       let posted = null;
@@ -809,6 +949,7 @@ const perform = async (actions, port, { botId, now = () => new Date(), log = con
         createdAt
       });
     }
+    if (action.kind === 'handoff' || action.kind === 'decline') DiscordThread.markHandedOff(action.threadId ?? action.channelId);
   }
 };
 

@@ -101,11 +101,14 @@ const readBack = async (channel, oldest) => {
   return { messages, from: new Date(messages[messages.length - 1].createdTimestamp).toISOString(), until: untilOf(), capped: true };
 };
 
-/** After a fresh connect: log what was missed, drop logged messages deleted meanwhile (Q45), and refresh the threads. */
-const reconcileMissed = async ({ client, core, channelId, log }) => {
+/**
+ * After a fresh connect: log what was missed, drop logged messages deleted meanwhile (Q45), and refresh the threads.
+ * `spans` is what the log held before the connect: a message that came since is no end of what was missed.
+ */
+const reconcileMissed = async ({ client, core, channelId, log, spans: logged }) => {
   const channel = await client.channels.fetch(channelId);
   const { threads } = await channel.threads.fetchActive();
-  const spans = new Map(DiscordHelpLog.spans().map((span) => [span.channelId, span]));
+  const spans = new Map(logged.map((span) => [span.channelId, span]));
   const targets = new Map([[channel.id, channel], ...threads]);
   for (const id of [...spans.keys(), ...DiscordThread.activeIds()]) if (!targets.has(id)) targets.set(id, null);
 
@@ -206,12 +209,16 @@ const startGateway = async ({ core, token, settings, log = console.log }) => {
 
   const fetchThread = async (id) => readThread(client, await client.channels.fetch(id));
 
+  /** The role Discord made for the bot when it joined; the mention menu offers it beside the account. */
+  const roleId = () => client.channels.cache.get(settings().channelId)?.guild.roles.botRoleFor(client.user)?.id ?? null;
+
   // A resume replays missed events, deletes included; a fresh session replays nothing, so it reconciles.
   let reading = null;
   let readingFresh = false;
   let freshWaiting = false;
   const live = (fresh) => {
-    core.connected({ id: client.user?.id ?? null, at: Date.now(), fetch: fetchImages, fetchThread });
+    const spans = DiscordHelpLog.spans();
+    core.connected({ id: client.user?.id ?? null, at: Date.now(), fetch: fetchImages, fetchThread, roleId });
     const { channelId } = settings();
     if (!channelId || !client.user) return;
     if (reading) {
@@ -220,7 +227,7 @@ const startGateway = async ({ core, token, settings, log = console.log }) => {
       return;
     }
     readingFresh = fresh;
-    reading = (fresh ? reconcileMissed : logMissed)({ client, core, channelId, log })
+    reading = (fresh ? reconcileMissed : logMissed)({ client, core, channelId, log, spans })
       .catch((error) => log(`Discord bot: could not read missed history (${error.message}).`))
       .finally(() => {
         reading = null;

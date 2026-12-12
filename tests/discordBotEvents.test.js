@@ -25,6 +25,16 @@ const discordMessage = (attachments, extra = {}) => ({
 const urlsOf = (event) => event.images.map(({ url }) => url.split('/').pop());
 
 describe('the gateway message mapping', () => {
+  it('names who wrote the message a reply is to, and nobody for a forward or one Discord did not send', () => {
+    const replyToAuthor = (type, repliedUser) => messageEvent(discordMessage([], {
+      reference: { type, messageId: '900000000000000000' }, mentions: { repliedUser }
+    })).replyToAuthorId;
+
+    expect([replyToAuthor(0, { id: '323456789012345678' }), replyToAuthor(0, null), replyToAuthor(1, { id: '323456789012345678' })])
+      .toEqual(['323456789012345678', null, null]);
+    expect(messageEvent(discordMessage([])).replyToAuthorId).toBeNull();
+  });
+
   it('keeps each supported image type, with its attachment id, URL and content type', () => {
     const event = messageEvent(discordMessage([
       file('a.jpg', { contentType: 'image/jpeg' }),

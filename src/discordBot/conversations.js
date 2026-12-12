@@ -1,18 +1,21 @@
 const DiscordHelpLog = require('../models/DiscordHelpLog');
 const DiscordReply = require('../models/DiscordReply');
 const { MINUTE_MS } = require('../config/time');
-const { isEmptyRow } = require('./images');
+const { isEmptyRow, shownTranscription } = require('./images');
 
 /**
  * Conversations (Q13, Q26, Q42), derived from stored rows only, so a restart rebuilds them as they were.
  *
- * A conversation is one player's side of one channel or thread: their messages, the bot's posts to them, and
+ * In the channel, a conversation is one player's side: their messages, the bot's posts to them, and
  * the user's messages that reply to either or mention them. It runs while each message comes within
  * `CONVERSATION_GAP_MS` of the one before. A Discord reply to a bot post to the player joins that post's
  * conversation at any age. Once the user is in a conversation, it is the user's, and the bot stays out.
  *
- * A thread is one conversation for its asker, with no time limit: the message it was started on, the asker's
- * messages, and the bot's posts to them. A channel message that belongs to a thread is in that one alone.
+ * A thread is one conversation of everyone in it, with no time limit: the message it was started on, every post
+ * in it, and the channel messages that belong to it. From the user's first message there the thread is held.
+ *
+ * The models get each earlier message with who wrote it: `asker`, `member`, `user` or `bot`. In the channel the
+ * player is the asker.
  */
 
 const CONVERSATION_GAP_MS = 10 * MINUTE_MS;
@@ -47,26 +50,74 @@ const userInOf = (rows) => {
   return (row) => row.role === 'user' || row.toUser === 1 || userReplied.has(row.messageId);
 };
 
-/** Rows as the models get them, without the empty and withheld ones. */
-const readable = (rows) => rows.filter((row) => !isEmptyRow(row) && !isWithheld(row))
-  .map(({ role, content, screen, transcription }) => ({ role, content, screen, transcription }));
+/** A row as the models get it, or null for an empty or withheld one. Images no read stored count as not read. */
+const asShown = ({ messageId, role, content, screen, transcription, imageCount }) => {
+  const shown = { messageId, role, content, screen, transcription: shownTranscription({ transcription, imageCount }) };
+
+  return isWithheld(shown) || (isEmptyRow(shown) && !(shown.transcription?.notRead > 0)) ? null : shown;
+};
+
+/** Rows as the models get them. */
+const readable = (rows) => rows.map(asShown).filter(Boolean);
 
 /**
- * The conversation a player's message belongs to.
+ * Whether the user is in a thread: they posted in it, or replied in the channel to a message that belongs to it.
+ *
+ * @param {string} threadId - A thread, or a channel message that may get one
+ * @param {string|null} userId - The user's account id from the setting
+ * @returns {boolean}
+ */
+const isThreadHeld = (threadId, userId) => DiscordHelpLog.threadSide(threadId, userId).some(({ authorId }) => authorId === userId);
+
+/**
+ * The conversation of a thread, as a message in it sees it: the question, then the newest posts before the
+ * message. The bot post it replies to comes along when it is older than those.
  *
  * @param {Object} message
- * @param {string} message.channelId - The channel, or the thread
+ * @param {string} message.id
+ * @param {string|null} message.replyTo - The message it is a Discord reply to
+ * @param {number} message.createdAt - Epoch milliseconds
+ * @param {{ threadId: string, askerId: string|null }} thread
+ * @param {string|null} userId - The user's account id from the setting
+ * @returns {{ messageId: string, role: 'asker'|'member'|'user'|'bot', content: string, screen: string|null,
+ *   transcription: { images: string[], notRead: number }|null }[]} What the check sees, oldest first, without
+ *   withheld messages
+ */
+const threadConversation = ({ id, replyTo, createdAt }, { threadId, askerId }, userId) => {
+  const sentAt = new Date(createdAt).toISOString();
+  const roleOf = ({ authorId, isBot }) => {
+    if (isBot) return 'bot';
+    if (authorId === userId) return 'user';
+    return authorId === askerId ? 'asker' : 'member';
+  };
+  const rows = DiscordHelpLog.threadSide(threadId, userId)
+    .map((row) => ({ ...row, role: roleOf(row) }))
+    // The bot or the user may have posted while this message waited its turn.
+    .filter((row) => row.messageId !== id && (row.role === 'bot' || row.role === 'user' || row.createdAt < sentAt));
+  // On one of the bot's inline answers, the question is the message it answered.
+  const askedIn = DiscordReply.get(threadId)?.playerMessageId ?? threadId;
+  const posts = readable(rows.filter((row) => row.messageId !== askedIn));
+  const newest = posts.slice(-THREAD_CONTEXT_MESSAGES);
+  const quoted = posts.slice(0, -THREAD_CONTEXT_MESSAGES).filter((row) => row.role === 'bot' && row.messageId === replyTo);
+
+  return [...readable(rows.filter((row) => row.messageId === askedIn)), ...quoted, ...newest.slice(quoted.length)];
+};
+
+/**
+ * The conversation a player's channel message belongs to, when it belongs to no thread.
+ *
+ * @param {Object} message
+ * @param {string} message.channelId
  * @param {string} message.authorId - The player
  * @param {string|null} message.replyTo - The message it is a Discord reply to
  * @param {number} message.createdAt - Epoch milliseconds
  * @param {string|null} userId - The user's account id from the setting
- * @param {string|null} [threadId] - The thread whose asker sent it, there or in the channel
- * @returns {{ held: boolean, earlier: { role: 'player'|'bot', content: string, screen: string|null,
- *   transcription: { images: string[], notRead: number }|null }[] }|null}
+ * @returns {{ held: boolean, earlier: { messageId: string, role: 'asker'|'user'|'bot', content: string,
+ *   screen: string|null, transcription: { images: string[], notRead: number }|null }[] }|null}
  *   Null when the message starts fresh; `held` when the user is in it; `earlier` is what the check sees, oldest
  *   first, without withheld messages
  */
-const conversationOf = ({ channelId, authorId, replyTo, createdAt }, userId, threadId = null) => {
+const conversationOf = ({ channelId, authorId, replyTo, createdAt }, userId) => {
   const botPost = replyTo ? DiscordReply.get(replyTo) : undefined;
   const replied = botPost?.channelId === channelId ? botPost : undefined;
   if (replyTo && !replied) {
@@ -78,24 +129,10 @@ const conversationOf = ({ channelId, authorId, replyTo, createdAt }, userId, thr
   const ownReply = replied?.playerId === authorId;
   // A reply to the bot's answer to another player brings that answer along.
   const quotedText = replied && !ownReply ? DiscordHelpLog.get(replied.messageId)?.content : null;
-  const quoted = quotedText ? [{ role: 'bot', content: quotedText, screen: null, transcription: null }] : [];
+  const quoted = quotedText ? [{ messageId: replied.messageId, role: 'bot', content: quotedText, screen: null, transcription: null }] : [];
   const sentAt = new Date(createdAt).toISOString();
-  if (threadId !== null) {
-    // The bot may have posted, or the user stepped in, while this message waited its turn.
-    const rows = DiscordHelpLog.playerSide({ channelId: threadId, playerId: authorId, userId, before: null })
-      .filter((row) => row.role !== 'player' || row.createdAt < sentAt);
-    // On one of the bot's inline answers, the question is the message it answered.
-    const askedIn = DiscordReply.get(threadId)?.playerMessageId ?? threadId;
-    const question = rows.filter((row) => row.messageId === askedIn);
-    const posts = rows.filter((row) => row.messageId !== askedIn);
-
-    return {
-      held: rows.some(userInOf(rows)),
-      earlier: [...readable(question), ...quoted, ...readable(posts).slice(quoted.length - THREAD_CONTEXT_MESSAGES)]
-    };
-  }
-
   const rows = DiscordHelpLog.playerSide({ channelId, playerId: authorId, userId, before: sentAt });
+  const asAsker = (row) => (row.role === 'player' ? { ...row, role: 'asker' } : row);
   const runs = runsOf(rows);
   const latest = runs[runs.length - 1];
   const recent = latest && createdAt - Date.parse(latest[latest.length - 1].createdAt) <= CONVERSATION_GAP_MS ? latest : [];
@@ -107,8 +144,8 @@ const conversationOf = ({ channelId, authorId, replyTo, createdAt }, userId, thr
 
   return {
     held: run.some(userIn),
-    earlier: [...quoted, ...readable(run).slice(quoted.length - CONTEXT_MESSAGES)]
+    earlier: [...quoted, ...readable(run.map(asAsker)).slice(quoted.length - CONTEXT_MESSAGES)]
   };
 };
 
-module.exports = { CONVERSATION_GAP_MS, conversationOf, runsOf };
+module.exports = { CONVERSATION_GAP_MS, asShown, conversationOf, isThreadHeld, runsOf, threadConversation };

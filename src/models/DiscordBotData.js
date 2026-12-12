@@ -110,7 +110,8 @@ const DiscordBotData = {
     // Before the log rows go, so a thread's last post still dates it.
     let deleted = run(`
       DELETE FROM discord_threads WHERE created_at < @before AND NOT EXISTS (
-        SELECT 1 FROM discord_help_log l WHERE l.channel_id = discord_threads.thread_id AND l.created_at >= @before
+        SELECT 1 FROM discord_help_log l
+        WHERE (l.channel_id = discord_threads.thread_id OR l.thread_id = discord_threads.thread_id) AND l.created_at >= @before
       )
     `, { before });
     // A bot pair goes when its answer's first post does, whenever the 👍 came.

@@ -869,6 +869,7 @@ const apply = (database) => {
   // `transcription` is the image read's JSON `{ images, notRead }`; null when no read stored one. Never the image.
   // `image_read_owed` is 1 while a pair-time read waits for the hourly recheck.
   // `thread_id` names the thread a channel message belongs to when it is not the one the thread was started on.
+  // `image_count` is how many readable images the message has, whether or not a read stored them; null when not known.
   database.exec(`
     CREATE TABLE IF NOT EXISTS discord_help_log (
       message_id TEXT PRIMARY KEY,
@@ -880,19 +881,22 @@ const apply = (database) => {
       screen TEXT CHECK (screen IN ('clean', 'explicit', 'failed')),
       transcription TEXT,
       image_read_owed INTEGER,
-      thread_id TEXT
+      thread_id TEXT,
+      image_count INTEGER
     )
   `);
 
   // Discord help bot: each thread in #help. A thread started on a message has that message's id.
-  // `asker_id` is the player the bot answers there, null for none. /forget-me clears it and the title.
+  // `asker_id` is the player the thread is for, null for none. /forget-me clears it and the title.
+  // `handed_off` is 1 once a hand-off or a decline went in it.
   database.exec(`
     CREATE TABLE IF NOT EXISTS discord_threads (
       thread_id TEXT PRIMARY KEY,
       asker_id TEXT,
       title TEXT,
       archived INTEGER NOT NULL DEFAULT 0,
-      created_at TEXT NOT NULL
+      created_at TEXT NOT NULL,
+      handed_off INTEGER NOT NULL DEFAULT 0
     )
   `);
 

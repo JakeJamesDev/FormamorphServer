@@ -38,6 +38,8 @@ const createNoteKeeper = ({ settings, model, alert, now, log, schedule = unrefTi
 
   const plan = (playerId, lastAt) => {
     clear(playerId);
+    // The bot answers the user's calls, and keeps no note about them.
+    if (playerId === settings().userId) return;
     const delay = Math.max(0, Date.parse(lastAt) + CONVERSATION_GAP_MS - now().getTime());
     timers.set(playerId, schedule(() => {
       timers.delete(playerId);

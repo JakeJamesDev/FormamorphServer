@@ -23,6 +23,7 @@ const messageEvent = (message, { missed = false } = {}) => ({
   authorIsBot: message.author.bot === true,
   content: message.content ?? '',
   replyTo: message.reference?.type === REPLY_REFERENCE ? message.reference.messageId ?? null : null,
+  replyToAuthorId: message.reference?.type === REPLY_REFERENCE ? message.mentions?.repliedUser?.id ?? null : null,
   ...imagesOfMessage(message),
   createdAt: message.createdTimestamp,
   missed

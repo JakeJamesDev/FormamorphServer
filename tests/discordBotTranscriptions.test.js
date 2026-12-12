@@ -165,8 +165,8 @@ describe('a transcription later in the conversation', () => {
     await say(core, 3, { content: 'I restarted it, same thing.' });
 
     expect(model.answers).toHaveLength(2);
-    expect(userTurn(model.answers[1])).toContain(`<earlier from="player">\n${BLOCK}\n</earlier>`);
-    expect(userTurn(model.checks[1])).toContain(`<earlier from="player">\n${BLOCK}\n</earlier>`);
+    expect(userTurn(model.answers[1])).toContain(`<earlier from="asker">\n${BLOCK}\n</earlier>`);
+    expect(userTurn(model.checks[1])).toContain(`<earlier from="asker">\n${BLOCK}\n</earlier>`);
     expect(queries[1]).toBe(`${READING}\nI restarted it, same thing.`);
     // The second turn is read from the log: one image read in all.
     expect(model.reads).toHaveLength(1);
@@ -177,7 +177,7 @@ describe('a transcription later in the conversation', () => {
     await say(core, 1, { content: 'LM Studio will not connect, see the screenshot', images: [SHOT] });
     await say(core, 3, { content: 'I restarted it, same thing.' });
 
-    expect(userTurn(model.answers[1])).toContain(`<earlier from="player">\nLM Studio will not connect, see the screenshot\n${BLOCK}\n</earlier>`);
+    expect(userTurn(model.answers[1])).toContain(`<earlier from="asker">\nLM Studio will not connect, see the screenshot\n${BLOCK}\n</earlier>`);
   });
 
   it('goes into the note input after the member line', async () => {

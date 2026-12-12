@@ -20,12 +20,13 @@ const DiscordHelpLog = {
    * @param {string} row.content
    * @param {string|null} row.replyTo - The message it is a Discord reply to
    * @param {string} row.createdAt - ISO instant
+   * @param {number} [row.imageCount] - How many readable images it has
    */
-  record: ({ messageId, channelId, authorId, content, replyTo, createdAt }) => {
+  record: ({ messageId, channelId, authorId, content, replyTo, createdAt, imageCount = 0 }) => {
     db.prepare(`
-      INSERT OR IGNORE INTO discord_help_log (message_id, channel_id, author_id, content, reply_to, created_at)
-      VALUES (?, ?, ?, ?, ?, ?)
-    `).run(messageId, channelId, authorId, content, replyTo ?? null, createdAt);
+      INSERT OR IGNORE INTO discord_help_log (message_id, channel_id, author_id, content, reply_to, created_at, image_count)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `).run(messageId, channelId, authorId, content, replyTo ?? null, createdAt, imageCount);
   },
 
   /**
@@ -44,9 +45,10 @@ const DiscordHelpLog = {
    *
    * @param {string} messageId
    * @param {string} content - The new text
+   * @param {number} imageCount - How many readable images it has now
    * @param {Function} reconcile - `(transcription)` → the transcription the edit leaves
    */
-  edit: (messageId, content, reconcile) => {
+  edit: (messageId, content, imageCount, reconcile) => {
     const row = db.prepare(`
       SELECT content, screen, transcription FROM discord_help_log
       WHERE message_id = ? AND NOT EXISTS (SELECT 1 FROM discord_replies WHERE player_message_id = ?)
@@ -55,8 +57,8 @@ const DiscordHelpLog = {
     const before = parseTranscription(row.transcription);
     const after = reconcile(before);
     const readingsChanged = JSON.stringify(before?.images ?? []) !== JSON.stringify(after?.images ?? []);
-    db.prepare('UPDATE discord_help_log SET content = ?, transcription = ?, screen = ? WHERE message_id = ?').run(
-      content, after ? JSON.stringify(after) : null, row.content === content && !readingsChanged ? row.screen : null, messageId
+    db.prepare('UPDATE discord_help_log SET content = ?, image_count = ?, transcription = ?, screen = ? WHERE message_id = ?').run(
+      content, imageCount, after ? JSON.stringify(after) : null, row.content === content && !readingsChanged ? row.screen : null, messageId
     );
   },
 
@@ -136,12 +138,13 @@ const DiscordHelpLog = {
   /**
    * @param {string} messageId
    * @returns {{ messageId: string, channelId: string, authorId: string, content: string, replyTo: string|null,
-   *   createdAt: string, screen: string|null, transcription: { images: string[], notRead: number }|null }|undefined}
+   *   createdAt: string, screen: string|null, transcription: { images: string[], notRead: number }|null,
+   *   imageCount: number|null }|undefined}
    */
   get: (messageId) => {
     const row = db.prepare(`
       SELECT message_id AS messageId, channel_id AS channelId, author_id AS authorId, content, reply_to AS replyTo,
-        created_at AS createdAt, screen, transcription
+        created_at AS createdAt, screen, transcription, image_count AS imageCount
       FROM discord_help_log WHERE message_id = ?
     `).get(messageId);
 
@@ -185,26 +188,28 @@ const DiscordHelpLog = {
    * them, and the user's messages that reply to either or mention them. `role` is `player`, `bot` or `user`.
    * A bot post whose log row is gone keeps its time and has null content. `toUser` is 1 on a player message
    * that replies to the user. `screen` is the check's verdict on a player message. `transcription` is the
-   * message's image read, or null.
+   * message's image read, or null, and `imageCount` how many images it has.
    *
    * A thread's side holds the message the thread was started on, the question when that message is the bot's
    * answer, and the channel messages that belong to it. A channel's side leaves the last out, and a message a
-   * thread was started on, unless the bot answered them in the channel.
+   * thread was started on, unless the bot answered them in the channel. A mention counts in a user's message that
+   * belongs to no thread.
    *
    * @param {Object} query
    * @param {string} query.channelId - The channel, or the thread
    * @param {string} query.playerId
    * @param {string|null} query.userId - The user's account id from the setting
-   * @param {string|null} query.before - ISO instant, exclusive; null reads to the newest row
+   * @param {string} query.before - ISO instant, exclusive
    * @returns {{ messageId: string, role: string, content: string|null, replyTo: string|null, toUser: number,
-   *   createdAt: string, screen: string|null, transcription: { images: string[], notRead: number }|null }[]}
+   *   createdAt: string, screen: string|null, transcription: { images: string[], notRead: number }|null,
+   *   imageCount: number|null }[]}
    */
   playerSide: ({ channelId, playerId, userId, before }) => withParsed(db.prepare(`
     WITH bot AS (
       SELECT message_id, created_at FROM discord_replies
       WHERE player_id = @playerId AND (channel_id = @channelId OR message_id = @channelId)
     ), player AS (
-      SELECT message_id, content, reply_to, created_at, screen, transcription FROM discord_help_log log
+      SELECT message_id, content, reply_to, created_at, screen, transcription, image_count FROM discord_help_log log
       WHERE author_id = @playerId AND (
         message_id IN (@channelId, (SELECT player_message_id FROM discord_replies WHERE message_id = @channelId))
         OR thread_id = @channelId OR (channel_id = @channelId AND (
@@ -213,21 +218,46 @@ const DiscordHelpLog = {
         ))
       )
     ), user_side AS (
-      SELECT message_id, content, reply_to, created_at, transcription FROM discord_help_log
+      SELECT message_id, content, reply_to, created_at, transcription, image_count, thread_id FROM discord_help_log
       WHERE channel_id = @channelId AND author_id = @userId
     )
     SELECT * FROM (
       SELECT message_id AS messageId, 'player' AS role, content, reply_to AS replyTo,
-        reply_to IN (SELECT message_id FROM user_side) AS toUser, created_at AS createdAt, screen, transcription
+        reply_to IN (SELECT message_id FROM user_side) AS toUser, created_at AS createdAt, screen, transcription,
+        image_count AS imageCount
       FROM player
       UNION ALL
-      SELECT bot.message_id, 'bot', log.content, NULL, 0, bot.created_at, NULL, NULL FROM bot LEFT JOIN discord_help_log log USING (message_id)
+      SELECT bot.message_id, 'bot', log.content, NULL, 0, bot.created_at, NULL, NULL, NULL FROM bot LEFT JOIN discord_help_log log USING (message_id)
       UNION ALL
-      SELECT message_id, 'user', content, reply_to, 0, created_at, NULL, transcription FROM user_side
+      SELECT message_id, 'user', content, reply_to, 0, created_at, NULL, transcription, image_count FROM user_side
       WHERE reply_to IN (SELECT message_id FROM player) OR reply_to IN (SELECT message_id FROM bot)
-        OR instr(content, '<@' || @playerId || '>') > 0 OR instr(content, '<@!' || @playerId || '>') > 0
-    ) WHERE @before IS NULL OR createdAt < @before ORDER BY createdAt
+        OR (thread_id IS NULL AND (instr(content, '<@' || @playerId || '>') > 0 OR instr(content, '<@!' || @playerId || '>') > 0))
+    ) WHERE createdAt < @before ORDER BY createdAt
   `).all({ channelId, playerId, userId, before })),
+
+  /**
+   * Every logged message of a thread, oldest first: the posts in it, the message it was started on, the question
+   * when that message is the bot's answer, the channel messages that belong to it, and the user's channel replies
+   * to any of those, also from before the thread existed.
+   *
+   * @param {string} threadId - A thread, or a channel message that may get one
+   * @param {string|null} userId - The user's account id from the setting
+   * @returns {{ messageId: string, authorId: string, isBot: boolean, content: string, createdAt: string,
+   *   screen: string|null, transcription: { images: string[], notRead: number }|null, imageCount: number|null }[]}
+   */
+  threadSide: (threadId, userId) => withParsed(db.prepare(`
+    WITH started AS (
+      SELECT @threadId AS message_id
+      UNION SELECT player_message_id FROM discord_replies WHERE message_id = @threadId
+      UNION SELECT message_id FROM discord_help_log WHERE thread_id = @threadId
+    )
+    SELECT message_id AS messageId, author_id AS authorId, content, created_at AS createdAt, screen, transcription,
+      image_count AS imageCount, message_id IN (SELECT message_id FROM discord_replies) AS isBot
+    FROM discord_help_log
+    WHERE channel_id = @threadId OR message_id IN (SELECT message_id FROM started)
+      OR (author_id = @userId AND reply_to IN (SELECT message_id FROM started))
+    ORDER BY created_at, CAST(message_id AS INTEGER)
+  `).all({ threadId, userId })).map((row) => ({ ...row, isBot: row.isBot === 1 })),
 
   /**
    * What a player's note reads, across #help and its threads, oldest first: their messages except those the

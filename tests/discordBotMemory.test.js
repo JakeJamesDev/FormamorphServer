@@ -845,18 +845,24 @@ describe('withheld text (Q45)', () => {
       expect(userTurn(model.answers[1])).not.toContain('BROKEN');
     });
 
-    it('lets the check read a message no check sorted, and keeps it from the answer', async () => {
+    it.each([
+      ['clean', 'UNCHECKED text sent while paused', true],
+      ['explicit', 'UNCHECKED and EXPLICIT text sent while paused', false],
+      ['failed', 'UNCHECKED and BROKEN text sent while paused', false]
+    ])('checks a message no check sorted before the answer, which reads it only when it is clean (%s)', async (screen, content, read) => {
       const model = fakeModel({ verdict: judging });
       const { core } = makeCore(model);
       await say(core, 1);
       await command(core, 'pause');
-      await say(core, 2, { content: 'UNCHECKED text sent while paused' });
+      const paused = await say(core, 2, { content });
+      expect(screenOf(paused.event.id)).toBeNull();
       await command(core, 'resume');
       await say(core, 3, { content: 'Port 1234 is still refused.' });
 
-      expect(userTurn(model.checks[1])).toContain('UNCHECKED');
+      expect(newest(model.checks[2])).toContain(content);
+      expect(screenOf(paused.event.id)).toBe(screen);
       expect(userTurn(model.answers[1])).toContain('How do I connect LM Studio');
-      expect(userTurn(model.answers[1])).not.toContain('UNCHECKED');
+      expect(userTurn(model.answers[1]).includes('UNCHECKED')).toBe(read);
     });
 
     /** A model whose check sees each text in `edits` edited, in turn, into the next one while it runs. */
@@ -902,9 +908,10 @@ describe('withheld text (Q45)', () => {
       const thanks = await say(core, 2, { content: 'Great, thanks for the help!' });
       expect(screenOf(thanks.event.id)).toBe('clean');
       await core.handle({ type: 'edit', id: thanks.event.id, content: 'EXPLICIT edited in' });
+      expect(screenOf(thanks.event.id)).toBeNull();
       await say(core, 3, { content: 'Port 1234 is still refused.' });
 
-      expect(screenOf(thanks.event.id)).toBeNull();
+      expect(screenOf(thanks.event.id)).toBe('explicit');
       expect(userTurn(model.answers.at(-1))).not.toContain('EXPLICIT');
     });
 

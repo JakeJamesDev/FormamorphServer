@@ -71,6 +71,14 @@ const keptReadings = (stored, { ids, total }) => {
 const isEmptyRow = ({ content, transcription }) => !String(content ?? '').trim() && !hasReadings(transcription);
 
 /**
+ * The transcription the models see for a logged message: the stored one, or a count of its images no read stored.
+ *
+ * @param {{ transcription: { images: string[], notRead: number }|null, imageCount?: number|null }} row
+ * @returns {{ images: string[], notRead: number }|null}
+ */
+const shownTranscription = ({ transcription, imageCount }) => transcription ?? (imageCount > 0 ? { images: [], notRead: imageCount } : null);
+
+/**
  * A message's typed text with its transcription, as plain text for search and embedding.
  *
  * @param {string} content
@@ -128,4 +136,4 @@ const readImages = async ({ model, modelId, images, moreImages, record, log = ()
   };
 };
 
-module.exports = { MAX_IMAGE_BYTES, MAX_IMAGE_SIDE, hasReadings, imagesOf, isEmptyRow, keptReadings, readImages, withTranscription };
+module.exports = { MAX_IMAGE_BYTES, MAX_IMAGE_SIDE, hasReadings, imagesOf, isEmptyRow, keptReadings, readImages, shownTranscription, withTranscription };

@@ -134,8 +134,8 @@ describe('which messages the core answers', () => {
     expect(actions).toEqual([
       { type: 'openThread', channelId: HELP, messageId: event.id, playerId: PLAYER, name: 'LM Studio connection' },
       {
-        type: 'reply', channelId: HELP, messageId: event.id, threadId: event.id, playerId: PLAYER,
-        parts: ['Open **Settings**, then **Models**.'], mentionUserId: null
+        type: 'reply', kind: 'answer', channelId: HELP, messageId: event.id, threadId: event.id, playerId: PLAYER,
+        parts: ['Open **Settings**, then **Models**.'], mentionUserId: null, pingPlayer: false
       }
     ]);
     expect(model.checks).toHaveLength(1);
@@ -599,8 +599,8 @@ describe('the worth-answering check', () => {
     const actions = repliesIn(await core.handle(event));
 
     expect(actions).toEqual([{
-      type: 'reply', channelId: HELP, messageId: event.id, threadId: event.id, playerId: PLAYER,
-      parts: [`${FIXED_REPLIES.handoff} <@${USER}>`], mentionUserId: USER
+      type: 'reply', kind: 'handoff', channelId: HELP, messageId: event.id, threadId: event.id, playerId: PLAYER,
+      parts: [`${FIXED_REPLIES.handoff} <@${USER}>`], mentionUserId: USER, pingPlayer: false
     }]);
     expect(model.answers).toHaveLength(0);
     const { posts } = await performed(actions);
@@ -615,8 +615,8 @@ describe('the worth-answering check', () => {
     const actions = repliesIn(await core.handle(event));
 
     expect(actions).toEqual([{
-      type: 'reply', channelId: HELP, messageId: event.id, threadId: event.id, playerId: PLAYER,
-      parts: [`${FIXED_REPLIES.decline} <@${USER}>`], mentionUserId: USER
+      type: 'reply', kind: 'decline', channelId: HELP, messageId: event.id, threadId: event.id, playerId: PLAYER,
+      parts: [`${FIXED_REPLIES.decline} <@${USER}>`], mentionUserId: USER, pingPlayer: false
     }]);
     expect(actions[0].parts[0]).not.toContain('\n');
     expect(model.checks[0].messages[0].content).toContain('undressed');

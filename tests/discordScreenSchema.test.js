@@ -6,6 +6,7 @@ const Database = require('better-sqlite3');
 const step = require('../src/schema/steps/discordScreen');
 const transcriptionStep = require('../src/schema/steps/discordTranscription');
 const threadIdStep = require('../src/schema/steps/discordThreadId');
+const threadCallsStep = require('../src/schema/steps/discordThreadCalls');
 const owedStep = require('../src/schema/steps/discordImageReadOwed');
 
 /** The #help log and reply counts as a live server holds them before the check's verdict had a column. */
@@ -70,6 +71,25 @@ describe('the discordThreadId step', () => {
     expect(threadIdStep.apply(database)).toBe(true);
     expect(database.prepare('SELECT thread_id FROM discord_help_log').get()).toEqual({ thread_id: null });
     expect(threadIdStep.apply(database)).toBe(false);
+  });
+});
+
+describe('the discordThreadCalls step', () => {
+  it('gives each stored thread no hand-off and each logged message an unknown image count, once', () => {
+    const database = new Database(':memory:');
+    database.exec(LEGACY_SQL);
+    database.exec(`
+      CREATE TABLE discord_threads (
+        thread_id TEXT PRIMARY KEY, asker_id TEXT, title TEXT, archived INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL
+      );
+      INSERT INTO discord_threads (thread_id, created_at) VALUES ('t', '2026-12-01');
+      INSERT INTO discord_help_log VALUES ('m', 'c', 'p', 'text', NULL, '2026-12-01');
+    `);
+
+    expect(threadCallsStep.apply(database)).toBe(true);
+    expect(database.prepare('SELECT handed_off FROM discord_threads').get()).toEqual({ handed_off: 0 });
+    expect(database.prepare('SELECT image_count FROM discord_help_log').get()).toEqual({ image_count: null });
+    expect(threadCallsStep.apply(database)).toBe(false);
   });
 });
 

@@ -137,8 +137,10 @@ These change the Discord Help Bot spec: HB-Q6 (inline replies), HB-Q13 and HB-Q4
 - **Failure.** If the thread cannot open, she replies inline, as today, and logs the error. That answer has the rating buttons and no Mark solved. A 👍 on it from the player or the operator makes a bot pair, as today.
 - **The asker.** The author of the message the thread was started on. For a thread on one of Morphie's inline answers, the player that answer was for. For a thread on another bot's message, or with no such message, its creator. A thread the operator started on their own message, or with no message, has no asker, and she answers there only when called.
 - **Thread conversation.** It holds the question, every post in the thread, and channel messages that belong to it (Q5, Q17). It has no time limit. The answer model gets the question plus the newest posts, up to 20, each labeled as the asker, another member, the operator, or Morphie.
-- **Held.** A thread is held from the operator's first post in it. It is derived from rows, so it survives a restart.
-- **A called answer** goes through the same check, and counts toward the limits of the member who called.
+- **Held.** A thread is held from the operator's first post in it. It is derived from rows, so it survives a restart. If the operator posts while she is still writing an uncalled answer, she drops it and gives the limit slot back. When the operator's channel Reply made a pair before the thread existed, the pair stays and the thread counts as held.
+- **A called answer** goes through the same check, and counts toward the limits of the member who called. A mention of her account or of her own bot role is a call; @everyone and other roles are not. A call skips the short-message bar. When it asks nothing itself, the check and the answer take the thread's open question.
+- **The operator's call** in a thread gets one answer in the same way. It uses no limit slot and writes no player note, and a hand-off verdict on it posts the line without a ping. An operator's call in the channel with no thread stays unanswered, as today.
+- **A Reply to an older thread's message.** Only the asker's own Reply in the channel goes to that thread. Another member's Reply there is their own channel message, also when it mentions her.
 - **One at a time.** One player's channel messages are handled in order. A message the player sends before her first post in the new thread belongs to that thread, so a question sent as two messages does not open two threads. No model decides this. Only later messages join: each still gets its own check, and can get its own answer in that thread. If the first message got silence and the second gets the answer, the thread opens on the second, and the first stays out of it.
 - **Archive state** comes from Discord's thread events and is stored with the thread. She never reopens an archived thread only to edit or react in it.
 - **A deleted thread** arrives as its own event. It counts as the deletion of every logged post in it.
@@ -156,11 +158,12 @@ These change the Discord Help Bot spec: HB-Q6 (inline replies), HB-Q13 and HB-Q4
 ### The check
 
 - The check's output gains `title`: a short name for the problem, at most 60 characters, with no names, links or mentions. A longer title is cut at a word. An empty title, or one with a mention or a link, falls back to the fixed name, "Help from Morphie".
-- After a hand-off, a hand-off verdict on an uncalled post is silence (Q21).
+- An explicit decline pings the operator too, so it counts as the thread's one hand-off. After either one, a hand-off or explicit verdict on an uncalled post is silence (Q21).
 
 ### Screening
 
 - No player text reaches the answer model or a summary unless a check read it as clean. Posts that got no check (other members' posts, and posts in a held thread) are checked when they are first needed. Explicit and failed ones stay out.
+- For an answer, such a check reads only the post's text. Its images are marked as not read, and only a summary reads them later.
 - A summary reads the transcriptions of images. An image with none is read first, with the gates of a pair-time read.
 
 ### Buttons
