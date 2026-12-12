@@ -43,6 +43,16 @@ const runsOf = (rows) => {
   return runs;
 };
 
+/** The run a message sent at `at` (epoch milliseconds) continues, or no rows when the last one is too old. */
+const currentRun = (runs, at) => {
+  const latest = runs[runs.length - 1];
+
+  return latest && at - Date.parse(latest[latest.length - 1].createdAt) <= CONVERSATION_GAP_MS ? latest : [];
+};
+
+/** A player's row in the channel, where the player is the asker. */
+const asAsker = (row) => (row.role === 'player' ? { ...row, role: 'asker' } : row);
+
 /** A test of whether the user is in a conversation at a row: their message, a reply to them, or one they replied to. */
 const userInOf = (rows) => {
   const userReplied = new Set(rows.filter((row) => row.role === 'user').map((row) => row.replyTo));
@@ -132,10 +142,8 @@ const conversationOf = ({ channelId, authorId, replyTo, createdAt }, userId) => 
   const quoted = quotedText ? [{ messageId: replied.messageId, role: 'bot', content: quotedText, screen: null, transcription: null }] : [];
   const sentAt = new Date(createdAt).toISOString();
   const rows = DiscordHelpLog.playerSide({ channelId, playerId: authorId, userId, before: sentAt });
-  const asAsker = (row) => (row.role === 'player' ? { ...row, role: 'asker' } : row);
   const runs = runsOf(rows);
-  const latest = runs[runs.length - 1];
-  const recent = latest && createdAt - Date.parse(latest[latest.length - 1].createdAt) <= CONVERSATION_GAP_MS ? latest : [];
+  const recent = currentRun(runs, createdAt);
   const run = ownReply ? runs.find((each) => each.some((row) => row.messageId === replied.messageId)) ?? [] : recent;
   // The user's later reply to a message of a run holds that run too, whatever its time.
   const userIn = userInOf(rows);
@@ -148,4 +156,18 @@ const conversationOf = ({ channelId, authorId, replyTo, createdAt }, userId) => 
   };
 };
 
-module.exports = { CONVERSATION_GAP_MS, asShown, conversationOf, isThreadHeld, runsOf, threadConversation };
+/**
+ * The player's own channel messages right before a message that starts fresh: what an ignored player posted before
+ * they called the bot (Q33).
+ *
+ * @param {Object} message - As `conversationOf` takes it
+ * @param {string|null} userId - The user's account id from the setting
+ * @returns {Object[]} Oldest first, in the shape of `earlier`, without withheld messages
+ */
+const messagesBefore = ({ channelId, authorId, createdAt }, userId) => {
+  const rows = DiscordHelpLog.playerSide({ channelId, playerId: authorId, userId, before: new Date(createdAt).toISOString() });
+
+  return readable(currentRun(runsOf(rows), createdAt).map(asAsker)).slice(-CONTEXT_MESSAGES);
+};
+
+module.exports = { CONVERSATION_GAP_MS, asShown, conversationOf, isThreadHeld, messagesBefore, runsOf, threadConversation };

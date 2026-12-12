@@ -148,11 +148,12 @@ These change the Discord Help Bot spec: HB-Q6 (inline replies), HB-Q13 and HB-Q4
 
 ### Ignored players
 
-- `/ignore-me` is open to every member and registered beside `/forget-me`. It toggles, and replies privately with the new state. It works while the bot is paused.
+- `/ignore-me` is open to every member and registered beside `/forget-me`. It toggles, and replies privately with the new state. It works while the bot is paused. For the operator it stores nothing, and the reply says that she answers them only when called.
 - The setting is one row per ignored player: the Discord id and the time. Turning replies back on deletes the row. It has no end date, and `/forget-me` leaves it.
 - It is tested before the check, the image read and the limits, in the channel and in threads. It also covers threads she is already in.
-- A called answer (Q33) follows every normal rule: it opens a thread in the channel, counts toward the limits, and can hand off. A press on one of her buttons is the player's own act, so it works as for anyone.
-- Turning it on deletes the player's note, and none is written while it is on.
+- A called answer (Q33) follows every normal rule: it opens a thread in the channel, counts toward the limits, and can hand off. A press on one of her buttons is the player's own act, so it works as for anyone. In the channel a call lifts only the ignore: the short-message bar and a held conversation apply as for anyone. Their own earlier messages from the same run (each at most 10 minutes after the one before, the newest 10) are context for it, and each gets its first check then. When she posts, the clean ones join the new thread, so follow-ups, the operator's Reply and a saved answer still have the real question.
+- Turning it on deletes the player's note, and none is written while it is on. An uncalled answer or a note in progress is dropped, and the limit slot is given back. After turning replies back on, a new note can use any logged message, also from before.
+- An ignored player's posts still get their first check, and an image read for a pair, when an answer to someone, a pair or a saved answer needs them.
 - It concerns only replies to that player. She still answers other members in a thread the ignored player started, when they call her.
 
 ### The check

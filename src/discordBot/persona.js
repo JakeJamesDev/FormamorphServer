@@ -128,6 +128,18 @@ const FIXED_REPLIES = Object.freeze({
   decline: "I can't read story text like this here, but a human helper will take a look."
 });
 
+/** The private replies of `/ignore-me`; `kept` is the line `/forget-me` adds for an ignored player (Q35). */
+const IGNORE_REPLIES = Object.freeze({
+  on: [
+    "Okay, I won't reply to your #help messages anymore, and I deleted my note about you. I still log your messages.",
+    'If you need me once, mention me or reply to one of my posts. Run `/ignore-me` again to turn me back on.'
+  ].join(' '),
+  off: "I'm back! I'll reply to your #help messages again. Run `/ignore-me` again if you want me to stop.",
+  operator: "I only answer you when you call me, so there's nothing to turn off.",
+  failed: 'Something went wrong, and nothing changed. Please try again later.',
+  kept: "I still won't reply to you. Run `/ignore-me` if you want me back."
+});
+
 /** The releases the pack's changelog holds, newest first: one line each. */
 const releaseList = (pack) => {
   const lines = (pack.changelog ?? []).map(({ version, tagline }, at) => `- ${version}${at === 0 ? ' (newest)' : ''}: ${tagline}`);
@@ -325,5 +337,5 @@ const imageReadContent = (images) => images.flatMap(({ url }, at) => [
 module.exports = {
   IMAGE_READ_SCHEMA, IMAGE_READ_SYSTEM, imageReadContent, readingBlocks, withReadings,
   NOTE_MAX_CHARS, NOTE_SCHEMA, NOTE_SYSTEM, noteContent, pastAnswerBlock,
-  ANSWER_SCHEMA, CHECK_FLAGS, CHECK_SCHEMA, CHECK_SYSTEM, FIXED_REPLIES, answerSystemPrompt, checkContent, questionContent, quotePlayer
+  ANSWER_SCHEMA, CHECK_FLAGS, CHECK_SCHEMA, CHECK_SYSTEM, FIXED_REPLIES, IGNORE_REPLIES, answerSystemPrompt, checkContent, questionContent, quotePlayer
 };

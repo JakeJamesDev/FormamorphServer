@@ -56,7 +56,7 @@ const DiscordBotData = {
   })(),
 
   /**
-   * `/forget-me` (Q31, Q43, Q44): every row about one player. The user's replies stay, without the question,
+   * `/forget-me` (Q31, Q43, Q44): every row about one player, except an `/ignore-me` setting. The user's replies stay, without the question,
    * the player's mention or a reply link to them; usage rows keep their cost with nothing that links them.
    *
    * @param {string} playerId

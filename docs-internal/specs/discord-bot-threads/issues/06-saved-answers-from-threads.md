@@ -20,6 +20,7 @@ The operator fixes a problem in a thread with a few plain messages. A day later 
 - Marking solved again with nothing new costs no call. A thread gets at most one summary call an hour.
 - The asker's reopening makes it a draft. The operator's reopening rejects it, and the asker cannot bring it back.
 - A summary runs under the check's gates, and a gated or failed one waits.
+- Posts that no check read are checked before a summary or a player note uses them. Since 02 a thread holds many of them, and a note reaches the answer model. A summary also reads the images that 02 marked as not read.
 - Search covers pairs and saved answers in use. In a thread, an operator post and a 👍 no longer make a pair. Existing pairs stay.
 
 The operator cannot approve a draft before 07. Deploy 06, 07 and 08 together.
@@ -38,6 +39,8 @@ Docs: the server doc describes the states and the hourly run. The privacy policy
 - [ ] After the operator removes her ✅, the asker's Mark solved and later posts do not put the answer back in use. A new operator post does.
 - [ ] A paused bot, a reached ceiling and a failed call each write nothing, and the next hourly run writes it.
 - [ ] An explicit post in the thread never reaches the summary call.
+- [ ] An unchecked post that turns out to be explicit reaches no player note.
+- [ ] A screenshot in an unchecked post is read before the summary, and the summary request holds its transcription.
 - [ ] In a thread, neither an operator Reply nor a 👍 makes a pair. Existing pairs are still found.
 
 For you: In the testing setup, run the summary on two or three real threads and read the answers: do they hold the fix and leave out the questions?

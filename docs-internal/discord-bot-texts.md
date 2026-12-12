@@ -12,6 +12,8 @@ Ask here in #help. Morphie answers in a thread on your message, from the Formamo
 
 🧹 **Run `/forget-me`** to delete your messages, your note, and the bot's replies to you. Jake's replies stay, without your messages.
 
+🔕 **Run `/ignore-me`** if you only want help from people. Morphie stops replying to you, and the same command turns it back on.
+
 🔒 Details: <https://formamorph.ai/privacy#discord-bot>
 ```
 

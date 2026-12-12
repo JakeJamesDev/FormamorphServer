@@ -148,7 +148,8 @@ The words the code uses, so a reader and a reviewer mean the same thing by them.
 | **Guide search** | How the Discord bot finds guide sections for a question: a keyword ranking and a MiniLM vector ranking of the help pack's sections, merged by reciprocal rank fusion. The answer model reads more through `read_guide`, which also searches the release notes. |
 | **Past answer** | A `discord_pairs` row: a player's #help message and the user's reply to it (`kind` `user`), or the bot's answer to it while the player or the user gives it a 👍 (`kind` `bot`). Found by vector, below the guide, and through `search_past_answers`. The user's pairs outlive retention; a gone question leaves the reply alone. |
 | **Player note** | The Discord bot's short note per player (`discord_notes`), written by the `check` model once a conversation has been quiet for 10 minutes. The next answer reads it. |
-| **`/forget-me`** | The member command that deletes every Discord bot row about who runs it. Usage rows keep their cost with no player or message id, a help thread keeps its row with no asker and no title, and the user's replies stay without the question. |
+| **`/forget-me`** | The member command that deletes every Discord bot row about who runs it, except an `/ignore-me` setting. Usage rows keep their cost with no player or message id, a help thread keeps its row with no asker and no title, and the user's replies stay without the question. |
+| **`/ignore-me`** | The member command that stops the Discord bot's replies to who runs it, and turns them back on (`discord_ignored_players`). An ignored player's posts are logged and get no check. A call, a mention of the bot or a Reply to its post, still gets one answer. The bot keeps no note about them. |
 
 ## Clients
 

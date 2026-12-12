@@ -68,7 +68,7 @@ shares the checkout, the env file, the database and the `settings` table with th
 3. It loads the stored help pack, or logs `Help pack: none yet` and answers nothing until a sync succeeds.
 4. It reads the newest stable `v*` tag of `JakeJamesDev/formamorph` now and every hour. A new tag loads that tag's `src/lib/formaquestion/helpPack.json`. A failed sync keeps the last pack.
 5. It loads the query model, downloading it on the first start: `Query model: ... loaded.` When the load fails, it logs why and searches the guide by keywords only until the next start.
-6. It connects to Discord and registers `/morphie` to the guild of the setting's `channelId`. With no `channelId` set, it logs that and registers nothing.
+6. It connects to Discord and registers `/morphie`, `/forget-me` and `/ignore-me` to the guild of the setting's `channelId`. With no `channelId` set, it logs that and registers nothing.
 
 **While it runs:**
 
@@ -80,6 +80,7 @@ shares the checkout, the env file, the database and the `settings` table with th
 | 🔎 Guide search | Each question gets the top 5 guide sections by keywords and MiniLM vectors. Sonnet can read more, and the release notes, through its one read-only tool, `read_guide`, for up to 3 rounds. The answer ends with one named wiki link, `📖 Read more: [section heading](<url>)`. The bot writes that line, and the `<>` stops the embed. |
 | 🧵 Threads | Each post about a channel message goes in a public thread. It opens on the player's first message, and messages sent before the bot's first post there join it. The check names the thread after the problem. The player keeps asking in the thread, with no time limit. When a thread cannot open, the bot replies in the channel and logs `could not open a thread`. |
 | 🙋 Who it answers in a thread | The asker. Anyone else, the user included, gets one answer when they mention the bot or Reply to one of its posts. From the user's first post there, or their Reply to the question in the channel, it stays out until such a call. One thread pings the user once, unless someone calls. |
+| 🔕 Ignored players | Any member runs `/ignore-me` to stop the bot's replies to them, and again to turn them back on. Their posts are logged, with no check, image read or limit slot. A mention of the bot or a Reply to one of its posts still gets one answer. In the channel, that answer also reads what they posted just before. The bot keeps no note about them. `/forget-me` keeps the setting. |
 | 🚦 Worth-answering check | Haiku reads each message first. Small talk gets silence. A question that needs a person, or that the guide misses, gets a fixed "not sure" reply that mentions `userId`; explicit story text gets a fixed decline with the same mention. Only the rest reaches Sonnet. |
 | ⏳ Player limits | `limits.perHour` and `limits.perDay` replies per player, per UTC clock hour and UTC day. Over a limit, the bot reacts ⏳ once per window and stays quiet. An image-only message gets one request for the error text per 10 minutes. |
 | 🔌 Reconnects | A message sent while the gateway was down, or replayed by a resume, is logged and never answered. One from before the newest `/forget-me` is not logged, so no erased message comes back. |

@@ -9,10 +9,10 @@ const {
 } = require('discord.js');
 const DiscordHelpLog = require('../models/DiscordHelpLog');
 const DiscordThread = require('../models/DiscordThread');
-const { COMMAND, FORGET_COMMAND, perform } = require('./core');
+const { COMMAND, FORGET_COMMAND, IGNORE_COMMAND, perform } = require('./core');
 const { editEvent, imagesOfMessage, isLastingFetchError, messageEvent, threadEvent, threadOfPacket } = require('./events');
 
-/** The admin command and the member's /forget-me, registered to the bot's one guild. */
+/** The admin command and the members' /forget-me and /ignore-me, registered to the bot's one guild. */
 const commandData = () => [
   new SlashCommandBuilder()
     .setName(COMMAND)
@@ -25,6 +25,11 @@ const commandData = () => [
   new SlashCommandBuilder()
     .setName(FORGET_COMMAND)
     .setDescription('Delete what Morphie stores about you')
+    .setContexts(InteractionContextType.Guild)
+    .toJSON(),
+  new SlashCommandBuilder()
+    .setName(IGNORE_COMMAND)
+    .setDescription('Stop Morphie from replying to you, or turn replies back on')
     .setContexts(InteractionContextType.Guild)
     .toJSON()
 ];
@@ -247,13 +252,13 @@ const startGateway = async ({ core, token, settings, log = console.log }) => {
     log(`Discord bot: connected as ${client.user.tag}.`);
     const { channelId } = settings();
     if (!channelId) {
-      log('Discord bot: no channelId set, so the /morphie command is not registered.');
+      log('Discord bot: no channelId set, so no command is registered.');
       return;
     }
     try {
       const channel = await client.channels.fetch(channelId);
       await channel.guild.commands.set(commandData());
-      log(`Discord bot: /${COMMAND} and /${FORGET_COMMAND} registered to ${channel.guild.name}.`);
+      log(`Discord bot: /${COMMAND}, /${FORGET_COMMAND} and /${IGNORE_COMMAND} registered to ${channel.guild.name}.`);
     } catch (error) {
       log(`Discord bot: could not register the commands (${error.message}).`);
     }
@@ -327,7 +332,7 @@ const startGateway = async ({ core, token, settings, log = console.log }) => {
   }));
 
   client.on(Events.InteractionCreate, async (interaction) => {
-    if (!interaction.isChatInputCommand() || ![COMMAND, FORGET_COMMAND].includes(interaction.commandName)) return;
+    if (!interaction.isChatInputCommand() || ![COMMAND, FORGET_COMMAND, IGNORE_COMMAND].includes(interaction.commandName)) return;
     try {
       const actions = await core.handle({
         type: 'command',

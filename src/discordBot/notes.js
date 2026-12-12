@@ -1,4 +1,5 @@
 const DiscordHelpLog = require('../models/DiscordHelpLog');
+const DiscordIgnoredPlayer = require('../models/DiscordIgnoredPlayer');
 const DiscordNote = require('../models/DiscordNote');
 const DiscordUsage = require('../models/DiscordUsage');
 const { CONVERSATION_GAP_MS } = require('./conversations');
@@ -38,8 +39,8 @@ const createNoteKeeper = ({ settings, model, alert, now, log, schedule = unrefTi
 
   const plan = (playerId, lastAt) => {
     clear(playerId);
-    // The bot answers the user's calls, and keeps no note about them.
-    if (playerId === settings().userId) return;
+    // The bot answers the calls of the user and of ignored players, and keeps no note about them.
+    if (playerId === settings().userId || DiscordIgnoredPlayer.has(playerId)) return;
     const delay = Math.max(0, Date.parse(lastAt) + CONVERSATION_GAP_MS - now().getTime());
     timers.set(playerId, schedule(() => {
       timers.delete(playerId);
@@ -86,8 +87,10 @@ const createNoteKeeper = ({ settings, model, alert, now, log, schedule = unrefTi
       log('Discord bot: the note call returned no note.');
       return;
     }
-    // A /forget-me while the model ran leaves nothing to write about.
-    if (DiscordNote.lastActivity(playerId, null) === null) return;
+    // A /forget-me while the model ran leaves nothing to write about, and an /ignore-me allows no note.
+    if (DiscordNote.lastActivity(playerId, null) === null || DiscordIgnoredPlayer.has(playerId)) return;
+    // The note this one builds on was deleted while the model ran.
+    if (previous && DiscordNote.get(playerId)?.updatedAt !== previous.updatedAt) return;
     DiscordNote.write({ playerId, note, coveredUntil: lastAt, updatedAt: now().toISOString() });
   };
 

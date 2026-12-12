@@ -909,6 +909,14 @@ const apply = (database) => {
     )
   `);
 
+  // Discord help bot: each player who ran /ignore-me. It has no end date, and /forget-me keeps it.
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS discord_ignored_players (
+      player_id TEXT PRIMARY KEY,
+      ignored_at TEXT NOT NULL
+    )
+  `);
+
   // Discord help bot: one note per player, written when a conversation ends. `covered_until` is the newest message it read.
   database.exec(`
     CREATE TABLE IF NOT EXISTS discord_notes (

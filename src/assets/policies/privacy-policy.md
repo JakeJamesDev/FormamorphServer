@@ -152,6 +152,8 @@ Our Discord server has a help bot in the **#help** channel. **The bot is an AI.*
 
 **To delete what the bot stores about you, use `/forget-me` in our Discord server.** It deletes your note, your messages in the log, the bot's replies to you, their reactions, and your reply counts. The records of what each reply cost stay, with nothing that links them to you. It also removes your messages from the pairs above. The operator's replies stay, without your messages.
 
+**To stop the bot from replying to you, use `/ignore-me`.** Run it again to turn replies back on. While it is on, the bot answers you only when you mention it or reply to one of its posts. It deletes its note about you and writes no new one. If you turn replies back on, it can write a note again, also from messages it logged before. Your messages in #help are still logged. They can still be used in past answers, and sent to the AI provider for that or when the bot answers someone else in the same thread. We keep your Discord user id and the time you turned it on until you turn it off. `/forget-me` does not change this setting.
+
 ## Who else handles your data
 
 **Hetzner** hosts the server in **Helsinki, Finland**. Your data lives there.
@@ -192,6 +194,7 @@ Your worlds, saves, and settings stay in your own browser or on your own disk. T
 - **Totals of active installs:** kept, with no end date.
 - **The Discord bot's log, notes, replies, and their records:** 180 days.
 - **The operator's replies in #help, with the messages they answer:** kept, with no end date. `/forget-me` removes your messages from them.
+- **Your `/ignore-me` setting for the Discord bot:** until you turn it off.
 - **Nightly copies of the database:** up to 30 days.
 - **Published files:** mirrored to Cloudflare storage for as long as the listing exists.
 

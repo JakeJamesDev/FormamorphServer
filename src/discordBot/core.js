@@ -1,19 +1,20 @@
 const DiscordUsage = require('../models/DiscordUsage');
 const DiscordReply = require('../models/DiscordReply');
 const DiscordHelpLog = require('../models/DiscordHelpLog');
+const DiscordIgnoredPlayer = require('../models/DiscordIgnoredPlayer');
 const DiscordNote = require('../models/DiscordNote');
 const DiscordReaction = require('../models/DiscordReaction');
 const DiscordBotData = require('../models/DiscordBotData');
 const DiscordPair = require('../models/DiscordPair');
 const DiscordThread = require('../models/DiscordThread');
-const { asShown, conversationOf, isThreadHeld, threadConversation } = require('./conversations');
+const { asShown, conversationOf, isThreadHeld, messagesBefore, threadConversation } = require('./conversations');
 const DiscordLimit = require('../models/DiscordLimit');
 const { MODEL_ROLES } = require('../config/discordBot');
 const { ceilingPaused, liftCeiling } = require('./ceiling');
 const { LIMIT_EMOJI, overLimit } = require('./limits');
 const { hasReadings, isEmptyRow, keptReadings, readImages, withTranscription } = require('./images');
 const {
-  ANSWER_SCHEMA, CHECK_FLAGS, CHECK_SCHEMA, CHECK_SYSTEM, FIXED_REPLIES, answerSystemPrompt, checkContent, questionContent
+  ANSWER_SCHEMA, CHECK_FLAGS, CHECK_SCHEMA, CHECK_SYSTEM, FIXED_REPLIES, IGNORE_REPLIES, answerSystemPrompt, checkContent, questionContent
 } = require('./persona');
 const { isTooShort, readMoreLine, splitReply, stripWikiLinks, threadName } = require('./text');
 const { GUIDE_HITS, guideIndexOf } = require('./guideSearch');
@@ -27,6 +28,8 @@ const { createNoteKeeper } = require('./notes');
 const COMMAND = 'morphie';
 /** The command any member runs to delete what the bot stores about them (Q31). */
 const FORGET_COMMAND = 'forget-me';
+/** The command any member runs to stop the bot's replies to them, and to turn them back on (Q32). */
+const IGNORE_COMMAND = 'ignore-me';
 
 const ANSWER_MAX_TOKENS = 1500;
 const CHECK_MAX_TOKENS = 200;
@@ -72,9 +75,10 @@ const NO_EMBEDDER = Object.freeze({ model: null, embed: async () => null });
  *
  * Actions:
  * - `{ type: 'openThread', channelId, messageId, playerId, name }`: before the reply that goes in it
- * - `{ type: 'reply', kind, channelId, messageId, threadId, playerId, parts, mentionUserId, pingPlayer }`; `kind` is
- *   `answer`, `handoff` or `decline`; `channelId` is where the message is, and `threadId` the thread that gets the
- *   reply to a channel message, or null; `pingPlayer` marks a reply that starts with the player's mention
+ * - `{ type: 'reply', kind, channelId, messageId, threadId, playerId, parts, mentionUserId, pingPlayer, joinIds }`;
+ *   `kind` is `answer`, `handoff` or `decline`; `channelId` is where the message is, and `threadId` the thread that
+ *   gets the reply to a channel message, or null; `pingPlayer` marks a reply that starts with the player's mention;
+ *   `joinIds`, when there, names the player's earlier channel messages that belong to the thread once the reply is in it
  * - `{ type: 'react', channelId, messageId, emoji }`
  * - `{ type: 'commandReply', content }`
  *
@@ -121,7 +125,7 @@ const createBotCore = ({
   /** Text as the models read it: the bot's mention as its name. */
   const named = (content) => selfMentions().reduce((text, mention) => text.replaceAll(mention, '@Morphie'), content);
 
-  /** Whether a message in a thread calls the bot: a mention of it, or a reply to one of its posts (Q2, Q3). */
+  /** Whether a message calls the bot: a mention of it, or a reply to one of its posts (Q2, Q3). */
   // /forget-me and retention delete the rows of posts that still stand in Discord.
   const isCall = ({ content, replyTo, replyToAuthorId }) => mentionsSelf(content)
     || (Boolean(replyToAuthorId) && replyToAuthorId === selfId) || Boolean(replyTo && DiscordReply.get(replyTo));
@@ -488,11 +492,11 @@ const createBotCore = ({
   };
 
   /** The routed actions where they go: a channel message's post goes in its thread, opened first when it has none (Q1). */
-  const placed = (event, threadId, { actions, title }) => {
+  const placed = (event, threadId, { actions, title }, joinIds) => {
     if (event.parentId !== null || actions.length === 0) return actions;
     // A thread deleted while the models ran is no place for the post.
     const target = threadId !== null && DiscordThread.get(threadId) ? threadId : event.id;
-    const inThread = actions.map((action) => ({ ...action, threadId: target }));
+    const inThread = actions.map((action) => ({ ...action, threadId: target, ...(joinIds.length > 0 ? { joinIds } : {}) }));
     if (DiscordThread.get(target)) return inThread;
 
     return [
@@ -676,6 +680,9 @@ const createBotCore = ({
     return conversation?.held ? null : conversation?.earlier ?? [];
   };
 
+  /** Whether a message gets no reply because its author is ignored. A call still gets one (Q33). */
+  const isIgnored = (event) => DiscordIgnoredPlayer.has(event.authorId) && !isCall(event);
+
   /** Answer one message, in its turn. `threadId` is the thread it is in or belongs to, or null. */
   const answerMessage = async (event, threadId) => {
     const config = settings();
@@ -683,6 +690,7 @@ const createBotCore = ({
     if (!config.enabled || !DiscordHelpLog.get(event.id)) return [];
     const thread = threadId === null ? undefined : DiscordThread.get(threadId);
     if (event.parentId !== null && !thread) return [];
+    if (isIgnored(event)) return [];
     const called = Boolean(thread) && isCall(event);
     // A readable image passes the short-message bar (Q2), and so does a call.
     if (!called && isTooShort(event.content) && !(event.images?.length > 0)) return [];
@@ -707,17 +715,27 @@ const createBotCore = ({
     const slotId = fromUser ? null : DiscordLimit.claim({ ...slot, kind: 'answer' });
     const role = thread && event.authorId !== thread.askerId ? 'member' : 'asker';
     let routed = { actions: [] };
+    let joinIds = [];
     try {
-      routed = await route(event, config, pack, earlier, {
-        from: fromUser ? 'user' : role,
-        called,
-        // A user who calls needs no ping.
-        userId: fromUser ? null : config.userId,
-        pingPlayer: !fromUser && repliesIntoOlder(event, threadId)
-      });
+      // No check read what an ignored player posted before this call.
+      const before = threadId === null && earlier.length === 0 && DiscordIgnoredPlayer.has(event.authorId)
+        ? await screened(messagesBefore(event, config.userId), config)
+        : [];
+      joinIds = before.map(({ messageId }) => messageId);
+      if (before.length === 0 || !ceilingPaused(now(), config.dailyCeiling, alert)) {
+        routed = await route(event, config, pack, [...earlier, ...before], {
+          from: fromUser ? 'user' : role,
+          called,
+          // A user who calls needs no ping.
+          userId: fromUser ? null : config.userId,
+          pingPlayer: !fromUser && repliesIntoOlder(event, threadId)
+        });
+      }
       // Deleted while the models ran.
       if (!DiscordHelpLog.get(event.id)) routed = { actions: [] };
-      if (!called && isSilenced(event, threadId, routed.kind, config)) routed = { actions: [] };
+      if (!called && isSilenced(event, threadId, routed.kind, config, joinIds)) routed = { actions: [] };
+      // Ignored while the models ran.
+      if (isIgnored(event)) routed = { actions: [] };
     } finally {
       if (slotId !== null) {
         if (routed.actions.length === 0) DiscordLimit.release(slotId);
@@ -726,7 +744,7 @@ const createBotCore = ({
     }
     if (routed.actions.length > 0) notes.touch(event.authorId);
 
-    return placed(event, threadId, routed);
+    return placed(event, threadId, routed, joinIds);
   };
 
   /** Whether a channel message got to its thread by a reply to an older message, which Discord tells nobody there of (Q5). */
@@ -739,8 +757,8 @@ const createBotCore = ({
     .map(({ id }) => id);
 
   /** Whether an uncalled post stays unsent: the user stepped in while the models ran, or the thread had its one hand-off (Q21). */
-  const isSilenced = (event, threadId, kind, config) => {
-    const held = threadId === null ? [event.id, ...joiningNext(event)] : [threadId];
+  const isSilenced = (event, threadId, kind, config, joinIds) => {
+    const held = threadId === null ? [event.id, ...joinIds, ...joiningNext(event)] : [threadId];
     if (held.some((id) => isThreadHeld(id, config.userId))) return true;
 
     return kind !== 'answer' && threadId !== null && DiscordThread.get(threadId)?.handedOff === true;
@@ -766,12 +784,14 @@ const createBotCore = ({
     return [];
   };
 
-  /** `/forget-me`: every row about the member who runs it (Q31, Q43, Q44). */
+  /** `/forget-me`: every row about the member who runs it, except an `/ignore-me` setting (Q31, Q35, Q43, Q44). */
   const forgetMe = (event) => {
     const { userId } = settings();
     if (event.userId === userId) return commandReply("Your #help replies are the operator's, so they stay.");
     notes.forget(event.userId);
+    let ignored;
     try {
+      ignored = DiscordIgnoredPlayer.has(event.userId);
       DiscordBotData.forgetPlayer(event.userId, userId, now().toISOString());
     } catch (error) {
       log(`Discord bot: /${FORGET_COMMAND} failed (${error.message}).`);
@@ -781,12 +801,29 @@ const createBotCore = ({
     return commandReply([
       'Done. I deleted my note about you, your #help messages in my log, my replies to you and their reactions, and your reply counts.',
       'The records of what each reply cost stay, with nothing that links them to you.',
-      "I also removed your messages from past answers. The operator's replies stay, without your messages."
+      "I also removed your messages from past answers. The operator's replies stay, without your messages.",
+      ...(ignored ? [IGNORE_REPLIES.kept] : [])
     ].join(' '));
+  };
+
+  /** `/ignore-me`: switch the replies to the member who runs it off, or back on (Q32). */
+  const ignoreMe = (event) => {
+    if (event.userId === settings().userId) return commandReply(IGNORE_REPLIES.operator);
+    let ignored;
+    try {
+      ignored = DiscordIgnoredPlayer.toggle(event.userId, now().toISOString());
+    } catch (error) {
+      log(`Discord bot: /${IGNORE_COMMAND} failed (${error.message}).`);
+      return commandReply(IGNORE_REPLIES.failed);
+    }
+    if (ignored) notes.forget(event.userId);
+
+    return commandReply(ignored ? IGNORE_REPLIES.on : IGNORE_REPLIES.off);
   };
 
   const onCommand = (event) => {
     if (event.name === FORGET_COMMAND) return forgetMe(event);
+    if (event.name === IGNORE_COMMAND) return ignoreMe(event);
     if (event.name !== COMMAND) return [];
     if (!event.isAdmin) return commandReply('Only server admins can pause or resume Morphie.');
     if (event.subcommand !== 'pause' && event.subcommand !== 'resume') return commandReply(`No /morphie ${event.subcommand}.`);
@@ -931,6 +968,9 @@ const perform = async (actions, port, { botId, now = () => new Date(), log = con
       posted ??= index === 0
         ? await port.reply({ channelId: action.channelId, messageId: action.messageId, content, allowedMentions })
         : await port.send({ channelId: threadId ?? action.channelId, content, allowedMentions });
+      if (index === 0 && threadId !== null) {
+        for (const messageId of action.joinIds ?? []) DiscordHelpLog.setThread(messageId, threadId);
+      }
       const createdAt = now().toISOString();
       DiscordReply.record({
         messageId: posted,
@@ -953,4 +993,4 @@ const perform = async (actions, port, { botId, now = () => new Date(), log = con
   }
 };
 
-module.exports = { COMMAND, FORGET_COMMAND, createBotCore, perform };
+module.exports = { COMMAND, FORGET_COMMAND, IGNORE_COMMAND, createBotCore, perform };
