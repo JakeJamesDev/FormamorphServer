@@ -1,36 +1,33 @@
 const db = require('../config/db');
 
 /**
- * 👍 and 👎 on the Discord help bot's posts. `schema/tables` says what a row holds.
+ * 👍 and 👎 ratings of the Discord help bot's answers. `schema/tables` says what a row holds.
  */
 const DiscordReaction = {
   /**
+   * Press one rating: it replaces the person's other one, and pressing their own again takes it back.
+   *
    * @param {Object} row
-   * @param {string} row.messageId - The bot's post
-   * @param {string} row.userId - Who reacted
+   * @param {string} row.messageId - The bot's post that carries the answer's buttons
+   * @param {string} row.userId - Who pressed
    * @param {string} row.emoji
    * @param {string} row.createdAt - ISO instant
    */
-  add: ({ messageId, userId, emoji, createdAt }) => {
-    db.prepare(`
-      INSERT OR IGNORE INTO discord_reactions (message_id, user_id, emoji, created_at) VALUES (?, ?, ?, ?)
-    `).run(messageId, userId, emoji, createdAt);
-  },
+  toggle: ({ messageId, userId, emoji, createdAt }) => db.transaction(() => {
+    const had = DiscordReaction.has({ messageId, userId, emoji });
+    db.prepare('DELETE FROM discord_reactions WHERE message_id = ? AND user_id = ?').run(messageId, userId);
+    if (had) return;
+    db.prepare('INSERT INTO discord_reactions (message_id, user_id, emoji, created_at) VALUES (?, ?, ?, ?)')
+      .run(messageId, userId, emoji, createdAt);
+  })(),
 
   /**
-   * Take reactions off a post: one person's emoji, every person's emoji, or every reaction.
-   *
-   * @param {Object} match
-   * @param {string} match.messageId
-   * @param {string} [match.userId]
-   * @param {string} [match.emoji]
+   * @param {{ messageId: string, userId: string, emoji: string }} row
+   * @returns {boolean} Whether the person's rating of the post is this one
    */
-  remove: ({ messageId, userId = null, emoji = null }) => {
-    db.prepare(`
-      DELETE FROM discord_reactions
-      WHERE message_id = @messageId AND (@userId IS NULL OR user_id = @userId) AND (@emoji IS NULL OR emoji = @emoji)
-    `).run({ messageId, userId, emoji });
-  },
+  has: ({ messageId, userId, emoji }) => Boolean(db.prepare(`
+    SELECT 1 FROM discord_reactions WHERE message_id = ? AND user_id = ? AND emoji = ?
+  `).get(messageId, userId, emoji)),
 
   /**
    * @param {string} messageId

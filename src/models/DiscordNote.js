@@ -50,7 +50,7 @@ const DiscordNote = {
   `).get({ playerId, userId }).at,
 
   /**
-   * Players the bot posted to after their note last read their messages.
+   * Players the bot answered after their note last read their messages. The line after a 👎 is no answer.
    *
    * @returns {string[]} Player ids
    */
@@ -58,6 +58,7 @@ const DiscordNote = {
     SELECT DISTINCT r.player_id AS playerId
     FROM discord_replies r LEFT JOIN discord_notes n ON n.player_id = r.player_id
     WHERE r.created_at > COALESCE(n.covered_until, '')
+      AND r.player_message_id NOT IN (SELECT message_id FROM discord_replies)
   `).all().map((row) => row.playerId)
 };
 

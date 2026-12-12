@@ -29,7 +29,7 @@ const PRICES = {
 };
 const TABLES = [
   'discord_usage', 'discord_ceiling_pause', 'discord_replies', 'discord_limit_counts', 'discord_help_log',
-  'discord_notes', 'discord_reactions', 'discord_pairs', 'discord_last_forget', 'settings'
+  'discord_notes', 'discord_reactions', 'discord_answer_sources', 'discord_pairs', 'discord_last_forget', 'settings'
 ];
 
 const GUIDE_SECTION = {
@@ -180,9 +180,7 @@ const say = async (core, minutes, extra = {}) => {
   return { event, actions, posted };
 };
 
-const react = (core, messageId, userId, { emoji = '👍', added = true, userIsBot = false } = {}) => core.handle({
-  type: 'reaction', messageId, userId, userIsBot, emoji, added
-});
+const press = (core, messageId, userId, action = 'up') => core.handle({ type: 'press', messageId, userId, action });
 
 const forgetMe = (core, userId) => core.handle({ type: 'command', name: FORGET_COMMAND, subcommand: null, userId, isAdmin: false });
 
@@ -429,7 +427,7 @@ describe('past answers', () => {
 
     const [check, answer] = [userTurn(model.checks[1]), userTurn(model.answers[1])];
     for (const content of [check, answer]) {
-      expect(content).toContain('<past_answer from="operator">\n<question>\nHow do I connect LM Studio to Formamorph?\n</question>\n<answer>\nTurn on CORS in LM Studio, then restart its server.\n</answer>');
+      expect(content).toContain('<past_answer id="1" from="operator">\n<question>\nHow do I connect LM Studio to Formamorph?\n</question>\n<answer>\nTurn on CORS in LM Studio, then restart its server.\n</answer>');
     }
     expect(answer.indexOf(`<section id="${GUIDE_SECTION.id}">`)).toBeGreaterThan(-1);
     expect(answer.indexOf(`<section id="${GUIDE_SECTION.id}">`)).toBeLessThan(answer.indexOf('<past_answer'));
@@ -470,7 +468,7 @@ describe('past answers', () => {
     expect(await core.refreshPastAnswers()).toBe(1);
     await say(core, 30, { authorId: BEN, content: 'LM Studio connection refused, how do I connect it?' });
 
-    expect(userTurn(model.answers[0])).toContain('<past_answer from="operator">');
+    expect(userTurn(model.answers[0])).toContain('<past_answer id="1" from="operator">');
   });
 
   it('follow an edit to the user\'s answer', async () => {
@@ -484,24 +482,24 @@ describe('past answers', () => {
 });
 
 describe('a bot answer as a past answer', () => {
-  it('joins with a 👍 from the player it answered, and leaves when the 👍 is taken off', async () => {
+  it('joins with a 👍 from the player it answered, and leaves when a second press takes it off', async () => {
     const { core } = makeCore();
     const anna = await say(core, 1);
-    await react(core, anna.posted[0], ANNA);
+    await press(core, anna.posted[0], ANNA);
     expect(pairs()).toEqual([{ kind: 'bot', questionId: anna.event.id, answerId: anna.posted[0] }]);
 
-    await react(core, anna.posted[0], ANNA, { added: false });
+    await press(core, anna.posted[0], ANNA);
     expect(pairs()).toEqual([]);
   });
 
   it('joins with a 👍 from the user, and not from anyone else or with a 👎', async () => {
     const { core } = makeCore();
     const anna = await say(core, 1);
-    await react(core, anna.posted[0], BEN);
-    await react(core, anna.posted[0], ANNA, { emoji: '👎' });
+    await press(core, anna.posted[0], BEN);
+    await press(core, anna.posted[0], ANNA, 'down');
     expect(pairs()).toEqual([]);
 
-    await react(core, anna.posted[0], USER);
+    await press(core, anna.posted[0], USER);
     expect(pairs()).toEqual([{ kind: 'bot', questionId: anna.event.id, answerId: anna.posted[0] }]);
   });
 
@@ -511,11 +509,11 @@ describe('a bot answer as a past answer', () => {
     const { core } = makeCore(model);
     const anna = await say(core, 1);
     expect(anna.posted).toHaveLength(2);
-    await react(core, anna.posted[1], ANNA);
+    await press(core, anna.posted[1], ANNA);
     await say(core, 30, { authorId: BEN, content: 'How do I connect LM Studio to Formamorph?' });
 
     const content = userTurn(model.answers[1]);
-    expect(content).toContain('<past_answer from="morphie">');
+    expect(content).toContain('<past_answer id="1" from="morphie">');
     expect(content).toContain('Second part about CORS.');
   });
 
@@ -523,72 +521,9 @@ describe('a bot answer as a past answer', () => {
     const model = fakeModel({ reply: () => ({ reply: 'Not sure, calling a human.', handoff: true, sectionId: null }) });
     const { core } = makeCore(model);
     const anna = await say(core, 1);
-    await react(core, anna.posted[0], ANNA);
+    await press(core, anna.posted[0], ANNA);
 
     expect(pairs()).toEqual([]);
-  });
-});
-
-describe('reactions', () => {
-  it('store 👍 and 👎 on the reply they were put on, per person, and drop one taken off', async () => {
-    const { core } = makeCore();
-    const anna = await say(core, 1);
-    const ben = await say(core, 2, { authorId: BEN, content: 'How do I import a world file?' });
-    await react(core, anna.posted[0], ANNA, { emoji: '👎' });
-    await react(core, ben.posted[0], BEN);
-    await react(core, ben.posted[0], ANNA);
-    await react(core, ben.posted[0], ANNA, { added: false });
-
-    expect(rows('discord_reactions').map(({ message_id: messageId, user_id: userId, emoji }) => [messageId, userId, emoji])).toEqual([
-      [anna.posted[0], ANNA, '👎'],
-      [ben.posted[0], BEN, '👍']
-    ]);
-  });
-
-  it('store a reaction on a reply from long ago, after a restart, from its message id alone', async () => {
-    const first = makeCore();
-    const anna = await say(first.core, 1);
-    const { core } = makeCore();
-    clock = new Date(CONNECTED_AT + 120 * DAY_MINUTES * MINUTE);
-    await react(core, anna.posted[0], ANNA);
-
-    expect(rows('discord_reactions')).toHaveLength(1);
-  });
-
-  it('ignore other emoji, bots, the bot itself, and messages that are not the bot\'s', async () => {
-    const { core } = makeCore();
-    const anna = await say(core, 1);
-    await react(core, anna.posted[0], ANNA, { emoji: '🎉' });
-    await react(core, anna.posted[0], CARL, { userIsBot: true });
-    await react(core, anna.posted[0], BOT);
-    await react(core, anna.event.id, BEN);
-
-    expect(rows('discord_reactions')).toEqual([]);
-  });
-
-  it('are not stored while the bot is disabled, and are still dropped when taken off', async () => {
-    const { core } = makeCore();
-    const anna = await say(core, 1);
-    await react(core, anna.posted[0], ANNA);
-    configure({ enabled: false });
-    await react(core, anna.posted[0], BEN, { emoji: '👎' });
-    await react(core, anna.posted[0], ANNA, { added: false });
-
-    expect(rows('discord_reactions')).toEqual([]);
-    expect(pairs()).toEqual([]);
-  });
-
-  it('are cleared with the message\'s reactions', async () => {
-    const { core } = makeCore();
-    const anna = await say(core, 1);
-    await react(core, anna.posted[0], ANNA);
-    await react(core, anna.posted[0], BEN, { emoji: '👎' });
-    await core.handle({ type: 'reactionClear', messageId: anna.posted[0], emoji: '👍' });
-    expect(rows('discord_reactions')).toHaveLength(1);
-    expect(pairs()).toEqual([]);
-
-    await core.handle({ type: 'reactionClear', messageId: anna.posted[0], emoji: null });
-    expect(rows('discord_reactions')).toEqual([]);
   });
 });
 
@@ -598,10 +533,10 @@ describe('/forget-me', () => {
     const anna = await say(core, 1);
     const user = await say(core, 2, { authorId: USER, content: 'Turn on CORS in LM Studio, then restart its server.', replyTo: anna.event.id });
     const ben = await say(core, 3, { authorId: BEN, content: 'How do I import a world file?' });
-    await react(core, anna.posted[0], ANNA);
-    await react(core, anna.posted[0], BEN, { emoji: '👎' });
-    await react(core, ben.posted[0], ANNA, { emoji: '👎' });
-    await react(core, ben.posted[0], BEN);
+    await press(core, anna.posted[0], ANNA);
+    await press(core, anna.posted[0], BEN, 'down');
+    await press(core, ben.posted[0], ANNA, 'down');
+    await press(core, ben.posted[0], BEN);
     await advance(20);
     return { anna, user, ben };
   };
@@ -641,14 +576,14 @@ describe('/forget-me', () => {
     // The user's reply still teaches, without Anna's question.
     await say(core, 60, { authorId: CARL, content: 'LM Studio CORS setting, where do I turn it on?' });
     const content = userTurn(model.answers[model.answers.length - 1]);
-    expect(content).toContain('<past_answer from="operator">\n<answer>\nTurn on CORS in LM Studio, then restart its server.\n</answer>');
+    expect(content).toContain('<past_answer id="1" from="operator">\n<answer>\nTurn on CORS in LM Studio, then restart its server.\n</answer>');
     expect(content).not.toContain('How do I connect LM Studio to Formamorph?');
   });
 
   it('removes a bot answer the player 👍\'d from the past answers', async () => {
     const { core } = makeCore();
     const ben = await say(core, 1, { authorId: BEN, content: 'How do I import a world file?' });
-    await react(core, ben.posted[0], BEN);
+    await press(core, ben.posted[0], BEN);
     await forgetMe(core, BEN);
 
     expect(pairs()).toEqual([]);
@@ -720,7 +655,7 @@ describe('a deleted player message (Q38)', () => {
   it('removes the bot answer built on it from the past answers', async () => {
     const { core } = makeCore();
     const anna = await say(core, 1);
-    await react(core, anna.posted[0], ANNA);
+    await press(core, anna.posted[0], ANNA);
     await core.handle({ type: 'delete', ids: [anna.event.id] });
 
     expect(pairs()).toEqual([]);
@@ -746,13 +681,13 @@ describe('the retention sweep', () => {
     const user = await say(core, 2, { authorId: USER, content: 'Turn on CORS in LM Studio, then restart its server.', replyTo: anna.event.id });
     const ben = await say(core, 3, { authorId: BEN, content: 'How do I import a world file?' });
     const notice = await say(core, 4, { authorId: USER, content: 'Heads up: 3.12 is out with a new import button.' });
-    await react(core, ben.posted[0], BEN);
+    await press(core, ben.posted[0], BEN);
     await advance(20);
     await core.handle({ type: 'command', name: 'morphie', subcommand: 'pause', userId: USER, isAdmin: true });
     await core.handle({ type: 'command', name: 'morphie', subcommand: 'resume', userId: USER, isAdmin: true });
     // A late 👍, 100 days after the post: it goes with the post.
     clock = new Date(at(100));
-    await react(core, ben.posted[0], USER);
+    await press(core, ben.posted[0], USER);
     const recent = await say(core, 150 * DAY_MINUTES, { authorId: CARL, content: 'How do I import a world file from a friend?' });
     return { anna, user, ben, notice, recent };
   };
@@ -788,7 +723,7 @@ describe('the retention sweep', () => {
   it('removes a 👍\'d bot answer from the past answers with the log', async () => {
     const { core } = makeCore();
     const anna = await say(core, 1);
-    await react(core, anna.posted[0], ANNA);
+    await press(core, anna.posted[0], ANNA);
     sweepDiscordBot(at(181));
 
     expect(pairs()).toEqual([]);

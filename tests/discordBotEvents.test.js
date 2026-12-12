@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { createRequire } from 'module';
 
 const require = createRequire(import.meta.url);
-const { editEvent, isLastingFetchError, messageEvent, threadEvent, threadOfPacket } = require('../src/discordBot/events');
+const { editEvent, isLastingFetchError, messageEvent, pressEvent, threadEvent, threadOfPacket } = require('../src/discordBot/events');
 const { MAX_IMAGE_BYTES, MAX_IMAGE_SIDE } = require('../src/discordBot/images');
 
 const file = (name, extra = {}) => ({
@@ -100,6 +100,14 @@ describe('the gateway message mapping', () => {
     expect(editEvent(message)).toEqual({
       type: 'edit', id: message.id, content: 'new text', images: messageEvent(message).images, moreImages: 1
     });
+  });
+});
+
+describe('the button mapping', () => {
+  it('carries the message the button sits on, who pressed it, and the action in its id', () => {
+    const interaction = { customId: 'down', message: discordMessage([]), user: { id: '433456789012345678' } };
+
+    expect(pressEvent(interaction)).toEqual({ type: 'press', messageId: '900000000000000001', userId: '433456789012345678', action: 'down' });
   });
 });
 

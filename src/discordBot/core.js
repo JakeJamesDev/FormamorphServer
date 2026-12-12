@@ -1,3 +1,4 @@
+const DiscordAnswerSource = require('../models/DiscordAnswerSource');
 const DiscordUsage = require('../models/DiscordUsage');
 const DiscordReply = require('../models/DiscordReply');
 const DiscordHelpLog = require('../models/DiscordHelpLog');
@@ -10,6 +11,7 @@ const DiscordThread = require('../models/DiscordThread');
 const { asShown, conversationOf, isThreadHeld, messagesBefore, threadConversation } = require('./conversations');
 const DiscordLimit = require('../models/DiscordLimit');
 const { MODEL_ROLES } = require('../config/discordBot');
+const { RATINGS, answerButtons } = require('./buttons');
 const { ceilingPaused, liftCeiling } = require('./ceiling');
 const { LIMIT_EMOJI, overLimit } = require('./limits');
 const { hasReadings, isEmptyRow, keptReadings, readImages, withTranscription } = require('./images');
@@ -19,9 +21,7 @@ const {
 const { isTooShort, readMoreLine, splitReply, stripWikiLinks, threadName } = require('./text');
 const { GUIDE_HITS, guideIndexOf } = require('./guideSearch');
 const { GUIDE_TOOL_ROUNDS, READ_GUIDE_TOOL, createGuideTool, isGuideSection, sectionBlock } = require('./guideTools');
-const {
-  FEEDBACK_EMOJI, SEARCH_PAST_ANSWERS, SEARCH_PAST_ANSWERS_TOOL, createPastAnswers, createPastTool
-} = require('./pastAnswers');
+const { SEARCH_PAST_ANSWERS, SEARCH_PAST_ANSWERS_TOOL, createPastAnswers, createPastTool } = require('./pastAnswers');
 const { createNoteKeeper } = require('./notes');
 
 /** The admin slash command and its subcommands. */
@@ -69,16 +69,20 @@ const NO_EMBEDDER = Object.freeze({ model: null, embed: async () => null });
  * - `{ type: 'thread', id, parentId, creatorId, starter, name, archived }`: a thread was created, changed, or read
  *   from Discord; `starter` is the message it was started on, `{ authorId, isBot }`, or null for none
  * - `{ type: 'threadDelete', id }`
- * - `{ type: 'reaction', messageId, userId, userIsBot, emoji, added }`
- * - `{ type: 'reactionClear', messageId, emoji }`; `emoji` null clears every reaction
+ * - `{ type: 'press', messageId, userId, action }`: a press on a button of one of the bot's posts
+ * - `{ type: 'reaction', messageId, userId, userIsBot, emoji, added }` and `{ type: 'reactionClear', messageId, emoji }`:
+ *   an emoji reaction, which changes nothing, because ratings come from buttons only (Q30)
  * - `{ type: 'command', name, subcommand, userId, isAdmin }`
  *
  * Actions:
  * - `{ type: 'openThread', channelId, messageId, playerId, name }`: before the reply that goes in it
- * - `{ type: 'reply', kind, channelId, messageId, threadId, playerId, parts, mentionUserId, pingPlayer, joinIds }`;
- *   `kind` is `answer`, `handoff` or `decline`; `channelId` is where the message is, and `threadId` the thread that
+ * - `{ type: 'reply', kind, channelId, messageId, threadId, playerId, parts, mentionUserId, pingPlayer, joinIds,
+ *   sources }`; `kind` is `answer`, `handoff` or `decline`; `channelId` is where the message is, and `threadId` the thread that
  *   gets the reply to a channel message, or null; `pingPlayer` marks a reply that starts with the player's mention;
- *   `joinIds`, when there, names the player's earlier channel messages that belong to the thread once the reply is in it
+ *   `joinIds`, when there, names the player's earlier channel messages that belong to the thread once the reply is in it;
+ *   `sources`, on the answer model's reply, is what it used, `{ answerIds, sectionId }`, stored for an answer only
+ * - `{ type: 'updateButtons', components }`: the pressed message's buttons, or null to leave them as they are. It
+ *   also acknowledges the press
  * - `{ type: 'react', channelId, messageId, emoji }`
  * - `{ type: 'commandReply', content }`
  *
@@ -202,6 +206,7 @@ const createBotCore = ({
     if (ceilingPaused(now(), config.dailyCeiling, alert)) return { actions: [] };
     if (storedText(event) === null) return { actions: [] };
     const modelId = config.models.answer;
+    const tools = toolsFor({ index, embed, hits, pastHits });
     let result;
     try {
       result = await model.complete({
@@ -216,7 +221,7 @@ const createBotCore = ({
         schema: ANSWER_SCHEMA,
         maxTokens: ANSWER_MAX_TOKENS,
         tools: [READ_GUIDE_TOOL, SEARCH_PAST_ANSWERS_TOOL],
-        runTool: toolsFor({ index, embed, hits, pastHits }),
+        runTool: tools.run,
         toolRounds: GUIDE_TOOL_ROUNDS
       });
     } catch (error) {
@@ -233,23 +238,28 @@ const createBotCore = ({
     const link = isGuideSection(section) ? readMoreLine(section) : '';
     if (!reply && !link) return handoff ? callUser(event, 'handoff', { userId, pingPlayer }) : { actions: [] };
     const kind = handoff ? 'handoff' : 'answer';
+    const actions = replyAction(event, kind, reply, { link, mentionUserId: handoff ? userId : null, pingPlayer });
+    const sources = { answerIds: tools.answersUsed(result.output.pastAnswerIds), sectionId: link ? section.id : null };
 
-    return { kind, actions: replyAction(event, kind, reply, { link, mentionUserId: handoff ? userId : null, pingPlayer }) };
+    return { kind, actions: actions.map((action) => ({ ...action, sources })) };
   };
 
   /** A fixed one-line reply that ends with the user's mention, unless `userId` is null. */
-  const callUser = (event, kind, { userId, pingPlayer }) => {
-    const line = [FIXED_REPLIES[kind], ...(userId ? [`<@${userId}>`] : [])].join(' ');
+  const callUser = (event, kind, { userId, pingPlayer, text = FIXED_REPLIES[kind] }) => {
+    const line = [text, ...(userId ? [`<@${userId}>`] : [])].join(' ');
 
     return { kind, actions: replyAction(event, kind, line, { pingPlayer }).map((action) => ({ ...action, mentionUserId: userId })) };
   };
 
-  /** One answer's tools: each call goes to the tool it names. */
+  /** One answer's tools: each call goes to the tool it names, and `answersUsed` reads the past answers the model says it used. */
   const toolsFor = ({ index, embed, hits, pastHits }) => {
     const guide = createGuideTool({ index, embed, held: hits });
     const pastTool = createPastTool({ past, embed: (text) => embedder.embed(text), held: pastHits });
 
-    return (name, input) => (name === SEARCH_PAST_ANSWERS ? pastTool.run(name, input) : guide.run(name, input));
+    return {
+      run: (name, input) => (name === SEARCH_PAST_ANSWERS ? pastTool.run(name, input) : guide.run(name, input)),
+      answersUsed: pastTool.used
+    };
   };
 
   /** The guide index, the query embedder, and the top guide hits and past answers for a message and the player's earlier messages. */
@@ -766,22 +776,55 @@ const createBotCore = ({
 
   const commandReply = (content) => [{ type: 'commandReply', content }];
 
-  /** 👍 and 👎 on the bot's posts. A reaction taken off is always dropped; one added is stored while enabled. */
-  const onReaction = async (event) => {
-    const config = settings();
-    if (event.emoji !== null && !FEEDBACK_EMOJI.includes(event.emoji)) return [];
-    if (!DiscordReply.get(event.messageId)) return [];
-    if (event.type === 'reactionClear') {
-      DiscordReaction.remove({ messageId: event.messageId, emoji: event.emoji });
-    } else if (event.added) {
-      if (!config.enabled || event.userIsBot || event.userId === selfId) return [];
-      DiscordReaction.add({ messageId: event.messageId, userId: event.userId, emoji: event.emoji, createdAt: now().toISOString() });
-    } else {
-      DiscordReaction.remove({ messageId: event.messageId, userId: event.userId, emoji: event.emoji });
-    }
-    await past.refreshBotPair(event.messageId, config.userId);
+  /**
+   * The asker's 👎 on an answer in their thread calls the user, once per thread (Q25). It waits for the thread's
+   * turn, so an answer in progress there can hand off first.
+   */
+  const callAfterMiss = ({ messageId, userId }, { channelId, playerMessageId }, post) => {
+    // An inline answer can have a thread that someone opened by hand.
+    const threadId = DiscordThread.get(channelId)?.threadId ?? DiscordThread.ofMessage(playerMessageId);
+    if (threadId === null) return [];
 
-    return [];
+    return inTurn(`thread:${threadId}`, async () => {
+      const config = settings();
+      const thread = DiscordThread.get(threadId);
+      if (!thread || thread.askerId !== userId || thread.handedOff || isThreadHeld(threadId, config.userId)) return [];
+      // Taken back while it waited.
+      if (!DiscordReaction.has({ messageId, userId, emoji: RATINGS.down })) return [];
+      if (!config.enabled || config.paused || ceilingPaused(now(), config.dailyCeiling, alert)) return [];
+      const line = callUser({ id: messageId, channelId, authorId: userId }, 'handoff', {
+        userId: config.userId, pingPlayer: false, text: FIXED_REPLIES.missed
+      });
+      const actions = line.actions.map((action) => ({ ...action, threadId: threadId === channelId ? null : threadId }));
+      await post(actions);
+
+      return actions;
+    });
+  };
+
+  /**
+   * A press on a rating button (Q23). Discord takes an answer to a press for 3 seconds, so the buttons update
+   * before any other work. While disabled, a press only takes a rating back.
+   */
+  const onPress = async ({ messageId, userId, action }, post) => {
+    const config = settings();
+    const emoji = Object.hasOwn(RATINGS, action) ? RATINGS[action] : null;
+    const rated = emoji === null ? undefined : DiscordReply.get(messageId);
+    const press = { messageId, userId, emoji };
+    const accepted = Boolean(rated) && (config.enabled || DiscordReaction.has(press));
+    if (accepted) DiscordReaction.toggle({ ...press, createdAt: now().toISOString() });
+    const given = DiscordReaction.on(messageId);
+    const countOf = (each) => given.filter((rating) => rating.emoji === each).length;
+    const update = [{
+      type: 'updateButtons', components: accepted ? answerButtons({ up: countOf(RATINGS.up), down: countOf(RATINGS.down) }) : null
+    }];
+    await post(update);
+    if (!accepted) return update;
+
+    // In turn, so the pair ends as the newest press left the rating.
+    await inTurn(`pair:${rated.playerMessageId}`, () => past.refreshBotPair(messageId, config.userId));
+
+    return [...update, ...(action === 'down' ? await callAfterMiss(press, rated, post) : [])];
   };
 
   /** `/forget-me`: every row about the member who runs it, except an `/ignore-me` setting (Q31, Q35, Q43, Q44). */
@@ -799,7 +842,7 @@ const createBotCore = ({
     }
 
     return commandReply([
-      'Done. I deleted my note about you, your #help messages in my log, my replies to you and their reactions, and your reply counts.',
+      'Done. I deleted my note about you, your #help messages in my log, my replies to you and their ratings, the ratings you gave, and your reply counts.',
       'The records of what each reply cost stay, with nothing that links them to you.',
       "I also removed your messages from past answers. The operator's replies stay, without your messages.",
       ...(ignored ? [IGNORE_REPLIES.kept] : [])
@@ -874,15 +917,17 @@ const createBotCore = ({
 
     /**
      * @param {Object} event - A normalized event
-     * @param {Function} [post] - `(actions)` performs a message's actions. The player's next message and the thread's
-     *   wait for it, so they see the thread and the posts it made
+     * @param {Function} [post] - `(actions)` performs a message's or a press's actions. The player's next message and
+     *   the thread's wait for it, so they see the thread and the posts it made
      * @returns {Promise<Object[]>} The actions to perform, or the ones `post` performed
      */
     handle: async (event, post = async () => {}) => {
       if (event.type === 'message') return onMessage(event, post);
       if (event.type === 'thread') return onThread(event);
       if (event.type === 'command') return onCommand(event);
-      if (event.type === 'reaction' || event.type === 'reactionClear') return onReaction(event);
+      if (event.type === 'press') return onPress(event, post);
+      // A button update arrives as an edit of the bot's own post, and the log keeps what the bot wrote.
+      if (event.type === 'edit' && DiscordReply.get(event.id)) return [];
       // Only logged messages change, whatever the setting says now.
       if (event.type === 'edit') {
         const attached = attachedOf(event);
@@ -911,16 +956,19 @@ const createBotCore = ({
  * Perform a core's actions through a Discord port.
  *
  * Every post may ping only the user the action names, and the player when the action says so. A reply that cannot
- * go in its thread is posted in the channel, on the message. A hand-off or a decline marks its thread.
+ * go in its thread is posted in the channel, on the message. A hand-off or a decline marks its thread. An answer's
+ * last part carries its rating buttons, and that post stands for the whole answer in the ratings and the sources.
  *
  * @param {Object[]} actions - From `handle`
  * @param {Object} port
- * @param {Function} port.reply - `({ channelId, messageId, content, allowedMentions })` → the posted message id
- * @param {Function} port.send - `({ channelId, content, allowedMentions })` → the posted message id
+ * @param {Function} port.reply - `({ channelId, messageId, content, allowedMentions, components })` → the posted message id
+ * @param {Function} port.send - `({ channelId, content, allowedMentions, components })` → the posted message id
  * @param {Function} [port.openThread] - `({ channelId, messageId, name, autoArchiveMinutes })` starts a thread on a
  *   message, and returns when the message has one already
  * @param {Function} [port.react] - `({ channelId, messageId, emoji })` reacts to a message
  * @param {Function} [port.respond] - `({ content })` answers the slash command
+ * @param {Function} [port.update] - `({ components })` sets the pressed message's buttons, or only acknowledges the
+ *   press when `components` is null
  * @param {Object} [options]
  * @param {string} [options.botId] - The bot account, which the #help log names as the author of each post; a
  *   reply action needs it
@@ -932,6 +980,15 @@ const perform = async (actions, port, { botId, now = () => new Date(), log = con
   for (const action of actions) {
     if (action.type === 'commandReply') {
       await port.respond({ content: action.content });
+      continue;
+    }
+    if (action.type === 'updateButtons') {
+      try {
+        await port.update({ components: action.components });
+      } catch (error) {
+        // The rating is stored, and the next press shows it.
+        log(`Discord bot: could not update the buttons (${error.message}).`);
+      }
       continue;
     }
     if (action.type === 'react') {
@@ -955,19 +1012,21 @@ const perform = async (actions, port, { botId, now = () => new Date(), log = con
     };
     let threadId = unopened.has(action.threadId) ? null : action.threadId;
     for (const [index, content] of action.parts.entries()) {
+      const isRated = action.kind === 'answer' && index === action.parts.length - 1;
+      const body = { content, allowedMentions, ...(isRated ? { components: answerButtons({ up: 0, down: 0 }) } : {}) };
       let posted = null;
       if (index === 0 && threadId !== null) {
         try {
           // Discord takes no reply reference across channels.
-          posted = await port.send({ channelId: threadId, content, allowedMentions });
+          posted = await port.send({ channelId: threadId, ...body });
         } catch (error) {
           log(`Discord bot: could not post in a thread, so the reply goes in the channel (${error.message}).`);
           threadId = null;
         }
       }
       posted ??= index === 0
-        ? await port.reply({ channelId: action.channelId, messageId: action.messageId, content, allowedMentions })
-        : await port.send({ channelId: threadId ?? action.channelId, content, allowedMentions });
+        ? await port.reply({ channelId: action.channelId, messageId: action.messageId, ...body })
+        : await port.send({ channelId: threadId ?? action.channelId, ...body });
       if (index === 0 && threadId !== null) {
         for (const messageId of action.joinIds ?? []) DiscordHelpLog.setThread(messageId, threadId);
       }
@@ -988,6 +1047,7 @@ const perform = async (actions, port, { botId, now = () => new Date(), log = con
         replyTo: index === 0 && threadId === null ? action.messageId : null,
         createdAt
       });
+      if (isRated && action.sources) DiscordAnswerSource.record(posted, action.sources);
     }
     if (action.kind === 'handoff' || action.kind === 'decline') DiscordThread.markHandedOff(action.threadId ?? action.channelId);
   }

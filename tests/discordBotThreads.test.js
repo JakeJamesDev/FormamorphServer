@@ -320,7 +320,7 @@ describe('a thread as the conversation', () => {
   it('makes a 👍\'d answer in it a past answer, as in the channel', async () => {
     const bot = makeCore();
     const { event, posts } = await say(bot, 1);
-    await bot.core.handle({ type: 'reaction', messageId: posts[0].id, userId: ANNA, userIsBot: false, emoji: '👍', added: true });
+    await bot.core.handle({ type: 'press', messageId: posts[0].id, userId: ANNA, action: 'up' });
 
     expect(rows('discord_pairs')).toMatchObject([{ kind: 'bot', question_id: event.id, answer_id: posts[0].id }]);
   });

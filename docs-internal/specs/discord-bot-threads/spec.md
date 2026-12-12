@@ -212,7 +212,10 @@ These change the Discord Help Bot spec: HB-Q6 (inline replies), HB-Q13 and HB-Q4
 
 - Search covers pairs and saved answers in use together, with the same threshold and limits. Existing pairs stay as they are. In a thread, neither an operator post nor a 👍 makes a pair; the saved answer replaces both.
 - The answer's output gains the ids of the pairs and saved answers it used. Ids it was not given are dropped. The bot stores them, and the guide section it linked, with the answer. This is the record that later rating features need.
-- **The asker's 👎** (Q25) posts one fixed line with the operator's mention, if the thread has had no hand-off and the operator is not in it. It counts as the thread's one hand-off.
+- **The asker's 👎** (Q25) posts one fixed line with the operator's mention, if the thread has had no hand-off and the operator is not in it. It counts as the thread's one hand-off. It holds for any answer in the asker's thread, also one that went to another member. An inline answer counts once someone opened a thread on it or on its question, and the line goes in that thread. She posts nothing when there is no thread, when she is paused or over the ceiling, or when the asker took the 👎 back first. A later 👎 can still post it.
+- **Whose 👍 makes a bot pair** (until saved answers replace it in threads): the player the answer was for, or the operator.
+- **A press that cannot count** is acknowledged and changes nothing: the answer's row is gone, or the bot is disabled. Taking back your own rating still works while it is disabled.
+- After a member's `/forget-me`, the counts on old posts change only at the next press.
 
 ### Staff channel
 

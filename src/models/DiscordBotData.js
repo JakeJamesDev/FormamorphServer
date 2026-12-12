@@ -14,7 +14,8 @@ const USER_PAIR_MESSAGES = `
 
 const DiscordBotData = {
   /**
-   * Messages deleted in Discord: their log rows, their reactions, and the pairs built on them (Q38).
+   * Messages deleted in Discord: their log rows, their ratings, what they used as answers and which answers used
+   * them, and the pairs built on them (Q38).
    *
    * @param {string[]} messageIds
    */
@@ -25,6 +26,8 @@ const DiscordBotData = {
       const list = ids.map(() => '?').join(', ');
       DiscordPair.dropMessages(ids);
       db.prepare(`DELETE FROM discord_reactions WHERE message_id IN (${list})`).run(...ids);
+      db.prepare(`DELETE FROM discord_answer_sources WHERE answer_id IN (${list})`).run(...ids);
+      db.prepare(`DELETE FROM discord_answer_sources WHERE kind = 'pair' AND source_id IN (${list})`).run(...ids);
       db.prepare(`DELETE FROM discord_help_log WHERE message_id IN (${list})`).run(...ids);
     }
   })(),
@@ -124,10 +127,15 @@ const DiscordBotData = {
       WHERE created_at < ? AND author_id IS NOT ? AND message_id NOT IN (${USER_PAIR_MESSAGES})
     `, before, userId);
     deleted += run('DELETE FROM discord_replies WHERE created_at < ?', before);
-    // A late reaction goes with its post.
+    // A late rating goes with its post.
     deleted += run(`
       DELETE FROM discord_reactions WHERE created_at < ? OR message_id NOT IN (SELECT message_id FROM discord_replies)
     `, before);
+    // What an answer used goes with the answer, or with the past answer it names.
+    deleted += run(`
+      DELETE FROM discord_answer_sources WHERE answer_id NOT IN (SELECT message_id FROM discord_replies)
+        OR (kind = 'pair' AND source_id NOT IN (SELECT message_id FROM discord_help_log))
+    `);
     deleted += run('DELETE FROM discord_notes WHERE updated_at < ?', before);
     deleted += run('DELETE FROM discord_usage WHERE created_at < ?', before);
     deleted += run('DELETE FROM discord_limit_counts WHERE created_at < ?', before);

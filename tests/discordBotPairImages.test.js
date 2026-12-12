@@ -356,7 +356,7 @@ describe('a gated or failed pair-time read', () => {
 
     expect(model.checks).toHaveLength(checks);
     await benAsksAboutVulkan(core);
-    expect(userTurn(model.answers.at(-1))).toContain('<past_answer from="operator">\n<answer>\nVulkan device lost means switch to the CPU runtime.\n</answer>');
+    expect(userTurn(model.answers.at(-1))).toMatch(/<past_answer id="\d+" from="operator">\n<answer>\nVulkan device lost means switch to the CPU runtime\.\n<\/answer>/);
   });
 
   it('is dropped, unread, once its question left the pair', async () => {

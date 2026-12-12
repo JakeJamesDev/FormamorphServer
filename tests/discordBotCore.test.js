@@ -135,7 +135,8 @@ describe('which messages the core answers', () => {
       { type: 'openThread', channelId: HELP, messageId: event.id, playerId: PLAYER, name: 'LM Studio connection' },
       {
         type: 'reply', kind: 'answer', channelId: HELP, messageId: event.id, threadId: event.id, playerId: PLAYER,
-        parts: ['Open **Settings**, then **Models**.'], mentionUserId: null, pingPlayer: false
+        parts: ['Open **Settings**, then **Models**.'], mentionUserId: null, pingPlayer: false,
+        sources: { answerIds: [], sectionId: null }
       }
     ]);
     expect(model.checks).toHaveLength(1);
@@ -243,7 +244,7 @@ describe('what reaches the model', () => {
     expect(pack).toBe(0);
     expect(system.indexOf('Never write [NOT IN GUIDE]')).toBeGreaterThan(pack);
     expect(system.indexOf('Never write headers, tables')).toBeGreaterThan(pack);
-    expect(schema.required).toEqual(['reply', 'handoff', 'sectionId']);
+    expect(schema.required).toEqual(['reply', 'handoff', 'sectionId', 'pastAnswerIds']);
   });
 });
 

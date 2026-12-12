@@ -142,15 +142,17 @@ Our Discord server has a help bot in the **#help** channel. **The bot is an AI.*
 
 **A third-party AI provider writes the replies.** Most messages in #help go to the provider, so the bot can decide whether to answer. When it answers you, the provider also receives the recent conversation, the bot's note about you, and past answers that match your question. A past answer can hold another person's message. When a conversation ends, the provider receives it again to write the note.
 
-**We store what the bot does:** its replies, the 👍 and 👎 reactions on them, and how many replies you got in the last hour and day. For each call to the provider, we record the model, the number of tokens, and the cost. Staff can read all of these records.
+**We store what the bot does:** its replies, which past answers and guide section each reply used, and how many replies you got in the last hour and day. For each call to the provider, we record the model, the number of tokens, and the cost. Staff can read all of these records.
+
+**You can rate the bot's answers with the 👍 and 👎 buttons under them.** We store your Discord user id, your rating, and when you pressed. Everyone in #help sees the counts, without names. Press the same button again to take your rating back. If you press 👎 in your own thread, the bot can call the operator. Emoji reactions do not count as ratings.
 
 **The bot keeps a short note about you.** An AI writes it after each conversation with you, and the bot reads it the next time you ask. It helps the bot remember what you already tried.
 
-**We delete the log, the notes, the replies, and their records after 180 days.**
+**We delete the log, the notes, the replies, the ratings, and their records after 180 days.**
 
 **Replies from Formamorph's operator are kept with no end date.** When the operator answers you in #help, we keep that reply and the message it answers. The bot uses these pairs to answer the same question later. A reply from the bot that gets a 👍 can be used the same way, but it goes after 180 days.
 
-**To delete what the bot stores about you, use `/forget-me` in our Discord server.** It deletes your note, your messages in the log, the bot's replies to you, their reactions, and your reply counts. The records of what each reply cost stay, with nothing that links them to you. It also removes your messages from the pairs above. The operator's replies stay, without your messages.
+**To delete what the bot stores about you, use `/forget-me` in our Discord server.** It deletes your note, your messages in the log, the bot's replies to you, their ratings, the ratings you gave, and your reply counts. The buttons on older posts can still show the old counts. The records of what each reply cost stay, with nothing that links them to you. It also removes your messages from the pairs above. The operator's replies stay, without your messages.
 
 **To stop the bot from replying to you, use `/ignore-me`.** Run it again to turn replies back on. While it is on, the bot answers you only when you mention it or reply to one of its posts. It deletes its note about you and writes no new one. If you turn replies back on, it can write a note again, also from messages it logged before. Your messages in #help are still logged. They can still be used in past answers, and sent to the AI provider for that or when the bot answers someone else in the same thread. We keep your Discord user id and the time you turned it on until you turn it off. `/forget-me` does not change this setting.
 
@@ -192,7 +194,7 @@ Your worlds, saves, and settings stay in your own browser or on your own disk. T
 - **Records and refusal totals of Formamorph AI calls:** 30 days. We keep no text from your play.
 - **Daily records of active installs:** until the month closes.
 - **Totals of active installs:** kept, with no end date.
-- **The Discord bot's log, notes, replies, and their records:** 180 days.
+- **The Discord bot's log, notes, replies, ratings, and their records:** 180 days.
 - **The operator's replies in #help, with the messages they answer:** kept, with no end date. `/forget-me` removes your messages from them.
 - **Your `/ignore-me` setting for the Discord bot:** until you turn it off.
 - **Nightly copies of the database:** up to 30 days.

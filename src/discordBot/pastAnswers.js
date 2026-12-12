@@ -3,6 +3,7 @@ const DiscordLimit = require('../models/DiscordLimit');
 const DiscordPair = require('../models/DiscordPair');
 const DiscordReaction = require('../models/DiscordReaction');
 const DiscordReply = require('../models/DiscordReply');
+const { RATINGS } = require('./buttons');
 const { CONVERSATION_GAP_MS, runsOf } = require('./conversations');
 const { VECTOR_FLOOR, dot } = require('./guideSearch');
 const { isEmptyRow, withTranscription } = require('./images');
@@ -15,10 +16,6 @@ const { pastAnswerBlock } = require('./persona');
 
 /** How many past answers a search returns: the answer request's and each tool search. */
 const PAST_HITS = 3;
-/** The emoji that makes a bot answer a past answer. */
-const THUMBS_UP = '👍';
-/** The emoji stored on the bot's posts. */
-const FEEDBACK_EMOJI = Object.freeze([THUMBS_UP, '👎']);
 /** The most characters of past answers the tool returns over one answer. */
 const PAST_TOOL_BUDGET = 12000;
 
@@ -104,7 +101,9 @@ const createPastAnswers = ({ embedder }) => {
         return;
       }
 
-      const post = answer.replyTo ? DiscordReply.get(answer.replyTo) : undefined;
+      const replied = answer.replyTo ? DiscordReply.get(answer.replyTo) : undefined;
+      // A reply to the line after a 👎 is about the rated answer.
+      const post = replied && (DiscordReply.get(replied.playerMessageId) ?? replied);
       const anchors = new Map(post?.channelId === answer.channelId ? [[post.playerId, post.messageId]] : []);
       for (const playerId of mentionedIds(answer.content)) if (!anchors.has(playerId)) anchors.set(playerId, null);
       for (const [playerId, anchorId] of anchors) {
@@ -120,7 +119,7 @@ const createPastAnswers = ({ embedder }) => {
      * Make a bot answer a pair while a 👍 from its player or the user stands on one of its posts, and undo it
      * when none does. Only an answer qualifies, not a fixed reply or a handoff.
      *
-     * @param {string} postId - A bot post that got or lost a reaction
+     * @param {string} postId - A bot post whose rating changed
      * @param {string} userId
      */
     refreshBotPair: async (postId, userId) => {
@@ -128,7 +127,7 @@ const createPastAnswers = ({ embedder }) => {
       if (!post) return;
       const parts = DiscordReply.partsOf(post.playerMessageId);
       const liked = parts.some(({ messageId }) => DiscordReaction.on(messageId)
-        .some((reaction) => reaction.emoji === THUMBS_UP && (reaction.userId === post.playerId || reaction.userId === userId)));
+        .some((reaction) => reaction.emoji === RATINGS.up && (reaction.userId === post.playerId || reaction.userId === userId)));
       const question = DiscordHelpLog.get(post.playerMessageId);
       if (!liked || !question || DiscordLimit.replyKind(post.playerMessageId) !== 'answer') {
         DiscordPair.removeBot(post.playerMessageId);
@@ -137,9 +136,11 @@ const createPastAnswers = ({ embedder }) => {
       if (DiscordPair.hasBot(post.playerMessageId)) return;
       const answer = parts.map(({ messageId }) => DiscordHelpLog.get(messageId)?.content ?? '').filter(Boolean).join('\n\n');
       if (!answer) return;
+      const embedded = await vectors(textOf(question), answer);
+      // Deleted during the embed.
+      if ([question, ...parts].some(({ messageId }) => !DiscordHelpLog.get(messageId))) return;
       DiscordPair.add({
-        kind: 'bot', questionId: question.messageId, answerId: parts[0].messageId, createdAt: parts[0].createdAt,
-        ...(await vectors(textOf(question), answer))
+        kind: 'bot', questionId: question.messageId, answerId: parts[0].messageId, createdAt: parts[0].createdAt, ...embedded
       });
     },
 
@@ -184,7 +185,7 @@ const createPastAnswers = ({ embedder }) => {
      * @param {Float32Array|null} vector
      * @param {Object} [options]
      * @param {number} [options.limit]
-     * @param {Set<number>} [options.skip] - Pair ids to leave out
+     * @param {Set<number>|Map<number, Object>} [options.skip] - Pair ids to leave out
      * @returns {Object[]} Pairs, from `DiscordPair.all`
      */
     search: (vector, { limit = PAST_HITS, skip = new Set() } = {}) => {
@@ -209,13 +210,25 @@ const createPastAnswers = ({ embedder }) => {
  * @param {ReturnType<typeof createPastAnswers>} options.past
  * @param {Function} options.embed - Returns a query vector, or null
  * @param {Object[]} [options.held] - Pairs the request already holds
- * @returns {{ run: Function }}
+ * @returns {{ run: Function, used: Function }}
  */
 const createPastTool = ({ past, embed, held = [] }) => {
-  const sent = new Set(held.map((pair) => pair.id));
+  const sent = new Map(held.map((pair) => [pair.id, pair]));
   let size = 0;
 
   return {
+    /**
+     * The past answers the model says it used, without an id it was not given.
+     *
+     * @param {*} ids - From its output
+     * @returns {string[]} The answer message of each
+     */
+    used: (ids) => {
+      const named = new Set((Array.isArray(ids) ? ids : []).map(String));
+
+      return [...sent.values()].filter((pair) => named.has(String(pair.id))).map((pair) => pair.answerId);
+    },
+
     run: async (name, input) => {
       if (name !== SEARCH_PAST_ANSWERS) return { content: `No tool is named ${JSON.stringify(String(name))}.`, isError: true };
       const words = typeof input?.search === 'string' ? input.search.trim() : '';
@@ -224,7 +237,7 @@ const createPastTool = ({ past, embed, held = [] }) => {
       for (const pair of past.search(await embed(words), { skip: sent })) {
         const block = pastAnswerBlock(pair);
         if (size + block.length > PAST_TOOL_BUDGET) break;
-        sent.add(pair.id);
+        sent.set(pair.id, pair);
         size += block.length;
         blocks.push(block);
       }
@@ -235,5 +248,5 @@ const createPastTool = ({ past, embed, held = [] }) => {
 };
 
 module.exports = {
-  FEEDBACK_EMOJI, PAST_HITS, SEARCH_PAST_ANSWERS, SEARCH_PAST_ANSWERS_TOOL, THUMBS_UP, createPastAnswers, createPastTool
+  PAST_HITS, SEARCH_PAST_ANSWERS, SEARCH_PAST_ANSWERS_TOOL, createPastAnswers, createPastTool
 };

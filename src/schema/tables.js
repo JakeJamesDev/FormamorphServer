@@ -840,7 +840,8 @@ const apply = (database) => {
     )
   `);
 
-  // Discord help bot: each message it posted, and the player message it answers.
+  // Discord help bot: each message it posted, and the player message it answers. The hand-off line after a 👎 names the
+  // rated answer's post instead.
   database.exec(`
     CREATE TABLE IF NOT EXISTS discord_replies (
       message_id TEXT PRIMARY KEY,
@@ -927,7 +928,8 @@ const apply = (database) => {
     )
   `);
 
-  // Discord help bot: 👍 and 👎 on the bot's posts, one row per person and emoji.
+  // Discord help bot: 👍 and 👎 ratings, one row per person and answer. `message_id` is the answer's last post, which
+  // has the buttons. A row on a post without buttons is an emoji reaction, and no rating.
   database.exec(`
     CREATE TABLE IF NOT EXISTS discord_reactions (
       message_id TEXT NOT NULL,
@@ -935,6 +937,18 @@ const apply = (database) => {
       emoji TEXT NOT NULL,
       created_at TEXT NOT NULL,
       PRIMARY KEY (message_id, user_id, emoji)
+    )
+  `);
+
+  // Discord help bot: what each answer used. `answer_id` is the answer's last post, as in `discord_reactions`. `kind`
+  // `pair` is a past answer, and `source_id` its `answer_id` in `discord_pairs`. `kind` `section` is the guide section
+  // the answer linked, by its help pack id.
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS discord_answer_sources (
+      answer_id TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      source_id TEXT NOT NULL,
+      PRIMARY KEY (answer_id, kind, source_id)
     )
   `);
 

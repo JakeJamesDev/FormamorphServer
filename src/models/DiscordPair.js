@@ -116,7 +116,7 @@ const DiscordPair = {
    * question that holds nothing counts as none. `screened` is false while the pair holds a question no check
    * found clean.
    *
-   * @returns {{ id: number, kind: 'user'|'bot', question: string|null, questionTranscription: Object|null,
+   * @returns {{ id: number, kind: 'user'|'bot', answerId: string, question: string|null, questionTranscription: Object|null,
    *   answer: string, answerTranscription: Object|null, screened: boolean, vectorModel: string|null,
    *   questionVector: Float32Array|null, answerVector: Float32Array|null }[]}
    */
@@ -127,7 +127,7 @@ const DiscordPair = {
     `);
     const parse = (value) => (value ? JSON.parse(value) : null);
     return db.prepare(`
-      SELECT p.id, p.kind, p.question_id AS questionId, q.content AS question, q.transcription AS questionTranscription,
+      SELECT p.id, p.kind, p.question_id AS questionId, p.answer_id AS answerId, q.content AS question, q.transcription AS questionTranscription,
         q.screen AS questionScreen, a.content AS userAnswer, a.transcription AS answerTranscription,
         p.vector_model AS vectorModel, p.question_vector AS questionVector, p.answer_vector AS answerVector
       FROM discord_pairs p
@@ -140,6 +140,7 @@ const DiscordPair = {
       return {
         id: row.id,
         kind: row.kind,
+        answerId: row.answerId,
         question: hasQuestion ? row.question : null,
         questionTranscription: hasQuestion ? questionTranscription : null,
         answer: row.kind === 'user'

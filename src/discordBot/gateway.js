@@ -10,7 +10,7 @@ const {
 const DiscordHelpLog = require('../models/DiscordHelpLog');
 const DiscordThread = require('../models/DiscordThread');
 const { COMMAND, FORGET_COMMAND, IGNORE_COMMAND, perform } = require('./core');
-const { editEvent, imagesOfMessage, isLastingFetchError, messageEvent, threadEvent, threadOfPacket } = require('./events');
+const { editEvent, imagesOfMessage, isLastingFetchError, messageEvent, pressEvent, threadEvent, threadOfPacket } = require('./events');
 
 /** The admin command and the members' /forget-me and /ignore-me, registered to the bot's one guild. */
 const commandData = () => [
@@ -165,14 +165,15 @@ const postingPort = (client) => ({
       if (error.code !== RESTJSONErrorCodes.ThreadAlreadyCreatedForMessage) throw error;
     }
   },
-  reply: async ({ channelId, messageId, content, allowedMentions }) => (await (await client.channels.fetch(channelId)).send({
+  reply: async ({ channelId, messageId, content, allowedMentions, components }) => (await (await client.channels.fetch(channelId)).send({
     content,
     allowedMentions,
+    components,
     reply: { messageReference: messageId, failIfNotExists: false },
     flags: MessageFlags.SuppressEmbeds
   })).id,
-  send: async ({ channelId, content, allowedMentions }) => (
-    await (await client.channels.fetch(channelId)).send({ content, allowedMentions, flags: MessageFlags.SuppressEmbeds })
+  send: async ({ channelId, content, allowedMentions, components }) => (
+    await (await client.channels.fetch(channelId)).send({ content, allowedMentions, components, flags: MessageFlags.SuppressEmbeds })
   ).id,
   react: async ({ channelId, messageId, emoji }) => {
     await (await client.channels.fetch(channelId)).messages.react(messageId, emoji);
@@ -313,7 +314,7 @@ const startGateway = async ({ core, token, settings, log = console.log }) => {
     }
   });
 
-  // Partials carry the message id, the emoji and the user id, so reactions on replies out of the cache count too.
+  // Partials carry the message id, the emoji and the user id, so reactions on replies out of the cache arrive too.
   const reacted = async (event) => {
     try {
       await core.handle(event);
@@ -330,6 +331,16 @@ const startGateway = async ({ core, token, settings, log = console.log }) => {
   client.on(Events.MessageReactionRemoveEmoji, (reaction) => reacted({
     type: 'reactionClear', messageId: reaction.message.id, emoji: reaction.emoji.name
   }));
+
+  client.on(Events.InteractionCreate, async (interaction) => {
+    if (!interaction.isButton()) return;
+    const update = ({ components }) => (components === null ? interaction.deferUpdate() : interaction.update({ components }));
+    try {
+      await core.handle(pressEvent(interaction), (actions) => perform(actions, { ...port, update }, { botId: client.user.id, log }));
+    } catch (error) {
+      log(`Discord bot: a button press failed (${error.message}).`);
+    }
+  });
 
   client.on(Events.InteractionCreate, async (interaction) => {
     if (!interaction.isChatInputCommand() || ![COMMAND, FORGET_COMMAND, IGNORE_COMMAND].includes(interaction.commandName)) return;

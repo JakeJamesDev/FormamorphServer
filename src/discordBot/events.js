@@ -32,6 +32,11 @@ const messageEvent = (message, { missed = false } = {}) => ({
 /** An updated message as the core's `edit` event. */
 const editEvent = (message) => ({ type: 'edit', id: message.id, content: message.content, ...imagesOfMessage(message) });
 
+/** A button interaction as the core's `press` event. */
+const pressEvent = (interaction) => ({
+  type: 'press', messageId: interaction.message.id, userId: interaction.user.id, action: interaction.customId
+});
+
 /** A gateway thread payload with the fields of a discord.js thread. */
 const threadOfPacket = (data) => ({
   id: data.id,
@@ -70,4 +75,4 @@ const LASTING_FETCH_CODES = new Set([10003, 10008, 50001]);
  */
 const isLastingFetchError = (error) => LASTING_FETCH_CODES.has(error?.code);
 
-module.exports = { editEvent, imagesOfMessage, isLastingFetchError, messageEvent, threadEvent, threadOfPacket };
+module.exports = { editEvent, imagesOfMessage, isLastingFetchError, messageEvent, pressEvent, threadEvent, threadOfPacket };

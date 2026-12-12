@@ -183,6 +183,7 @@ const apply = (database) => {
     CREATE INDEX IF NOT EXISTS idx_discord_help_log_author ON discord_help_log(author_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_discord_pairs_question ON discord_pairs(question_id);
     CREATE INDEX IF NOT EXISTS idx_discord_reactions_user ON discord_reactions(user_id);
+    CREATE INDEX IF NOT EXISTS idx_discord_answer_sources_source ON discord_answer_sources(kind, source_id);
     CREATE INDEX IF NOT EXISTS idx_discord_threads_asker ON discord_threads(asker_id);
   `);
 

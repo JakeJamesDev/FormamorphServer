@@ -8,9 +8,11 @@ Copy-ready texts for the Discord help bot. Post them once the bot is live and th
 🤖 **Morphie is an AI help bot.**
 Ask here in #help. Morphie answers in a thread on your message, from the Formamorph guide and from past answers. Keep writing in the thread if you need more help. It can be wrong. When it isn't sure, it calls Jake in.
 
+👍 👎 **Rate the answers** with the buttons under them. Press again to take your rating back. A 👎 on an answer in your own thread can call Jake in.
+
 📝 **What it keeps:** the bot logs the messages in #help and keeps a short note about each person it helps. Both go after 180 days. Jake's replies, and the questions they answer, are kept with no end date to help with the same question later.
 
-🧹 **Run `/forget-me`** to delete your messages, your note, and the bot's replies to you. Jake's replies stay, without your messages.
+🧹 **Run `/forget-me`** to delete your messages, your note, your ratings, and the bot's replies to you. Jake's replies stay, without your messages.
 
 🔕 **Run `/ignore-me`** if you only want help from people. Morphie stops replying to you, and the same command turns it back on.
 
