@@ -869,7 +869,7 @@ const apply = (database) => {
   // Discord help bot: the #help log. Each human message in #help and its threads, and each message the bot posted.
   // `screen` is the check's explicit-text verdict on a player message; null when no check read it.
   // `transcription` is the image read's JSON `{ images, notRead }`; null when no read stored one. Never the image.
-  // `image_read_owed` is 1 while a pair-time read waits for the hourly recheck.
+  // `image_read_owed` is 1 while an image read for a pair waits for the hourly recheck.
   // `thread_id` names the thread a channel message belongs to when it is not the one the thread was started on.
   // `image_count` is how many readable images the message has, whether or not a read stored them; null when not known.
   database.exec(`
@@ -893,6 +893,12 @@ const apply = (database) => {
   // `handed_off` is 1 once a hand-off or a decline went in it. `solved` is 1 while it is marked solved.
   // `mark_channel_id` and `mark_id` name the message the bot's ✅ stands on, null for none.
   // `button_post_id` is the bot's post that has the Mark solved button, null for none.
+  // `judged_id` is the newest post a judgment covered, and `judged_at` when it read the thread. `written_id` is the
+  // newest post a solved verdict, a forced solve or a 👍 draft covered, so solving again with no newer post needs no call.
+  // `summary_owed` is 1 while a forced solve waits for its summary. `summary_at` is the last usable summary call;
+  // `summary_tried_at` a failed one after it, `summary_tries` how many gave unusable output, and `screen_tries` how many
+  // waited for a check or an image read that failed.
+  // `rejected_id` is the newest post when the user reopened the thread, null when they did not or undid it.
   database.exec(`
     CREATE TABLE IF NOT EXISTS discord_threads (
       thread_id TEXT PRIMARY KEY,
@@ -904,7 +910,49 @@ const apply = (database) => {
       solved INTEGER NOT NULL DEFAULT 0,
       mark_channel_id TEXT,
       mark_id TEXT,
-      button_post_id TEXT
+      button_post_id TEXT,
+      judged_id TEXT,
+      judged_at TEXT,
+      written_id TEXT,
+      summary_owed INTEGER NOT NULL DEFAULT 0,
+      summary_at TEXT,
+      summary_tried_at TEXT,
+      summary_tries INTEGER NOT NULL DEFAULT 0,
+      screen_tries INTEGER NOT NULL DEFAULT 0,
+      rejected_id TEXT
+    )
+  `);
+
+  // Discord help bot: the one question and answer saved from a thread, by a summary call. Only `in_use` is searchable.
+  // `decided` is 1 while the state is the user's decision. `prior_state` and `prior_decided` are what a reopening
+  // replaced, null for none. `used_user_post` is 1 when a post of the user's is a source.
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS discord_saved_answers (
+      id INTEGER PRIMARY KEY,
+      thread_id TEXT NOT NULL UNIQUE,
+      question TEXT NOT NULL,
+      answer TEXT NOT NULL,
+      state TEXT NOT NULL CHECK (state IN ('in_use', 'draft', 'rejected')),
+      decided INTEGER NOT NULL DEFAULT 0,
+      prior_state TEXT CHECK (prior_state IN ('in_use', 'draft')),
+      prior_decided INTEGER,
+      used_user_post INTEGER NOT NULL,
+      vector_model TEXT,
+      question_vector BLOB,
+      answer_vector BLOB,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )
+  `);
+
+  // Discord help bot: the messages a saved answer was written from, with who wrote each.
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS discord_saved_answer_posts (
+      thread_id TEXT NOT NULL,
+      message_id TEXT NOT NULL,
+      channel_id TEXT NOT NULL,
+      author_id TEXT NOT NULL,
+      PRIMARY KEY (thread_id, message_id)
     )
   `);
 
@@ -948,8 +996,8 @@ const apply = (database) => {
   `);
 
   // Discord help bot: what each answer used. `answer_id` is the answer's last post, as in `discord_reactions`. `kind`
-  // `pair` is a past answer, and `source_id` its `answer_id` in `discord_pairs`. `kind` `section` is the guide section
-  // the answer linked, by its help pack id.
+  // `pair` is a past answer, and `source_id` its `answer_id` in `discord_pairs`. `kind` `saved` is a saved answer, and
+  // `source_id` its thread. `kind` `section` is the guide section the answer linked, by its help pack id.
   database.exec(`
     CREATE TABLE IF NOT EXISTS discord_answer_sources (
       answer_id TEXT NOT NULL,

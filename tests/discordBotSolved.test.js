@@ -6,7 +6,7 @@ const require = createRequire(import.meta.url);
 const Setting = require('../src/models/Setting');
 const { DISCORD_BOT, DISCORD_BOT_DEFAULT } = require('../src/config/discordBot');
 const { FORGET_COMMAND, createBotCore, perform } = require('../src/discordBot/core');
-const { NOT_YOURS_TO_SOLVE } = require('../src/discordBot/persona');
+const { NOT_YOURS_TO_SOLVE, SUMMARY_SYSTEM } = require('../src/discordBot/persona');
 
 const HELP = '123456789012345678';
 const USER = '223456789012345678';
@@ -27,7 +27,7 @@ const PRICES = {
 const TABLES = [
   'discord_usage', 'discord_ceiling_pause', 'discord_replies', 'discord_limit_counts', 'discord_help_log', 'discord_notes',
   'discord_reactions', 'discord_answer_sources', 'discord_pairs', 'discord_threads', 'discord_last_forget',
-  'discord_ignored_players', 'settings'
+  'discord_ignored_players', 'discord_saved_answers', 'discord_saved_answer_posts', 'settings'
 ];
 const SECTION = {
   id: 'Setup#connect-lm-studio', page: 'Setup', heading: 'Connect LM Studio', label: 'Connect LM Studio', trail: ['Setup'],
@@ -35,6 +35,7 @@ const SECTION = {
 };
 const PACK = { model: MODEL, dims: 2, systemPrompts: { answer: 'unused', lookup: 'You are Morphie.' }, sections: [SECTION], changelog: [] };
 const VERDICT = Object.freeze({ isSupportQuestion: true, answerable: true, needsHuman: false, explicit: false, title: 'LM Studio connection' });
+const SUMMARY = Object.freeze({ solved: true, stillBroken: false, question: 'How do I connect LM Studio?', answer: 'Start its server.', sources: [1, 2] });
 const LONG = ['First', 'Second', 'Third'].map((word) => `${word} part. `.repeat(140).trim()).join('\n\n');
 
 const CONNECTED_AT = Date.parse('2026-12-10T12:00:00.000Z');
@@ -134,6 +135,7 @@ const makeBot = ({ discord = makeDiscord(), verdict = () => ({}), answer = () =>
       complete: async (request) => {
         calls.push(request);
         const usage = { input: 10, output: 10, cacheWrite: 0, cacheRead: 0 };
+        if (request.system === SUMMARY_SYSTEM) return { usage, output: SUMMARY };
         if (request.model === HAIKU) return { usage, output: { ...VERDICT, ...verdict(request) } };
         return { usage, output: { reply: 'Start the server.', handoff: false, sectionId: null, pastAnswerIds: [], ...(await answer(request)) } };
       }
@@ -313,7 +315,8 @@ describe('a press on Mark solved', () => {
     await press(bot, answer, who);
     expect([shown(bot, answer), bot.discord.marked(), isSolved(event.id)]).toEqual([[...RATINGS, SOLVED], [event.id], true]);
     expect(bot.discord.notes).toEqual([]);
-    expect(bot.calls).toHaveLength(calls);
+    // The summary of the first one; nothing new was posted since.
+    expect(bot.calls.slice(calls).map(({ system }) => system)).toEqual([SUMMARY_SYSTEM]);
   });
 
   it('by another member shows them the private note and changes nothing, in either state', async () => {

@@ -24,12 +24,14 @@ const unrefTimeout = (fn, ms) => {
  * @param {Function} deps.settings - Returns the current `discord_bot` value
  * @param {{ complete: Function }} deps.model - The model adapter
  * @param {Function} deps.alert - Sends an admin alert
+ * @param {Function} deps.mayRead - `(config)` → whether a check may call the model now
+ * @param {Function} deps.checkAlone - `(row, config, role)` checks one logged message
  * @param {Function} deps.now - Returns the current Date
  * @param {Function} deps.log
  * @param {Function} [deps.schedule] - `(fn, ms)` → a handle
  * @param {Function} [deps.cancel] - Clears a handle
  */
-const createNoteKeeper = ({ settings, model, alert, now, log, schedule = unrefTimeout, cancel = clearTimeout }) => {
+const createNoteKeeper = ({ settings, model, alert, mayRead, checkAlone, now, log, schedule = unrefTimeout, cancel = clearTimeout }) => {
   const timers = new Map();
 
   const clear = (playerId) => {
@@ -57,13 +59,22 @@ const createNoteKeeper = ({ settings, model, alert, now, log, schedule = unrefTi
       return;
     }
     const previous = DiscordNote.get(playerId);
-    const rows = DiscordHelpLog.noteSource({ playerId, userId: config.userId, after: previous?.coveredUntil ?? '', until: lastAt })
+    const source = () => DiscordHelpLog.noteSource({ playerId, userId: config.userId, after: previous?.coveredUntil ?? '', until: lastAt })
       .filter((row) => !isEmptyRow(row));
+    const isUnread = ({ role, screen }) => role === 'player' && screen !== 'clean';
+    const found = source();
     // Every message of the conversation was deleted.
-    if (rows.length === 0) return;
+    if (found.length === 0) return;
     const modelId = config.models.check;
     const price = config.prices[modelId];
-    if (!config.enabled || config.paused || !price || ceilingPaused(now(), config.dailyCeiling, alert)) return;
+    if (!mayRead(settings())) return;
+    for (const { messageId } of found.filter(isUnread)) {
+      const row = DiscordHelpLog.get(messageId);
+      if (row) await checkAlone(row, config, 'asker');
+      if (!mayRead(settings())) return;
+    }
+    const rows = source().filter((row) => !isUnread(row));
+    if (rows.length === 0) return;
 
     let result;
     try {

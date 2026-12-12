@@ -136,7 +136,7 @@ describe('which messages the core answers', () => {
       {
         type: 'reply', kind: 'answer', channelId: HELP, messageId: event.id, threadId: event.id, playerId: PLAYER,
         parts: ['Open **Settings**, then **Models**.'], mentionUserId: null, pingPlayer: false,
-        sources: { answerIds: [], sectionId: null }
+        sources: { answerIds: [], threadIds: [], sectionId: null }
       }
     ]);
     expect(model.checks).toHaveLength(1);

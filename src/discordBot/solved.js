@@ -30,9 +30,10 @@ const buttonsOf = (messageId) => {
  * @param {Function} deps.inTurn - `(key, run)` runs one key's work one at a time
  * @param {Function} deps.threadOf - `(event)` → the stored thread an event is in
  * @param {Function} deps.selfId - Returns the bot account's id
+ * @param {{ onSolved: Function, onReopened: Function, writeOwed: Function }} deps.saved - What a solve and a reopening do to the saved answer
  * @param {Function} deps.log - Receives error lines
  */
-const createSolvedThreads = ({ settings, inHelp, inTurn, threadOf, selfId, log }) => {
+const createSolvedThreads = ({ settings, inHelp, inTurn, threadOf, selfId, saved, log }) => {
   let fetchMark = null;
 
   /** How often each thread was marked solved, so a removal knows of one that came after it. */
@@ -42,6 +43,13 @@ const createSolvedThreads = ({ settings, inHelp, inTurn, threadOf, selfId, log }
   const setSolved = (threadId, solved) => {
     if (solved) solves.set(threadId, solvesOf(threadId) + 1);
     DiscordThread.setSolved(threadId, solved);
+  };
+
+  /** A person marked a thread solved or reopened it, which the saved answer follows. */
+  const decide = (threadId, solved, { byUser }) => {
+    setSolved(threadId, solved);
+    if (solved) saved.onSolved(threadId, { byUser });
+    else saved.onReopened(threadId, { byUser });
   };
 
   /**
@@ -86,11 +94,13 @@ const createSolvedThreads = ({ settings, inHelp, inTurn, threadOf, selfId, log }
       await post([first]);
       return [first];
     }
-    setSolved(thread.threadId, SOLVED_AFTER[action]);
+    decide(thread.threadId, SOLVED_AFTER[action], { byUser: userId === config.userId });
     first = { type: 'updateButtons', components: buttonsOf(messageId) };
     await post([first]);
+    const actions = [first, ...(await show(thread.threadId, post, messageId))];
+    await saved.writeOwed(thread.threadId, post);
 
-    return [first, ...(await show(thread.threadId, post, messageId))];
+    return actions;
   };
 
   /** The user's ✅ on a thread's question, or on any message that belongs to the thread, marks it solved (Q16). */
@@ -99,9 +109,11 @@ const createSolvedThreads = ({ settings, inHelp, inTurn, threadOf, selfId, log }
     if (!config.enabled || event.userId !== config.userId || !inHelp(event, config.channelId)) return [];
     const thread = event.parentId === null ? DiscordThread.get(DiscordThread.ofMessage(event.messageId)) : await threadOf(event);
     if (!thread) return [];
-    setSolved(thread.threadId, true);
+    decide(thread.threadId, true, { byUser: true });
+    const actions = await show(thread.threadId, post);
+    await saved.writeOwed(thread.threadId, post);
 
-    return show(thread.threadId, post);
+    return actions;
   };
 
   /** Whether the bot's ✅ is on a message now. When Discord does not say, the event that told of its removal counts. */
@@ -127,8 +139,8 @@ const createSolvedThreads = ({ settings, inHelp, inTurn, threadOf, selfId, log }
         const stands = () => DiscordThread.get(threadId)?.markId === messageId;
         if (!stands() || await isMarked({ channelId, messageId }) || !stands()) return false;
         DiscordThread.setMark(threadId, null);
-        // A later press or ✅ from the user is the last word.
-        if (solvesOf(threadId) === solvedBefore) setSolved(threadId, false);
+        // A later press or ✅ from the user is the last word. Only the user may take her ✅ off.
+        if (solvesOf(threadId) === solvedBefore) decide(threadId, false, { byUser: true });
         return true;
       });
       if (isGone) actions.push(...await show(threadId, post));
@@ -144,6 +156,12 @@ const createSolvedThreads = ({ settings, inHelp, inTurn, threadOf, selfId, log }
     },
 
     onPress,
+
+    /** Show what a judgment said: the thread's state, its button and the ✅. */
+    judged: async (threadId, solved, post) => {
+      setSolved(threadId, solved);
+      await show(threadId, post);
+    },
 
     onReaction: (event, post) => {
       const isClear = event.type === 'reactionClear';

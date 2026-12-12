@@ -1,14 +1,12 @@
 const db = require('../config/db');
 const { isEmptyRow } = require('../discordBot/images');
+const { fromBlob, toBlob } = require('../utils/vectorBlob');
 
 /**
  * The Discord help bot's past answers. `schema/tables` says what a row holds.
  *
  * A pair holds message ids, and its text is read from the #help log, so an edit or a delete reaches it.
  */
-
-const toBlob = (vector) => (vector ? Buffer.from(vector.buffer, vector.byteOffset, vector.byteLength) : null);
-const fromBlob = (blob) => (blob ? new Float32Array(new Uint8Array(blob).buffer) : null);
 
 const inList = (ids) => ids.map(() => '?').join(', ');
 

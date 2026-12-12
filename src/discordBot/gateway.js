@@ -9,6 +9,7 @@ const {
 } = require('discord.js');
 const DiscordHelpLog = require('../models/DiscordHelpLog');
 const DiscordThread = require('../models/DiscordThread');
+const { hourly } = require('../utils/hourly');
 const { COMMAND, FORGET_COMMAND, IGNORE_COMMAND, perform } = require('./core');
 const {
   editEvent, hasOwnMark, imagesOfMessage, isLastingFetchError, messageEvent, pressEvent, reactionClearEvent, reactionEvent, threadEvent,
@@ -385,7 +386,20 @@ const startGateway = async ({ core, token, settings, log = console.log }) => {
 
   await client.login(token);
 
-  return () => client.destroy();
+  const judging = hourly(async () => {
+    // A thread is quiet only when the history missed while offline says so too.
+    while (reading) await reading;
+    try {
+      await core.handle({ type: 'hour' }, post);
+    } catch (error) {
+      log(`Discord bot: the hourly thread run failed (${error.message}).`);
+    }
+  });
+
+  return () => {
+    clearInterval(judging);
+    return client.destroy();
+  };
 };
 
 module.exports = { startGateway };

@@ -179,7 +179,7 @@ describe('a press', () => {
   });
 
   it('on a three-part answer makes the whole answer a past answer', async () => {
-    const bot = makeBot({ answer: (_, n) => (n === 1 ? { reply: LONG } : {}) });
+    const bot = makeBot({ threads: false, answer: (_, n) => (n === 1 ? { reply: LONG } : {}) });
     const { event, posts } = await say(bot, 1);
     await press(bot, posts[2], ANNA, 'up');
 
@@ -200,7 +200,7 @@ describe('a press', () => {
     const vector = new Float32Array([1, 0]);
     const waiting = [];
     let held = false;
-    const bot = makeBot({ embed: () => (held ? new Promise((resolve) => { waiting.push(() => resolve(vector)); }) : vector) });
+    const bot = makeBot({ threads: false, embed: () => (held ? new Promise((resolve) => { waiting.push(() => resolve(vector)); }) : vector) });
     const { posts: [answer] } = await say(bot, 1);
     held = true;
     const pressed = press(bot, answer, ANNA, 'up');
@@ -278,7 +278,7 @@ describe('a press', () => {
 
 describe('what else arrives for an answer', () => {
   it('an emoji reaction, on or off, changes nothing', async () => {
-    const bot = makeBot();
+    const bot = makeBot({ threads: false });
     const { posts: [answer] } = await say(bot, 1);
     const reaction = { type: 'reaction', channelId: answer.channelId, parentId: HELP, messageId: answer.id, userId: ANNA, emoji: '👍' };
 
@@ -465,20 +465,6 @@ describe("the asker's 👎", () => {
     expect(missedIn(bot)).toHaveLength(1);
   });
 
-  it("pairs the user's Reply to the line with the rated question, however late the 👎 came", async () => {
-    const fixText = 'Pick the Vulkan runtime.';
-    // The check finds no question in the user's fix, so the bot stays silent on that call.
-    const bot = makeBot({ verdict: ({ messages: [{ content }] }) => ({ isSupportQuestion: !content.endsWith(`${fixText}\n</player_message>`) }) });
-    const { event } = await say(bot, 1);
-    const { event: asked, posts: [toBen] } = await say(bot, 2, inThread(event.id, { authorId: BEN, content: `<@${BOT}> what about the CUDA runtime?` }));
-    clock = new Date(clock.getTime() + 60 * MINUTE);
-    await press(bot, toBen, ANNA, 'down');
-    const [line] = missedIn(bot);
-    const { event: fix } = await say(bot, 70, inThread(event.id, { authorId: USER, content: fixText, replyTo: line.id }));
-
-    expect(rows('discord_pairs')).toMatchObject([{ kind: 'user', question_id: asked.id, answer_id: fix.id }]);
-  });
-
   it('owes the asker no new note after a restart', async () => {
     const bot = makeBot();
     const { posts: [answer] } = await say(bot, 1);
@@ -491,33 +477,22 @@ describe("the asker's 👎", () => {
     await say(bot, 70, { content: 'How do I import a world file?' });
     expect(DiscordNote.pending()).toEqual([ANNA]);
   });
-
-  it('leaves the line out of the past answer a 👍 makes', async () => {
-    const bot = makeBot();
-    const { posts: [answer] } = await say(bot, 1);
-    await press(bot, answer, ANNA, 'down');
-    await press(bot, answer, ANNA, 'up');
-    await say(bot, 30, { authorId: BEN });
-
-    const { content } = bot.answers.at(-1).messages[0];
-    expect(content).toContain('<answer>\nAnswer 1\n</answer>');
-    expect(content).not.toContain(FIXED_REPLIES.missed);
-  });
 });
 
 describe('what an answer used', () => {
   const idsIn = (text) => [...text.matchAll(/<past_answer id="([^"]+)"/g)].map(([, id]) => id);
 
-  /** Anna asks twice in her thread and the user replies there; then Ben asks, and his answer returns `output(ids it was given)`. */
+  /** In a channel with no threads, Anna asks twice and the user replies; then Ben asks, and his answer returns `output(ids it was given)`. */
   const afterPair = async (output, { content = QUESTION, ...model } = {}) => {
     let fix;
     const bot = makeBot({
       ...model,
+      threads: false,
       answer: async (request, n) => (n < 3 ? {} : output(idsIn(request.messages[0].content), { request, bot, fix }))
     });
-    const { event } = await say(bot, 1);
-    const again = await say(bot, 2, inThread(event.id));
-    fix = await say(bot, 3, inThread(event.id, { authorId: USER, content: 'Turn on CORS.', replyTo: again.event.id }));
+    await say(bot, 1);
+    const again = await say(bot, 2);
+    fix = await say(bot, 3, { authorId: USER, content: 'Turn on CORS.', replyTo: again.event.id });
     expect(rows('discord_pairs')).toMatchObject([{ kind: 'user', answer_id: fix.event.id }]);
     const ben = await say(bot, 30, { authorId: BEN, content });
     return { bot, fix, ben };
@@ -583,7 +558,7 @@ describe('what an answer used', () => {
 });
 
 describe('/forget-me and retention', () => {
-  /** Anna 👍s her answer, Ben's answer uses it, and each rates the other's. */
+  /** In a channel with no threads, Anna 👍s her answer, Ben's answer uses it, and each rates the other's. */
   const history = async (bot) => {
     const anna = await say(bot, 1);
     await press(bot, anna.posts[0], ANNA, 'up');
@@ -594,6 +569,7 @@ describe('/forget-me and retention', () => {
     return { anna, ben };
   };
   const using = () => makeBot({
+    threads: false,
     answer: (request) => ({
       sectionId: SECTION.id, pastAnswerIds: [...request.messages[0].content.matchAll(/<past_answer id="([^"]+)"/g)].map(([, id]) => id)
     })

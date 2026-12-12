@@ -93,8 +93,8 @@ const DiscordHelpLog = {
   },
 
   /**
-   * Store a pair-time read's transcription (Q10, Q11), unless the row holds one. A clean mark goes, so the pair
-   * check covers the reading.
+   * Store the transcription of a read that came after the message's check (Q10, Q11), unless the row holds one. A
+   * clean mark goes, so the next check covers the reading.
    *
    * @param {string} messageId
    * @param {{ images: string[], notRead: number }} transcription
@@ -107,7 +107,7 @@ const DiscordHelpLog = {
   },
 
   /**
-   * Mark or clear a pair-time read the hourly recheck owes.
+   * Mark or clear an image read of a logged message that the hourly recheck owes.
    *
    * @param {string} messageId
    * @param {boolean} owed
@@ -117,7 +117,7 @@ const DiscordHelpLog = {
   },
 
   /**
-   * Messages whose pair-time read is owed, oldest first.
+   * Messages whose image read is owed, oldest first.
    *
    * @returns {string[]} Message ids
    */
@@ -247,8 +247,8 @@ const DiscordHelpLog = {
 
   /**
    * Every logged message of a thread, oldest first: the posts in it, the message it was started on, the question
-   * when that message is the bot's answer, the channel messages that belong to it, and the user's channel replies
-   * to any of those, also from before the thread existed.
+   * when that message is the bot's answer, the channel messages that belong to it, the bot's inline answers to those,
+   * and the user's channel replies to any but the inline answers, also from before the thread existed.
    *
    * @param {string} threadId - A thread, or a channel message that may get one
    * @param {string|null} userId - The user's account id from the setting
@@ -265,13 +265,15 @@ const DiscordHelpLog = {
       image_count AS imageCount, message_id IN (SELECT message_id FROM discord_replies) AS isBot
     FROM discord_help_log
     WHERE channel_id = @threadId OR message_id IN (SELECT message_id FROM started)
+      OR message_id IN (SELECT message_id FROM discord_replies WHERE player_message_id IN (SELECT message_id FROM started))
       OR (author_id = @userId AND reply_to IN (SELECT message_id FROM started))
     ORDER BY created_at, CAST(message_id AS INTEGER)
   `).all({ threadId, userId })).map((row) => ({ ...row, isBot: row.isBot === 1 })),
 
   /**
-   * What a player's note reads, across #help and its threads, oldest first: their messages except those the
-   * check found explicit or could not read, the bot's posts to them, and the user's messages that reply to either or mention them.
+   * What a player's note may read, across #help and its threads, oldest first: their messages except those the
+   * check found explicit, the bot's posts to them, and the user's messages that reply to either or mention them.
+   * `screen` is the check's verdict on a player message.
    *
    * @param {Object} query
    * @param {string} query.playerId
@@ -279,23 +281,22 @@ const DiscordHelpLog = {
    * @param {string} query.after - ISO instant, exclusive
    * @param {string} query.until - ISO instant, inclusive
    * @param {number} [query.limit] - The newest rows to keep
-   * @returns {{ role: 'player'|'bot'|'user', content: string, createdAt: string,
+   * @returns {{ messageId: string, role: 'player'|'bot'|'user', content: string, createdAt: string, screen: string|null,
    *   transcription: { images: string[], notRead: number }|null }[]}
    */
   noteSource: ({ playerId, userId, after, until, limit = 40 }) => withParsed(db.prepare(`
     WITH bot AS (
       SELECT message_id, created_at FROM discord_replies WHERE player_id = @playerId
     ), player AS (
-      SELECT message_id, content, created_at, transcription FROM discord_help_log
-      WHERE author_id = @playerId
-        AND screen IS NOT 'explicit' AND screen IS NOT 'failed'
+      SELECT message_id, content, created_at, transcription, screen FROM discord_help_log
+      WHERE author_id = @playerId AND screen IS NOT 'explicit'
     )
     SELECT * FROM (
-      SELECT 'player' AS role, content, created_at AS createdAt, transcription FROM player
+      SELECT message_id AS messageId, 'player' AS role, content, created_at AS createdAt, transcription, screen FROM player
       UNION ALL
-      SELECT 'bot', log.content, bot.created_at, NULL FROM bot JOIN discord_help_log log USING (message_id)
+      SELECT message_id, 'bot', log.content, bot.created_at, NULL, NULL FROM bot JOIN discord_help_log log USING (message_id)
       UNION ALL
-      SELECT 'user', content, created_at, transcription FROM discord_help_log
+      SELECT message_id, 'user', content, created_at, transcription, NULL FROM discord_help_log
       WHERE author_id = @userId AND (reply_to IN (SELECT message_id FROM player) OR reply_to IN (SELECT message_id FROM bot)
         OR instr(content, '<@' || @playerId || '>') > 0 OR instr(content, '<@!' || @playerId || '>') > 0)
     ) WHERE createdAt > @after AND createdAt <= @until ORDER BY createdAt DESC LIMIT @limit

@@ -26,8 +26,14 @@ const CONTEXT_MESSAGES = 10;
 /** How many of a thread's posts go to the models, beside the question. */
 const THREAD_CONTEXT_MESSAGES = 20;
 
-/** A message the check found explicit, or could not read: no model sees it again (Q16, Q45). */
+/** A message the check found explicit, or could not read: no other model sees it (Q16, Q45). */
 const isWithheld = ({ screen }) => screen === 'explicit' || screen === 'failed';
+
+/** Whether an earlier message is a player's, so a check must read it before another model does. */
+const isPlayers = ({ role }) => role === 'asker' || role === 'member';
+
+/** What the answer model and a summary may read: the bot's and the user's posts, and player text a check found clean. */
+const isScreenedClean = (row) => !isPlayers(row) || row.screen === 'clean' || (row.screen === null && isEmptyRow(row));
 
 /** Rows split where the gap between two of them is over the limit, oldest run first. */
 const runsOf = (rows) => {
@@ -73,6 +79,13 @@ const readable = (rows) => rows.map(asShown).filter(Boolean);
 /** The message a thread is about: the one it was started on, or the player's message when that is one of the bot's inline answers. */
 const questionOf = (threadId) => DiscordReply.get(threadId)?.playerMessageId ?? threadId;
 
+/** Who wrote a thread's post: `asker`, `member`, `user` or `bot`. */
+const roleIn = ({ authorId, isBot }, askerId, userId) => {
+  if (isBot) return 'bot';
+  if (authorId === userId) return 'user';
+  return authorId === askerId ? 'asker' : 'member';
+};
+
 /**
  * Whether the user is in a thread: they posted in it, or replied in the channel to a message that belongs to it.
  *
@@ -98,13 +111,8 @@ const isThreadHeld = (threadId, userId) => DiscordHelpLog.threadSide(threadId, u
  */
 const threadConversation = ({ id, replyTo, createdAt }, { threadId, askerId }, userId) => {
   const sentAt = new Date(createdAt).toISOString();
-  const roleOf = ({ authorId, isBot }) => {
-    if (isBot) return 'bot';
-    if (authorId === userId) return 'user';
-    return authorId === askerId ? 'asker' : 'member';
-  };
   const rows = DiscordHelpLog.threadSide(threadId, userId)
-    .map((row) => ({ ...row, role: roleOf(row) }))
+    .map((row) => ({ ...row, role: roleIn(row, askerId, userId) }))
     // The bot or the user may have posted while this message waited its turn.
     .filter((row) => row.messageId !== id && (row.role === 'bot' || row.role === 'user' || row.createdAt < sentAt));
   const askedIn = questionOf(threadId);
@@ -172,4 +180,7 @@ const messagesBefore = ({ channelId, authorId, createdAt }, userId) => {
   return readable(currentRun(runsOf(rows), createdAt).map(asAsker)).slice(-CONTEXT_MESSAGES);
 };
 
-module.exports = { CONVERSATION_GAP_MS, asShown, conversationOf, isThreadHeld, messagesBefore, questionOf, runsOf, threadConversation };
+module.exports = {
+  CONVERSATION_GAP_MS, asShown, conversationOf, isPlayers, isScreenedClean, isThreadHeld, messagesBefore, questionOf, roleIn, runsOf,
+  threadConversation
+};

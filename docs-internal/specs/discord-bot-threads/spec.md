@@ -212,6 +212,15 @@ These change the Discord Help Bot spec: HB-Q6 (inline replies), HB-Q13 and HB-Q4
 - **Paused or over the ceiling,** solving and reopening still work. While the bot is disabled, only the removal of her ✅ is recorded.
 - **A solved thread stays solved** when new posts come, until a judgment or a press changes it. Her next post there shows the green button. If her newest post is deleted, the button returns with her next post.
 - **With no asker** (none, or after `/forget-me`), only the operator can press.
+- **A rejection is of the thread.** The operator's reopening rejects it also when nothing is saved yet. The asker's Mark solved then shows her ✅ and saves nothing, and a 👍 causes no judgment. The operator undoes it with Mark solved or ✅: the answer returns to the state from before, with no call, or the summary runs when there is none. A new operator post also reopens it, but only a solved verdict or a forced solve writes the new answer. After an unsolved one it stays rejected.
+- **The operator's forced solve** in a thread without an operator post gives a draft. It is no decision on the text.
+- **An unsolved verdict** keeps the old text as a draft. A forced solve after it makes one call, also with no new post. When the verdict follows an operator post on an answer the operator had approved, the answer becomes a draft too, and the decision mark goes.
+- **Failed summaries.** A network or API error, a pause and the ceiling wait with no limit. A billed call with unusable output gets three tries. Then the thread counts as covered until new posts come. A failed call does not use up the one call an hour, and only the hourly run tries again.
+- **Failed checks and image reads** are tried again for a summary and a note. A summary waits for them for up to three tries and then goes on without that post or image. A note goes on at once. Explicit ones always stay out.
+- **Threads from before the deploy** are judged once, also when they already made pairs.
+- **A 👍 is no proof of solved** (Q22), also not in the judgment. Solved needs words from the asker or a fix from the operator. A 👍 from the asker or the operator with no later objection still gives a draft (Q11), without her ✅.
+- **A 👍 on an inline answer** that has a thread makes the thread due and no pair. A pair from before the thread stays.
+- **Sources.** The question is always a source. When the model names none, every post it read counts.
 
 ### Search and ratings
 

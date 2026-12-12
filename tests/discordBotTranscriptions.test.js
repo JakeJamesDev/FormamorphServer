@@ -205,7 +205,8 @@ describe('a transcription later in the conversation', () => {
 
     // The conversation reached the last turn, without the withheld message.
     expect(userTurn(model.answers.at(-1))).toContain('<earlier from="morphie">\nAnswer 1\n</earlier>');
-    const later = [model.checks.at(-1), model.answers.at(-1), model.notes.at(-1)].map(userTurn);
+    const followUp = model.checks.findLast((request) => newest(request).includes('It still says'));
+    const later = [followUp, model.answers.at(-1), model.notes.at(-1)].map(userTurn);
     expect(later.every((text) => !text.includes(READING))).toBe(true);
   });
 });

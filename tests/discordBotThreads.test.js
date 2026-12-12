@@ -317,12 +317,12 @@ describe('a thread as the conversation', () => {
     expect(typesOf((await say(bot, 3, { content: 'And how do I import a world file?' })).actions)).toEqual(['openThread', 'reply']);
   });
 
-  it('makes a 👍\'d answer in it a past answer, as in the channel', async () => {
+  it('makes no pair of a 👍\'d answer in it', async () => {
     const bot = makeCore();
-    const { event, posts } = await say(bot, 1);
+    const { posts } = await say(bot, 1);
     await bot.core.handle({ type: 'press', messageId: posts[0].id, userId: ANNA, action: 'up' });
 
-    expect(rows('discord_pairs')).toMatchObject([{ kind: 'bot', question_id: event.id, answer_id: posts[0].id }]);
+    expect([rows('discord_reactions').length, rows('discord_pairs')]).toEqual([1, []]);
   });
 });
 
@@ -916,7 +916,7 @@ describe('the operator in a thread', () => {
     expect(bot.model.checks).toEqual([]);
   });
 
-  it('teaches her with a reply to the asker, but not with a call she answers', async () => {
+  it('makes no pair with a reply to the asker, or with a call she answers', async () => {
     const bot = makeCore();
     const { event } = await say(bot, 1);
     const followUp = await say(bot, 2, inThread(event.id, { content: 'Port 1234 is refused, what now?' }));
@@ -924,20 +924,20 @@ describe('the operator in a thread', () => {
     await say(bot, 3, reply(`<@${BOT}> can you take this one?`));
     expect(rows('discord_pairs')).toEqual([]);
 
-    const answer = await say(bot, 4, reply('Turn on CORS.'));
-    expect(rows('discord_pairs')).toMatchObject([{ kind: 'user', question_id: followUp.event.id, answer_id: answer.event.id }]);
+    await say(bot, 4, reply('Turn on CORS.'));
+    expect(rows('discord_pairs')).toEqual([]);
   });
 
   it.each([
-    ['a correction, which teaches her', 'That is wrong, turn on CORS.', 0, 1],
-    ['a question, which she answers', 'Which section says that?', 1, 0]
-  ])('may Reply to her post with %s', async (_, content, answered, pairs) => {
+    ['a correction, which she leaves alone', 'That is wrong, turn on CORS.', 0],
+    ['a question, which she answers', 'Which section says that?', 1]
+  ])('may Reply to her post with %s, and neither makes a pair', async (_, content, answered) => {
     const bot = makeCore({ model: fakeModel({ verdict: (request) => ({ isSupportQuestion: !newestSeen(request).includes('That is wrong') }) }) });
     const { event, posts } = await say(bot, 1);
     await say(bot, 2, inThread(event.id, { content: 'Port 1234 is refused, what now?' }));
     const reply = await say(bot, 3, inThread(event.id, { authorId: USER, content, replyTo: posts[0].id }));
 
-    expect([reply.posts.length, rows('discord_pairs').length]).toEqual([answered, pairs]);
+    expect([reply.posts.length, rows('discord_pairs').length]).toEqual([answered, 0]);
   });
 
   /** The operator steps in while the answer to Anna's next message is written. */

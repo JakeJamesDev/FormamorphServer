@@ -8,6 +8,7 @@ const transcriptionStep = require('../src/schema/steps/discordTranscription');
 const threadIdStep = require('../src/schema/steps/discordThreadId');
 const threadCallsStep = require('../src/schema/steps/discordThreadCalls');
 const solvedStep = require('../src/schema/steps/discordSolved');
+const judgedStep = require('../src/schema/steps/discordJudged');
 const owedStep = require('../src/schema/steps/discordImageReadOwed');
 
 /** The #help log and reply counts as a live server holds them before the check's verdict had a column. */
@@ -109,6 +110,23 @@ describe('the discordSolved step', () => {
       .toEqual({ solved: 0, mark_channel_id: null, mark_id: null, button_post_id: null });
     expect(database.prepare('SELECT rated FROM discord_replies').get()).toEqual({ rated: 0 });
     expect(solvedStep.apply(database)).toBe(false);
+  });
+});
+
+describe('the discordJudged step', () => {
+  it('leaves each stored thread never judged, with no summary owed and no rejection, once', () => {
+    const database = new Database(':memory:');
+    database.exec(`
+      CREATE TABLE discord_threads (thread_id TEXT PRIMARY KEY, created_at TEXT NOT NULL);
+      INSERT INTO discord_threads VALUES ('t', '2026-12-01');
+    `);
+
+    expect(judgedStep.apply(database)).toBe(true);
+    expect(database.prepare('SELECT * FROM discord_threads').get()).toEqual({
+      thread_id: 't', created_at: '2026-12-01', judged_id: null, judged_at: null, written_id: null, summary_owed: 0,
+      summary_at: null, summary_tried_at: null, summary_tries: 0, screen_tries: 0, rejected_id: null
+    });
+    expect(judgedStep.apply(database)).toBe(false);
   });
 });
 

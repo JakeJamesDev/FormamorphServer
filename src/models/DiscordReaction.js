@@ -35,7 +35,29 @@ const DiscordReaction = {
    */
   on: (messageId) => db.prepare(`
     SELECT user_id AS userId, emoji FROM discord_reactions WHERE message_id = ? ORDER BY created_at, user_id
-  `).all(messageId)
+  `).all(messageId),
+
+  /**
+   * The ratings of one emoji that given people gave the bot's answers of a thread: in it, and in the channel to a
+   * message that belongs to it or on the inline answer it was started on.
+   *
+   * @param {Object} query
+   * @param {string} query.threadId
+   * @param {string} query.emoji
+   * @param {(string|null)[]} query.userIds
+   * @returns {{ messageId: string, createdAt: string }[]}
+   */
+  inThread: ({ threadId, emoji, userIds }) => db.prepare(`
+    WITH asked AS (
+      SELECT ? AS message_id
+      UNION SELECT player_message_id FROM discord_replies WHERE message_id = ?
+      UNION SELECT message_id FROM discord_help_log WHERE thread_id = ?
+    )
+    SELECT r.message_id AS messageId, r.created_at AS createdAt
+    FROM discord_reactions r JOIN discord_replies p ON p.message_id = r.message_id
+    WHERE r.emoji = ? AND r.user_id IN (${userIds.map(() => '?').join(', ')}) AND p.rated = 1
+      AND (p.channel_id = ? OR p.player_message_id IN (SELECT message_id FROM asked))
+  `).all(threadId, threadId, threadId, emoji, ...userIds, threadId)
 };
 
 module.exports = DiscordReaction;

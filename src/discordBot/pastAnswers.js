@@ -3,6 +3,8 @@ const DiscordLimit = require('../models/DiscordLimit');
 const DiscordPair = require('../models/DiscordPair');
 const DiscordReaction = require('../models/DiscordReaction');
 const DiscordReply = require('../models/DiscordReply');
+const DiscordSavedAnswer = require('../models/DiscordSavedAnswer');
+const DiscordThread = require('../models/DiscordThread');
 const { RATINGS } = require('./buttons');
 const { CONVERSATION_GAP_MS, runsOf } = require('./conversations');
 const { VECTOR_FLOOR, dot } = require('./guideSearch');
@@ -11,7 +13,8 @@ const { pastAnswerBlock } = require('./persona');
 
 /**
  * Past answers (Q29, Q43): a player message and the user's reply to it, or the bot's answer to it with a 👍
- * from that player or the user. Found by vector, below the guide.
+ * from that player or the user. A thread makes no such pair: its saved answer joins the same search once it is in
+ * use. Found by vector, below the guide.
  */
 
 /** How many past answers a search returns: the answer request's and each tool search. */
@@ -23,7 +26,7 @@ const SEARCH_PAST_ANSWERS = 'search_past_answers';
 
 const SEARCH_PAST_ANSWERS_TOOL = Object.freeze({
   name: SEARCH_PAST_ANSWERS,
-  description: 'Searches past answers from #help: earlier questions and the replies they got from the operator or from you. The guide wins when they disagree.',
+  description: 'Searches past answers from #help: earlier questions and the answers they got. The guide wins when they disagree.',
   input_schema: {
     type: 'object',
     properties: { search: { type: 'string', description: 'The question, in a few words.' } },
@@ -33,6 +36,11 @@ const SEARCH_PAST_ANSWERS_TOOL = Object.freeze({
 });
 
 const mentionedIds = (content) => [...new Set([...content.matchAll(/<@!?(\d{17,20})>/g)].map(([, id]) => id))];
+
+/** The saved answers in use, in the shape of a pair from `DiscordPair.all`. */
+const savedInUse = () => DiscordSavedAnswer.inUse().map((saved) => ({
+  ...saved, id: `thread-${saved.id}`, kind: 'saved', questionTranscription: null, answerTranscription: null, screened: true
+}));
 
 /**
  * @param {Object} options
@@ -83,6 +91,13 @@ const createPastAnswers = ({ embedder }) => {
 
   return {
     /**
+     * @param {string} question
+     * @param {string} answer
+     * @returns {Promise<{ vectorModel: string|null, questionVector: Float32Array|null, answerVector: Float32Array|null }>}
+     */
+    vectors,
+
+    /**
      * Pair the user's message with the player message it answers: the one it replies to, or the newest open
      * question of the conversation it replies into or mentions.
      *
@@ -102,9 +117,7 @@ const createPastAnswers = ({ embedder }) => {
       }
 
       const replied = answer.replyTo ? DiscordReply.get(answer.replyTo) : undefined;
-      // A reply to the line after a 👎 is about the rated answer.
-      const post = replied && (DiscordReply.get(replied.playerMessageId) ?? replied);
-      const anchors = new Map(post?.channelId === answer.channelId ? [[post.playerId, post.messageId]] : []);
+      const anchors = new Map(replied?.channelId === answer.channelId ? [[replied.playerId, replied.messageId]] : []);
       for (const playerId of mentionedIds(answer.content)) if (!anchors.has(playerId)) anchors.set(playerId, null);
       for (const [playerId, anchorId] of anchors) {
         if (playerId === userId || playerId === selfId) continue;
@@ -117,7 +130,7 @@ const createPastAnswers = ({ embedder }) => {
 
     /**
      * Make a bot answer a pair while a 👍 from its player or the user stands on one of its posts, and undo it
-     * when none does. Only an answer qualifies, not a fixed reply or a handoff.
+     * when none does. Only an answer qualifies, not a fixed reply or a handoff, and none whose question has a thread.
      *
      * @param {string} postId - A bot post whose rating changed
      * @param {string} userId
@@ -134,6 +147,7 @@ const createPastAnswers = ({ embedder }) => {
         return;
       }
       if (DiscordPair.hasBot(post.playerMessageId)) return;
+      if (DiscordThread.get(post.channelId) || DiscordThread.ofMessage(post.playerMessageId) !== null) return;
       const answer = parts.map(({ messageId }) => DiscordHelpLog.get(messageId)?.content ?? '').filter(Boolean).join('\n\n');
       if (!answer) return;
       const embedded = await vectors(textOf(question), answer);
@@ -159,9 +173,9 @@ const createPastAnswers = ({ embedder }) => {
     },
 
     /**
-     * Embed every pair stored while the query model was down, or under another model.
+     * Embed every pair and saved answer stored while the query model was down, or under another model.
      *
-     * @returns {Promise<number>} Pairs embedded
+     * @returns {Promise<number>} How many it embedded
      */
     reembedStale: async () => {
       let done = 0;
@@ -174,25 +188,31 @@ const createPastAnswers = ({ embedder }) => {
         DiscordPair.setVectors(pair.id, fresh);
         done += 1;
       }
+      for (const { id, question, answer } of DiscordSavedAnswer.notEmbedded(embedder.model)) {
+        const fresh = await vectors(question, answer);
+        if (!fresh.vectorModel) continue;
+        DiscordSavedAnswer.setVectors(id, fresh);
+        done += 1;
+      }
 
       return done;
     },
 
     /**
-     * The past answers nearest a query vector, best first. A pair matches by its question or its answer. A pair
-     * whose question waits for its check is left out.
+     * The pairs and the saved answers in use nearest a query vector, best first. Each matches by its question or its
+     * answer. A pair whose question waits for its check is left out.
      *
      * @param {Float32Array|null} vector
      * @param {Object} [options]
      * @param {number} [options.limit]
-     * @param {Set<number>|Map<number, Object>} [options.skip] - Pair ids to leave out
-     * @returns {Object[]} Pairs, from `DiscordPair.all`
+     * @param {Set<number|string>|Map<number|string, Object>} [options.skip] - Ids to leave out
+     * @returns {Object[]} In the shape of `DiscordPair.all`; a saved one has `kind` `saved` and its `threadId`
      */
     search: (vector, { limit = PAST_HITS, skip = new Set() } = {}) => {
       if (!vector) return [];
       const score = (other) => (other?.length === vector.length ? dot(vector, other) : -1);
 
-      return DiscordPair.all()
+      return [...DiscordPair.all(), ...savedInUse()]
         .filter((pair) => pair.screened && pair.vectorModel === embedder.model && !skip.has(pair.id))
         .map((pair) => ({ pair, score: Math.max(score(pair.questionVector), score(pair.answerVector)) }))
         .filter(({ score: each }) => each >= VECTOR_FLOOR)
@@ -204,12 +224,12 @@ const createPastAnswers = ({ embedder }) => {
 };
 
 /**
- * The past-answer tool for one answer. It never returns a pair twice.
+ * The past-answer tool for one answer. It never returns a past answer twice.
  *
  * @param {Object} options
  * @param {ReturnType<typeof createPastAnswers>} options.past
  * @param {Function} options.embed - Returns a query vector, or null
- * @param {Object[]} [options.held] - Pairs the request already holds
+ * @param {Object[]} [options.held] - Past answers the request already holds
  * @returns {{ run: Function, used: Function }}
  */
 const createPastTool = ({ past, embed, held = [] }) => {
@@ -221,12 +241,17 @@ const createPastTool = ({ past, embed, held = [] }) => {
      * The past answers the model says it used, without an id it was not given.
      *
      * @param {*} ids - From its output
-     * @returns {string[]} The answer message of each
+     * @returns {{ answerIds: string[], threadIds: string[] }} The answer message of each pair, and the thread of each saved answer
      */
     used: (ids) => {
       const named = new Set((Array.isArray(ids) ? ids : []).map(String));
 
-      return [...sent.values()].filter((pair) => named.has(String(pair.id))).map((pair) => pair.answerId);
+      const used = [...sent.values()].filter((pair) => named.has(String(pair.id)));
+
+      return {
+        answerIds: used.filter(({ kind }) => kind !== 'saved').map(({ answerId }) => answerId),
+        threadIds: used.filter(({ kind }) => kind === 'saved').map(({ threadId }) => threadId)
+      };
     },
 
     run: async (name, input) => {

@@ -140,7 +140,7 @@ Our Discord server has a help bot in the **#help** channel. **The bot is an AI.*
 
 **The bot reads images you post in #help.** It sends them to the AI provider, which writes down the text and a short description of each image. We keep that description with your message, for as long as we keep the message. We never store the image itself. The bot does not read other attachments.
 
-**A third-party AI provider writes the replies.** Most messages in #help go to the provider, so the bot can decide whether to answer. When it answers you, the provider also receives the recent conversation, the bot's note about you, and past answers that match your question. A past answer can hold another person's message. When a conversation ends, the provider receives it again to write the note.
+**A third-party AI provider writes the replies.** Most messages in #help go to the provider, so the bot can decide whether to answer. When it answers you, the provider also receives the recent conversation, the bot's note about you, and past answers that match your question. A past answer can hold another person's message. When a conversation ends, the provider receives it again to write the note. It also receives a whole #help thread to write an answer from it.
 
 **We store what the bot does:** its replies, which past answers and guide section each reply used, and how many replies you got in the last hour and day. For each call to the provider, we record the model, the number of tokens, and the cost. Staff can read all of these records.
 
@@ -148,9 +148,14 @@ Our Discord server has a help bot in the **#help** channel. **The bot is an AI.*
 
 **The bot keeps a short note about you.** An AI writes it after each conversation with you, and the bot reads it the next time you ask. It helps the bot remember what you already tried.
 
-**We delete the log, the notes, the replies, the ratings, and their records after 180 days.**
+**We delete the log, the notes, the replies, the ratings, and their records after 180 days.** The exceptions are below.
 
-**Replies from Formamorph's operator are kept with no end date.** When the operator answers you in #help, we keep that reply and the message it answers. The bot uses these pairs to answer the same question later. A reply from the bot that gets a 👍 can be used the same way, but it goes after 180 days.
+**The bot saves answers from #help threads.** When a thread is marked solved, or a day after its last post, an AI reads the thread. It can write one question and one answer from it, in its own words. Messages from everyone in the thread can be used, yours too. The AI is told to leave out names. With each saved answer, we keep a list of the messages it came from and who wrote them. The bot can use a saved answer to help other people with the same problem. Formamorph's operator can reject one.
+
+- **An answer in use that the operator's messages helped to write** is kept with no end date.
+- **Every other saved answer** goes after 180 days.
+
+**What Formamorph's operator posts in #help is kept with no end date.** When the operator answers you outside a thread, we also keep the message it answers. The bot uses these pairs to answer the same question later. A reply from the bot outside a thread that gets a 👍 can be used the same way, but it goes after 180 days. We keep older pairs from inside threads in the same way.
 
 **To delete what the bot stores about you, use `/forget-me` in our Discord server.** It deletes your note, your messages in the log, the bot's replies to you, their ratings, the ratings you gave, and your reply counts. The buttons on older posts can still show the old counts. The records of what each reply cost stay, with nothing that links them to you. It also removes your messages from the pairs above. The operator's replies stay, without your messages.
 
@@ -195,7 +200,8 @@ Your worlds, saves, and settings stay in your own browser or on your own disk. T
 - **Daily records of active installs:** until the month closes.
 - **Totals of active installs:** kept, with no end date.
 - **The Discord bot's log, notes, replies, ratings, and their records:** 180 days.
-- **The operator's replies in #help, with the messages they answer:** kept, with no end date. `/forget-me` removes your messages from them.
+- **What the operator posts in #help, with the messages that are paired with it:** kept, with no end date. `/forget-me` removes your messages from the pairs.
+- **Answers saved from #help threads:** kept with no end date while the bot uses them and the operator's messages helped to write them. Every other one goes after 180 days.
 - **Your `/ignore-me` setting for the Discord bot:** until you turn it off.
 - **Nightly copies of the database:** up to 30 days.
 - **Published files:** mirrored to Cloudflare storage for as long as the listing exists.

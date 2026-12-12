@@ -8,7 +8,7 @@ const DiscordReaction = require('../models/DiscordReaction');
 const DiscordBotData = require('../models/DiscordBotData');
 const DiscordPair = require('../models/DiscordPair');
 const DiscordThread = require('../models/DiscordThread');
-const { asShown, conversationOf, isThreadHeld, messagesBefore, threadConversation } = require('./conversations');
+const { asShown, conversationOf, isPlayers, isScreenedClean, isThreadHeld, messagesBefore, threadConversation } = require('./conversations');
 const DiscordLimit = require('../models/DiscordLimit');
 const { MODEL_ROLES } = require('../config/discordBot');
 const { RATINGS, SOLVED_AFTER, postButtons } = require('./buttons');
@@ -23,6 +23,7 @@ const { GUIDE_HITS, guideIndexOf } = require('./guideSearch');
 const { GUIDE_TOOL_ROUNDS, READ_GUIDE_TOOL, createGuideTool, isGuideSection, sectionBlock } = require('./guideTools');
 const { SEARCH_PAST_ANSWERS, SEARCH_PAST_ANSWERS_TOOL, createPastAnswers, createPastTool } = require('./pastAnswers');
 const { createNoteKeeper } = require('./notes');
+const { createSavedAnswers } = require('./savedAnswers');
 const { buttonsOf, createSolvedThreads, editButtons, moveSolvedButton, placeMark, removeMark } = require('./solved');
 
 /** The admin slash command and its subcommands. */
@@ -37,12 +38,6 @@ const CHECK_MAX_TOKENS = 200;
 
 /** A thread archives after 3 quiet days (Q13). */
 const AUTO_ARCHIVE_MINUTES = 4320;
-
-/** Whether an earlier message is a player's, so a check must read it before the answer model does. */
-const isPlayers = ({ role }) => role === 'asker' || role === 'member';
-
-/** What the answer model may read of a conversation: the bot's and the user's posts, and player text a check found clean. */
-const isScreenedClean = (row) => !isPlayers(row) || row.screen === 'clean' || (row.screen === null && isEmptyRow(row));
 
 /** The ids of a message or edit's first 4 images, and how many images it has. */
 const attachedOf = (event) => ({
@@ -76,6 +71,8 @@ const NO_EMBEDDER = Object.freeze({ model: null, embed: async () => null });
  *   channelId, messageId, emoji }` when a message lost all its reactions, or all of one `emoji`: the user's ✅ marks a
  *   thread solved, and the removal of the bot's reopens it. No reaction is a rating (Q30)
  * - `{ type: 'command', name, subcommand, userId, isAdmin }`
+ * - `{ type: 'hour' }`: once an hour while connected, with the missed history read: judge the quiet threads, and write
+ *   the answers that wait
  *
  * Actions:
  * - `{ type: 'openThread', channelId, messageId, playerId, name }`: before the reply that goes in it
@@ -83,7 +80,7 @@ const NO_EMBEDDER = Object.freeze({ model: null, embed: async () => null });
  *   sources }`; `kind` is `answer`, `handoff` or `decline`; `channelId` is where the message is, and `threadId` the thread that
  *   gets the reply to a channel message, or null; `pingPlayer` marks a reply that starts with the player's mention;
  *   `joinIds`, when there, names the player's earlier channel messages that belong to the thread once the reply is in it;
- *   `sources`, on the answer model's reply, is what it used, `{ answerIds, sectionId }`, stored for an answer only
+ *   `sources`, on the answer model's reply, is what it used, `{ answerIds, threadIds, sectionId }`, stored for an answer only
  * - `{ type: 'updateButtons', components }`: the pressed message's buttons, or null to leave them as they are. It
  *   also acknowledges the press
  * - `{ type: 'editButtons', channelId, messageId, components }`: the buttons of another post of the bot's
@@ -114,7 +111,6 @@ const createBotCore = ({
   let fetchThread = null;
   let selfRoleId = () => null;
   const past = createPastAnswers({ embedder });
-  const notes = createNoteKeeper({ settings, model, alert, now, log, schedule, cancel });
 
   const inHelp = (event, channelId) => channelId !== null
     && (event.channelId === channelId || event.parentId === channelId);
@@ -246,7 +242,7 @@ const createBotCore = ({
     if (!reply && !link) return handoff ? callUser(event, 'handoff', { userId, pingPlayer }) : { actions: [] };
     const kind = handoff ? 'handoff' : 'answer';
     const actions = replyAction(event, kind, reply, { link, mentionUserId: handoff ? userId : null, pingPlayer });
-    const sources = { answerIds: tools.answersUsed(result.output.pastAnswerIds), sectionId: link ? section.id : null };
+    const sources = { ...tools.answersUsed(result.output.pastAnswerIds), sectionId: link ? section.id : null };
 
     return { kind, actions: actions.map((action) => ({ ...action, sources })) };
   };
@@ -298,25 +294,26 @@ const createBotCore = ({
     && !ceilingPaused(now(), config.dailyCeiling, alert);
 
   /**
-   * A pair-time image read of one logged message (Q10, Q11): its images from `given`, or fetched from Discord for
-   * fresh links. A gated read, a failed fetch, or a first read that fails leaves the read owed to the hourly
-   * recheck; a read that calls the model on the recheck is its last. Resolves to whether it stored a transcription.
+   * An image read of one logged message, for a pair or a summary (Q10, Q11): its images from `given`, or fetched from
+   * Discord for fresh links. A gated read, a failed fetch, or a first read that fails leaves the read owed to the hourly
+   * recheck, where a read that calls the model is the recheck's last. Resolves to `read` when it stored a transcription,
+   * `failed` when a later try may, or `none`.
    *
    * @param {string} messageId
    * @param {Object} [options]
    * @param {{ images: Object[], moreImages: number }} [options.given] - The message's images as it arrived
    * @param {boolean} [options.retry] - The hourly recheck's read
    */
-  const pairRead = async (messageId, { given, retry = false } = {}) => {
+  const readLoggedImages = async (messageId, { given, retry = false } = {}) => {
     const row = DiscordHelpLog.get(messageId);
     if (!row || row.transcription !== null) {
       if (row) DiscordHelpLog.setImageReadOwed(messageId, false);
-      return false;
+      return 'none';
     }
     const config = settings();
     if (!mayRead(config)) {
       DiscordHelpLog.setImageReadOwed(messageId, true);
-      return false;
+      return 'failed';
     }
     let found = given;
     if (!found) {
@@ -326,13 +323,13 @@ const createBotCore = ({
       } catch (error) {
         log(`Discord bot: could not fetch a message to read its images (${error.message}).`);
         DiscordHelpLog.setImageReadOwed(messageId, true);
-        return false;
+        return 'failed';
       }
     }
     // Nothing to read: Discord will never return it, it left the log, or no images are left.
     if (!found || found.images.length === 0 || !DiscordHelpLog.get(messageId)) {
       DiscordHelpLog.setImageReadOwed(messageId, false);
-      return false;
+      return 'none';
     }
     const modelId = config.models.check;
     const read = await readImages({
@@ -343,10 +340,10 @@ const createBotCore = ({
     DiscordHelpLog.setImageReadOwed(messageId, read.status === 'failed' && !retry);
     // The operator's explicit images are left unread; a player's mark the message, so it leaves its pair (Q45).
     if (read.status === 'explicit' && row.authorId !== config.userId) DiscordHelpLog.markExplicit(messageId);
-    if (read.status !== 'read') return false;
+    if (read.status !== 'read') return read.status === 'failed' ? 'failed' : 'none';
     DiscordHelpLog.setPairTranscription(messageId, read.transcription);
 
-    return DiscordHelpLog.get(messageId)?.transcription !== null;
+    return DiscordHelpLog.get(messageId)?.transcription ? 'read' : 'none';
   };
 
   /** The reads the hourly recheck owes, oldest first, each once; a gated run leaves the rest owed. */
@@ -358,7 +355,7 @@ const createBotCore = ({
         DiscordHelpLog.setImageReadOwed(messageId, false);
         continue;
       }
-      if (await pairRead(messageId, { retry: true })) await past.reembed(messageId);
+      if (await readLoggedImages(messageId, { retry: true }) === 'read') await past.reembed(messageId);
     }
   };
 
@@ -584,7 +581,20 @@ const createBotCore = ({
     return turn;
   };
 
-  const solvedThreads = createSolvedThreads({ settings, inHelp, inTurn, threadOf, selfId: () => selfId, log });
+  const notes = createNoteKeeper({ settings, model, alert, mayRead, checkAlone, now, log, schedule, cancel });
+  const saved = createSavedAnswers({
+    settings, model, mayRead, checkAlone, named, now, log,
+    readImagesOf: readLoggedImages,
+    vectors: past.vectors,
+    record: (modelId, result, price) => {
+      DiscordUsage.record({
+        createdAt: now().toISOString(), kind: 'note', model: modelId, playerId: null, messageId: null, tokens: result.usage, price
+      });
+      ceilingPaused(now(), settings().dailyCeiling, alert);
+    },
+    setSolved: (threadId, solved, post) => solvedThreads.judged(threadId, solved, post)
+  });
+  const solvedThreads = createSolvedThreads({ settings, inHelp, inTurn, threadOf, selfId: () => selfId, saved, log });
 
   /** Messages that wait for their author's turn and their thread's, by id: an edit meanwhile updates them. */
   const waiting = new Map();
@@ -619,7 +629,7 @@ const createBotCore = ({
     const readOnce = async (messageId, given) => {
       if (read.has(messageId)) return;
       read.add(messageId);
-      await pairRead(messageId, { given });
+      await readLoggedImages(messageId, { given });
     };
     await past.pairUser(event.id, {
       userId: config.userId,
@@ -634,18 +644,19 @@ const createBotCore = ({
   };
 
   /**
-   * The user's message: it holds the thread it is in or replies into (Q3, Q17), and teaches. Only a call in a
-   * thread gets an answer.
+   * The user's message: it holds the thread it is in or replies into (Q3, Q17), whose saved answer it then goes in.
+   * Outside a thread it teaches by itself. Only a call in a thread gets an answer.
    */
   const onUserMessage = async (event, post, { config, missed }) => {
     const joinedId = event.parentId === null && event.replyTo ? DiscordThread.ofMessage(event.replyTo) : null;
     if (joinedId !== null) DiscordHelpLog.setThread(event.id, joinedId);
     const inThread = event.parentId !== null || joinedId !== null;
+    // Only a stored thread is judged.
+    if (event.parentId !== null) await threadOf(event);
     const actions = missed || !inThread || !isCall(event)
       ? []
       : await respond(event, post, async () => joinedId ?? (await threadOf(event))?.threadId ?? null);
-    // A question the bot answered is no answer to a player.
-    if (joinedId === null && actions.length === 0) {
+    if (!inThread) {
       try {
         await learnFrom(event, config);
       } catch (error) {
@@ -961,6 +972,8 @@ const createBotCore = ({
         await screenPastAnswers();
       }
       if (event.type === 'threadDelete') DiscordBotData.forgetThread(event.id);
+      // Offline, the log may lack the newest posts.
+      if (event.type === 'hour' && liveSince !== null) await saved.judgeDue(post);
 
       return [];
     }
