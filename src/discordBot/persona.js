@@ -133,6 +133,21 @@ const FIXED_REPLIES = Object.freeze({
 /** The private note to a member who presses Mark solved in someone else's thread (Q29). */
 const NOT_YOURS_TO_SOLVE = 'Only the person who asked can mark this solved or open it again.';
 
+/** The first line of a staff post, by the state of its saved answer; `approved` is one in use that the user approved. */
+const STAFF_STATES = Object.freeze({
+  draft: '📝 **Draft.** Not in use until you press ✅.',
+  in_use: '🟢 **In use.** Not reviewed yet.',
+  approved: '🟢 **In use.** You approved it.',
+  rejected: '⛔ **Rejected.** Not in use.'
+});
+
+/** The line for players' posts after a decision (Q15), and the private notes to someone who presses a staff button (Q20). */
+const STAFF_NOTES = Object.freeze({
+  newPosts: '🔔 New posts since your decision.',
+  notYours: 'Only the operator can approve or reject a saved answer.',
+  changed: 'This answer just changed. Read it again before you approve it.'
+});
+
 /** The private replies of `/ignore-me`; `kept` is the line `/forget-me` adds for an ignored player (Q35). */
 const IGNORE_REPLIES = Object.freeze({
   on: [
@@ -406,6 +421,6 @@ module.exports = {
   IMAGE_READ_SCHEMA, IMAGE_READ_SYSTEM, imageReadContent, readingBlocks, withReadings,
   NOTE_MAX_CHARS, NOTE_SCHEMA, NOTE_SYSTEM, noteContent, pastAnswerBlock,
   SAVED_ANSWER_CHARS, SAVED_QUESTION_CHARS, SUMMARY_SCHEMA, SUMMARY_SYSTEM, summaryContent,
-  ANSWER_SCHEMA, CHECK_FLAGS, CHECK_SCHEMA, CHECK_SYSTEM, FIXED_REPLIES, IGNORE_REPLIES, NOT_YOURS_TO_SOLVE, answerSystemPrompt, checkContent,
-  questionContent, quotePlayer
+  ANSWER_SCHEMA, CHECK_FLAGS, CHECK_SCHEMA, CHECK_SYSTEM, FIXED_REPLIES, IGNORE_REPLIES, NOT_YOURS_TO_SOLVE, STAFF_NOTES, STAFF_STATES,
+  answerSystemPrompt, checkContent, questionContent, quotePlayer
 };

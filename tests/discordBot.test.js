@@ -59,6 +59,15 @@ describe('the discord_bot setting', () => {
     expect(validateDiscordBot(complete)).toBeNull();
   });
 
+  it('takes a value stored before the staff channel existed, and the id of a channel other than #help', () => {
+    const { staffChannelId, ...older } = complete;
+    expect(staffChannelId).toBeNull();
+    expect(validateDiscordBot(older)).toBeNull();
+    expect(validateDiscordBot({ ...complete, staffChannelId: '523456789012345678' })).toBeNull();
+    expect(validateDiscordBot({ ...complete, staffChannelId: '#staff' })).toContain('staffChannelId');
+    expect(validateDiscordBot({ ...complete, staffChannelId: complete.channelId })).toContain('staffChannelId');
+  });
+
   it('refuses to enable the bot until its ids, ceiling and prices are set', () => {
     expect(validateDiscordBot({ ...complete, channelId: null })).toContain('channelId');
     expect(validateDiscordBot({ ...complete, userId: null })).toContain('userId');

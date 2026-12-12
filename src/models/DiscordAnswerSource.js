@@ -20,7 +20,14 @@ const DiscordAnswerSource = {
     const isSaved = db.prepare('SELECT 1 FROM discord_saved_answers WHERE thread_id = ?');
     for (const id of threadIds) if (isSaved.get(id)) insert.run(answerId, 'saved', id);
     if (sectionId !== null) insert.run(answerId, 'section', sectionId);
-  })()
+  })(),
+
+  /**
+   * @param {string} answerId
+   * @returns {string[]} The thread of each saved answer it used
+   */
+  savedOf: (answerId) => db.prepare("SELECT source_id FROM discord_answer_sources WHERE answer_id = ? AND kind = 'saved'")
+    .all(answerId).map((row) => row.source_id)
 };
 
 module.exports = DiscordAnswerSource;

@@ -192,6 +192,12 @@ const postingPort = (client) => ({
   editButtons: async ({ channelId, messageId, components }) => {
     await (await client.channels.fetch(channelId)).messages.edit(messageId, { components });
   },
+  edit: async ({ channelId, messageId, content, allowedMentions, components }) => {
+    await (await client.channels.fetch(channelId)).messages.edit(messageId, { content, allowedMentions, components });
+  },
+  remove: async ({ channelId, messageId }) => {
+    await (await client.channels.fetch(channelId)).messages.delete(messageId);
+  },
   react: async ({ channelId, messageId, emoji }) => {
     await (await client.channels.fetch(channelId)).messages.react(messageId, emoji);
   },
@@ -245,13 +251,15 @@ const startGateway = async ({ core, token, settings, log = console.log }) => {
   /** The role Discord made for the bot when it joined; the mention menu offers it beside the account. */
   const roleId = () => client.channels.cache.get(settings().channelId)?.guild.roles.botRoleFor(client.user)?.id ?? null;
 
+  const guildId = () => client.channels.cache.get(settings().channelId)?.guildId ?? null;
+
   // A resume replays missed events, deletes included; a fresh session replays nothing, so it reconciles.
   let reading = null;
   let readingFresh = false;
   let freshWaiting = false;
   const live = (fresh) => {
     const spans = DiscordHelpLog.spans();
-    core.connected({ id: client.user?.id ?? null, at: Date.now(), fetch: fetchImages, fetchThread, fetchMark, roleId });
+    core.connected({ id: client.user?.id ?? null, at: Date.now(), fetch: fetchImages, fetchThread, fetchMark, roleId, guildId });
     const { channelId } = settings();
     if (!channelId || !client.user) return;
     if (reading) {

@@ -237,6 +237,15 @@ These change the Discord Help Bot spec: HB-Q6 (inline replies), HB-Q13 and HB-Q4
 - A staff post holds the state, the question, the answer, a link to the thread, and the ratings line when there is one. It pings nobody.
 - It has two emoji-only buttons, ✅ and ❌. The button of the operator's current decision is green for ✅ and red for ❌, and the other stays gray. Only the operator's press counts. Anyone else sees a short private note.
 - The post is edited when its answer changes, and deleted when its answer is deleted. A delete or edit that fails is stored and tried again in the hourly run.
+- **✅ changes the answer only.** On a draft, also a rejected one, it puts the answer in use and leaves the thread's solved state. Only a ✅ that undoes a ❌ which took her ✅ off marks the thread solved again.
+- **A press and an operator post that no judgment read yet.** ❌ covers everything posted before it. ✅ puts the current text in use, and the earlier post still causes its rewrite, so a correction is not lost. The rewrite is in use, and an unsolved verdict leaves the approved text as it is. A rewrite that runs during a press never overwrites the decision.
+- **✅ on an outdated text** approves nothing. The post gets the new text, and the operator sees a private note. A ❌ always counts.
+- **The same button again** keeps the decision and clears "New posts since your decision".
+- **Length.** A post too long for one message loses the end of the question first, down to about 200 characters, then the end of the answer.
+- **Changing the channel.** A new id posts every saved answer there at the next hourly run and deletes the old posts. Null leaves the old posts with no edits, and a press on them does nothing. Deleting the answer still deletes them.
+- **A staff post deleted by hand** is no decision. A new one appears when the answer next changes.
+- **The ratings line** counts every answer that used the saved answer, also from before a rewrite.
+- The buttons work while the bot is paused. While it is disabled, a press does nothing.
 
 ### Storage, deletion and retention
 

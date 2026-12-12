@@ -7,11 +7,12 @@ const DiscordNote = require('../models/DiscordNote');
 const DiscordReaction = require('../models/DiscordReaction');
 const DiscordBotData = require('../models/DiscordBotData');
 const DiscordPair = require('../models/DiscordPair');
+const DiscordSavedAnswer = require('../models/DiscordSavedAnswer');
 const DiscordThread = require('../models/DiscordThread');
 const { asShown, conversationOf, isPlayers, isScreenedClean, isThreadHeld, messagesBefore, threadConversation } = require('./conversations');
 const DiscordLimit = require('../models/DiscordLimit');
 const { MODEL_ROLES } = require('../config/discordBot');
-const { RATINGS, SOLVED_AFTER, postButtons } = require('./buttons');
+const { RATINGS, SOLVED_AFTER, STAFF_DECISIONS, postButtons } = require('./buttons');
 const { ceilingPaused, liftCeiling } = require('./ceiling');
 const { LIMIT_EMOJI, overLimit } = require('./limits');
 const { hasReadings, isEmptyRow, keptReadings, readImages, withTranscription } = require('./images');
@@ -25,6 +26,7 @@ const { SEARCH_PAST_ANSWERS, SEARCH_PAST_ANSWERS_TOOL, createPastAnswers, create
 const { createNoteKeeper } = require('./notes');
 const { createSavedAnswers } = require('./savedAnswers');
 const { buttonsOf, createSolvedThreads, editButtons, moveSolvedButton, placeMark, removeMark } = require('./solved');
+const { createStaffChannel, deleteStaffPost, placeStaffPost } = require('./staffChannel');
 
 /** The admin slash command and its subcommands. */
 const COMMAND = 'morphie';
@@ -72,7 +74,7 @@ const NO_EMBEDDER = Object.freeze({ model: null, embed: async () => null });
  *   thread solved, and the removal of the bot's reopens it. No reaction is a rating (Q30)
  * - `{ type: 'command', name, subcommand, userId, isAdmin }`
  * - `{ type: 'hour' }`: once an hour while connected, with the missed history read: judge the quiet threads, and write
- *   the answers that wait
+ *   the answers that wait, then bring every staff post in line
  *
  * Actions:
  * - `{ type: 'openThread', channelId, messageId, playerId, name }`: before the reply that goes in it
@@ -87,6 +89,9 @@ const NO_EMBEDDER = Object.freeze({ model: null, embed: async () => null });
  * - `{ type: 'mark', threadId, channelId, messageId, firstPostId }`: the bot's ✅ on a solved thread's question, or on the
  *   thread's first post when the question is no message in #help; `firstPostId` is null when nothing can go there
  * - `{ type: 'unmark', threadId, channelId, messageId }`: remove that ✅
+ * - `{ type: 'staffPost', threadId, channelId, messageId, content, components, shown, writtenAt }`: a saved answer's post in
+ *   the staff channel, new when `messageId` is null. `shown` and `writtenAt` are stored once it is up
+ * - `{ type: 'deleteStaffPost', channelId, messageId }`
  * - `{ type: 'react', channelId, messageId, emoji }`
  * - `{ type: 'commandReply', content }`: a private reply to who ran the command or pressed the button
  *
@@ -110,6 +115,7 @@ const createBotCore = ({
   let fetchImages = null;
   let fetchThread = null;
   let selfRoleId = () => null;
+  let guildId = () => null;
   const past = createPastAnswers({ embedder });
 
   const inHelp = (event, channelId) => channelId !== null
@@ -533,11 +539,13 @@ const createBotCore = ({
   const onThread = (event) => {
     const config = settings();
     if (event.parentId === null || event.parentId !== config.channelId) return [];
+    const isNew = !DiscordThread.get(event.id);
     // While disabled, only a thread stored before changes.
-    if (!config.enabled && !DiscordThread.get(event.id)) return [];
+    if (!config.enabled && isNew) return [];
     DiscordThread.save({
       threadId: event.id, askerId: askerOf(event, config.userId), title: event.name, archived: event.archived, createdAt: now().toISOString()
     });
+    if (isNew) saved.onThreadKnownAgain(event.id);
 
     return [];
   };
@@ -592,9 +600,11 @@ const createBotCore = ({
       });
       ceilingPaused(now(), settings().dailyCeiling, alert);
     },
-    setSolved: (threadId, solved, post) => solvedThreads.judged(threadId, solved, post)
+    setSolved: (threadId, solved, post) => solvedThreads.judged(threadId, solved, post),
+    touch: (threadId) => staff.touch(threadId)
   });
   const solvedThreads = createSolvedThreads({ settings, inHelp, inTurn, threadOf, selfId: () => selfId, saved, log });
+  const staff = createStaffChannel({ settings, inTurn, guildId: () => guildId(), solvedThreads });
 
   /** Messages that wait for their author's turn and their thread's, by id: an edit meanwhile updates them. */
   const waiting = new Map();
@@ -665,6 +675,13 @@ const createBotCore = ({
     }
 
     return actions;
+  };
+
+  /** A player's post after the user's decision shows on the staff post (Q15). */
+  const touchDecided = ({ id, channelId, parentId, authorId }) => {
+    if (authorId === settings().userId) return;
+    const threadId = parentId === null ? DiscordThread.ofMessage(id) : channelId;
+    if (threadId !== null && DiscordSavedAnswer.get(threadId)?.decided) staff.touch(threadId);
   };
 
   const onMessage = async (event, post) => {
@@ -828,12 +845,16 @@ const createBotCore = ({
    */
   const onPress = async ({ messageId, userId, action }, post) => {
     if (Object.hasOwn(SOLVED_AFTER, action)) return solvedThreads.onPress({ messageId, userId, action }, post);
+    if (Object.hasOwn(STAFF_DECISIONS, action)) return staff.onPress({ messageId, userId, action }, post);
     const config = settings();
     const emoji = Object.hasOwn(RATINGS, action) ? RATINGS[action] : null;
     const reply = emoji === null ? undefined : DiscordReply.get(messageId);
     const press = { messageId, userId, emoji };
     const accepted = reply?.rated === true && (config.enabled || DiscordReaction.has(press));
-    if (accepted) DiscordReaction.toggle({ ...press, createdAt: now().toISOString() });
+    if (accepted) {
+      DiscordReaction.toggle({ ...press, createdAt: now().toISOString() });
+      for (const threadId of DiscordAnswerSource.savedOf(messageId)) staff.touch(threadId);
+    }
     const update = [{ type: 'updateButtons', components: accepted ? buttonsOf(messageId) : null }];
     await post(update);
     if (!accepted) return update;
@@ -900,21 +921,65 @@ const createBotCore = ({
       : 'Morphie is answering again.');
   };
 
+  const onEvent = async (event, post) => {
+    if (event.type === 'message') return onMessage(event, post);
+    if (event.type === 'thread') return onThread(event);
+    if (event.type === 'command') return onCommand(event);
+    if (event.type === 'press') return onPress(event, post);
+    if (event.type === 'reaction' || event.type === 'reactionClear') return solvedThreads.onReaction(event, post);
+    if (event.type === 'reconcile') {
+      DiscordBotData.forgetMissing(event);
+      return solvedThreads.onReconcile(event, post);
+    }
+    // A deleted message leaves its pairs too (Q38).
+    if (event.type === 'delete') {
+      DiscordBotData.forgetMessages(event.ids);
+      return solvedThreads.onDelete(event.ids, post);
+    }
+    // A button update arrives as an edit of the bot's own post, and the log keeps what the bot wrote.
+    if (event.type === 'edit' && DiscordReply.get(event.id)) return [];
+    // Only logged messages change, whatever the setting says now.
+    if (event.type === 'edit') {
+      const attached = attachedOf(event);
+      if (reading.has(event.id)) reading.set(event.id, attached);
+      if (waiting.has(event.id)) {
+        waiting.set(event.id, {
+          ...waiting.get(event.id), content: event.content, images: event.images ?? [], moreImages: event.moreImages ?? 0
+        });
+      }
+      DiscordHelpLog.edit(event.id, event.content, attached.total, (stored) => keptReadings(stored, attached));
+      await past.reembed(event.id);
+      // An edited pair question waits for a new check.
+      await screenPastAnswers();
+    }
+    if (event.type === 'threadDelete') DiscordBotData.forgetThread(event.id);
+    // Offline, the log may lack the newest posts.
+    if (event.type === 'hour' && liveSince !== null) {
+      await saved.judgeDue(post);
+      await staff.syncAll(post);
+    }
+
+    return [];
+  };
+
   return {
     /**
      * The gateway is live as of `at`, as the bot account `id`. `fetch` is `({ channelId, messageId })` → the
      * message's `{ images, moreImages }`, or null when Discord will never return it; it throws on an error that may pass.
      * `fetchThread` is `(threadId)` → its `thread` event, and throws when Discord does not return it. `roleId` is
      * `()` → the id of the role Discord gave the bot, or null. `fetchMark` is `({ channelId, messageId })` → whether
-     * the bot's ✅ is on the message now.
+     * the bot's ✅ is on the message now. `guildId` is `()` → the id of the Discord server, or null.
      */
-    connected: ({ id, at, fetch = null, fetchThread: readThread = null, fetchMark = null, roleId = () => null }) => {
+    connected: ({
+      id, at, fetch = null, fetchThread: readThread = null, fetchMark = null, roleId = () => null, guildId: readGuildId = () => null
+    }) => {
       selfId = id;
       liveSince = at;
       fetchImages = fetch;
       fetchThread = readThread;
       solvedThreads.connected(fetchMark);
       selfRoleId = roleId;
+      guildId = readGuildId;
     },
 
     /** The gateway dropped. A resume replays missed events before it reports, so nothing is answered until `connected`. */
@@ -937,45 +1002,16 @@ const createBotCore = ({
     /**
      * @param {Object} event - A normalized event
      * @param {Function} [post] - `(actions)` performs the actions of every event but a command. The player's next message and
-     *   the thread's wait for it, so they see the thread and the posts it made
+     *   the thread's wait for it, so they see the thread and the posts it made. Without it, the staff posts wait
      * @returns {Promise<Object[]>} The actions to perform, or the ones `post` performed
      */
-    handle: async (event, post = async () => {}) => {
-      if (event.type === 'message') return onMessage(event, post);
-      if (event.type === 'thread') return onThread(event);
-      if (event.type === 'command') return onCommand(event);
-      if (event.type === 'press') return onPress(event, post);
-      if (event.type === 'reaction' || event.type === 'reactionClear') return solvedThreads.onReaction(event, post);
-      if (event.type === 'reconcile') {
-        DiscordBotData.forgetMissing(event);
-        return solvedThreads.onReconcile(event, post);
+    handle: async (event, post = null) => {
+      try {
+        return await onEvent(event, post ?? (async () => {}));
+      } finally {
+        if (event.type === 'message') touchDecided(event);
+        if (post) await staff.flush(post);
       }
-      // A deleted message leaves its pairs too (Q38).
-      if (event.type === 'delete') {
-        DiscordBotData.forgetMessages(event.ids);
-        return solvedThreads.onDelete(event.ids, post);
-      }
-      // A button update arrives as an edit of the bot's own post, and the log keeps what the bot wrote.
-      if (event.type === 'edit' && DiscordReply.get(event.id)) return [];
-      // Only logged messages change, whatever the setting says now.
-      if (event.type === 'edit') {
-        const attached = attachedOf(event);
-        if (reading.has(event.id)) reading.set(event.id, attached);
-        if (waiting.has(event.id)) {
-          waiting.set(event.id, {
-            ...waiting.get(event.id), content: event.content, images: event.images ?? [], moreImages: event.moreImages ?? 0
-          });
-        }
-        DiscordHelpLog.edit(event.id, event.content, attached.total, (stored) => keptReadings(stored, attached));
-        await past.reembed(event.id);
-        // An edited pair question waits for a new check.
-        await screenPastAnswers();
-      }
-      if (event.type === 'threadDelete') DiscordBotData.forgetThread(event.id);
-      // Offline, the log may lack the newest posts.
-      if (event.type === 'hour' && liveSince !== null) await saved.judgeDue(post);
-
-      return [];
     }
   };
 };
@@ -997,6 +1033,8 @@ const createBotCore = ({
  * @param {Function} [port.react] - `({ channelId, messageId, emoji })` reacts to a message
  * @param {Function} [port.unreact] - `({ channelId, messageId, emoji })` removes the bot's own reaction
  * @param {Function} [port.editButtons] - `({ channelId, messageId, components })` sets the buttons of a post of the bot's
+ * @param {Function} [port.edit] - `({ channelId, messageId, content, allowedMentions, components })` edits a post of the bot's
+ * @param {Function} [port.remove] - `({ channelId, messageId })` deletes a post of the bot's
  * @param {Function} [port.respond] - `({ content })` answers the slash command or the press, in private
  * @param {Function} [port.update] - `({ components })` sets the pressed message's buttons, or only acknowledges the
  *   press when `components` is null
@@ -1032,6 +1070,14 @@ const perform = async (actions, port, { botId, now = () => new Date(), log = con
     }
     if (action.type === 'unmark') {
       await removeMark(action, port, log);
+      continue;
+    }
+    if (action.type === 'staffPost') {
+      await placeStaffPost(action, port, log);
+      continue;
+    }
+    if (action.type === 'deleteStaffPost') {
+      await deleteStaffPost(action, port, log);
       continue;
     }
     if (action.type === 'react') {

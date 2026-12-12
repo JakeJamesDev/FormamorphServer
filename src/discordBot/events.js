@@ -77,9 +77,10 @@ const threadEvent = (thread, starter) => ({
   archived: thread.archived === true
 });
 
+const UNKNOWN_CHANNEL = 10003;
 const UNKNOWN_MESSAGE = 10008;
 /** Discord's JSON error codes that never change for a message: Unknown Channel, Unknown Message, Missing Access. */
-const LASTING_FETCH_CODES = new Set([10003, UNKNOWN_MESSAGE, 50001]);
+const LASTING_FETCH_CODES = new Set([UNKNOWN_CHANNEL, UNKNOWN_MESSAGE, 50001]);
 
 /**
  * Whether a failed Discord fetch fails for good. Any other error, such as a network error, a 5xx, a rate limit
@@ -93,7 +94,10 @@ const isLastingFetchError = (error) => LASTING_FETCH_CODES.has(error?.code);
 /** Whether a Discord call failed because the message does not exist. */
 const isUnknownMessage = (error) => error?.code === UNKNOWN_MESSAGE;
 
+/** Whether a Discord call failed because the channel does not exist. */
+const isUnknownChannel = (error) => error?.code === UNKNOWN_CHANNEL;
+
 module.exports = {
-  editEvent, hasOwnMark, imagesOfMessage, isLastingFetchError, isUnknownMessage, messageEvent, pressEvent, reactionClearEvent,
-  reactionEvent, threadEvent, threadOfPacket
+  editEvent, hasOwnMark, imagesOfMessage, isLastingFetchError, isUnknownChannel, isUnknownMessage, messageEvent, pressEvent,
+  reactionClearEvent, reactionEvent, threadEvent, threadOfPacket
 };

@@ -26,6 +26,9 @@ const CONTEXT_MESSAGES = 10;
 /** How many of a thread's posts go to the models, beside the question. */
 const THREAD_CONTEXT_MESSAGES = 20;
 
+/** Whether one message came after another; Discord's ids carry its clock. Null is before every message. */
+const isAfter = (id, otherId) => BigInt(id) > BigInt(otherId ?? 0);
+
 /** A message the check found explicit, or could not read: no other model sees it (Q16, Q45). */
 const isWithheld = ({ screen }) => screen === 'explicit' || screen === 'failed';
 
@@ -181,6 +184,6 @@ const messagesBefore = ({ channelId, authorId, createdAt }, userId) => {
 };
 
 module.exports = {
-  CONVERSATION_GAP_MS, asShown, conversationOf, isPlayers, isScreenedClean, isThreadHeld, messagesBefore, questionOf, roleIn, runsOf,
+  CONVERSATION_GAP_MS, asShown, conversationOf, isAfter, isPlayers, isScreenedClean, isThreadHeld, messagesBefore, questionOf, roleIn, runsOf,
   threadConversation
 };

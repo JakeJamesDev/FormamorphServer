@@ -57,7 +57,18 @@ const DiscordReaction = {
     FROM discord_reactions r JOIN discord_replies p ON p.message_id = r.message_id
     WHERE r.emoji = ? AND r.user_id IN (${userIds.map(() => '?').join(', ')}) AND p.rated = 1
       AND (p.channel_id = ? OR p.player_message_id IN (SELECT message_id FROM asked))
-  `).all(threadId, threadId, threadId, emoji, ...userIds, threadId)
+  `).all(threadId, threadId, threadId, emoji, ...userIds, threadId),
+
+  /**
+   * How many ratings of one emoji the answers that used a saved answer have, from everyone.
+   *
+   * @param {{ threadId: string, emoji: string }} query - The saved answer's thread
+   * @returns {number}
+   */
+  countOnAnswersUsing: ({ threadId, emoji }) => db.prepare(`
+    SELECT COUNT(*) AS count FROM discord_answer_sources s JOIN discord_reactions r ON r.message_id = s.answer_id
+    WHERE s.kind = 'saved' AND s.source_id = ? AND r.emoji = ?
+  `).get(threadId, emoji).count
 };
 
 module.exports = DiscordReaction;

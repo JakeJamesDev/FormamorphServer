@@ -150,10 +150,12 @@ Our Discord server has a help bot in the **#help** channel. **The bot is an AI.*
 
 **We delete the log, the notes, the replies, the ratings, and their records after 180 days.** The exceptions are below.
 
-**The bot saves answers from #help threads.** When a thread is marked solved, or a day after its last post, an AI reads the thread. It can write one question and one answer from it, in its own words. Messages from everyone in the thread can be used, yours too. The AI is told to leave out names. With each saved answer, we keep a list of the messages it came from and who wrote them. The bot can use a saved answer to help other people with the same problem. Formamorph's operator can reject one.
+**The bot saves answers from #help threads.** When a thread is marked solved, or a day after its last post, an AI reads the thread. It can write one question and one answer from it, in its own words. Messages from everyone in the thread can be used, yours too. The AI is told to leave out names. With each saved answer, we keep a list of the messages it came from and who wrote them. The bot can use a saved answer to help other people with the same problem.
 
 - **An answer in use that the operator's messages helped to write** is kept with no end date.
 - **Every other saved answer** goes after 180 days.
+
+**A copy of each saved answer is in a private staff channel** on our Discord server. It shows the question, the answer, a link to the thread, and how many 👍 and 👎 the replies that used it got. Formamorph's operator approves or rejects saved answers there.
 
 **What Formamorph's operator posts in #help is kept with no end date.** When the operator answers you outside a thread, we also keep the message it answers. The bot uses these pairs to answer the same question later. A reply from the bot outside a thread that gets a 👍 can be used the same way, but it goes after 180 days. We keep older pairs from inside threads in the same way.
 

@@ -9,6 +9,7 @@ const threadIdStep = require('../src/schema/steps/discordThreadId');
 const threadCallsStep = require('../src/schema/steps/discordThreadCalls');
 const solvedStep = require('../src/schema/steps/discordSolved');
 const judgedStep = require('../src/schema/steps/discordJudged');
+const staffStep = require('../src/schema/steps/discordStaff');
 const owedStep = require('../src/schema/steps/discordImageReadOwed');
 
 /** The #help log and reply counts as a live server holds them before the check's verdict had a column. */
@@ -127,6 +128,20 @@ describe('the discordJudged step', () => {
       summary_at: null, summary_tried_at: null, summary_tries: 0, screen_tries: 0, rejected_id: null
     });
     expect(judgedStep.apply(database)).toBe(false);
+  });
+});
+
+describe('the discordStaff step', () => {
+  it('leaves each saved answer with no post of a decision and no reopened thread, once', () => {
+    const database = new Database(':memory:');
+    database.exec(`
+      CREATE TABLE discord_saved_answers (thread_id TEXT PRIMARY KEY);
+      INSERT INTO discord_saved_answers VALUES ('t');
+    `);
+
+    expect(staffStep.apply(database)).toBe(true);
+    expect(database.prepare('SELECT * FROM discord_saved_answers').get()).toEqual({ thread_id: 't', decided_post_id: null, reopened_thread: 0 });
+    expect(staffStep.apply(database)).toBe(false);
   });
 });
 

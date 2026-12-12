@@ -83,6 +83,7 @@ shares the checkout, the env file, the database and the `settings` table with th
 | 👍 Ratings | Each answer carries 👍 and 👎 buttons with counts, on its last part. A second press takes a rating back, and the other button moves it. The asker's 👎 posts one fixed line that pings the user, if they are not in the thread and it had no hand-off. While paused or over the ceiling, the rating counts and no line goes out. Emoji reactions are not ratings. `discord_answer_sources` holds the past answers and the guide section each answer used. |
 | ✅ Solved threads | The bot's newest post in a thread carries **Mark solved**, a hand-off and a decline included. The asker and the user can press it, and a second press reopens the thread. Anyone else gets a private note. The bot puts its ✅ on the question in #help. A thread with no message there gets it on its first post, or nowhere when the thread is archived. The user's ✅ on the question or on any post in the thread also marks it solved. Removing the bot's ✅ reopens it. All of this works while the bot is paused, because it needs no model. The saved answer that follows waits. |
 | 💾 Saved answers | Haiku reads a thread, its question and the newest 100 posts, and writes one question and one answer (`discord_saved_answers`). **Mark solved**, or the user's ✅, writes it at once. The hourly run judges the rest: threads with a post of the user or a 👍 from the asker or the user, 24 hours after the last post. Solved gives the ✅ and the answer, and unsolved removes the ✅. A 👍 never gives the ✅. It gives a draft, unless a later post says that the problem is still there. New posts make a thread due again after the next quiet day. [What each state means](#saved-answers). |
+| 🧑‍⚖️ Staff channel | Each saved answer is one post in the private channel of the setting's `staffChannelId`, where the user presses ✅ or ❌. [How it works](#staff-channel). |
 | 🗂️ Past answers | Each question gets the nearest past answers by MiniLM vectors, below the guide, and Sonnet can search more with `search_past_answers`. They are the saved answers in use, and pairs of a question and its answer. Since saved answers exist, a pair forms only outside a thread. The older pairs stay. |
 | 🔕 Ignored players | Any member runs `/ignore-me` to stop the bot's replies to them, and again to turn them back on. Their posts are logged, with no check, image read or limit slot. A mention of the bot or a Reply to one of its posts still gets one answer. In the channel, that answer also reads what they posted just before. The bot keeps no note about them. `/forget-me` keeps the setting. |
 | 🚦 Worth-answering check | Haiku reads each message first. Small talk gets silence. A question that needs a person, or that the guide misses, gets a fixed "not sure" reply that mentions `userId`; explicit story text gets a fixed decline with the same mention. Only the rest reaches Sonnet. |
@@ -95,11 +96,11 @@ shares the checkout, the env file, the database and the `settings` table with th
 
 | State | When | Does the bot use it? |
 |---|---|---|
-| ✅ `in_use` | The thread is solved and holds a post of the user. | Yes |
+| ✅ `in_use` | The thread is solved and holds a post of the user, or the user pressed ✅ in the staff channel. | Yes |
 | 📝 `draft` | Only players and the bot posted, only a 👍 says that the answer helped, the asker reopened the thread, or a new judgment says unsolved. | No |
-| ⛔ `rejected` | The user reopened the thread, with the button or by removing the bot's ✅. | No |
+| ⛔ `rejected` | The user pressed ❌ in the staff channel, or reopened the thread with the button or by removing the bot's ✅. | No |
 
-- Only the user takes a rejection back: with a new post in the thread, or by marking it solved again.
+- Only the user takes a rejection back: with ✅ in the staff channel, a new post in the thread, or by marking it solved again.
 - Marking a thread solved again with nothing new brings the old state back, with no model call.
 
 **When the hourly run makes a call:**
@@ -110,6 +111,37 @@ shares the checkout, the env file, the database and the `settings` table with th
 - Posts that no check read are checked first, and images marked as not read are read first. An explicit post never reaches a summary.
 - After three failed tries of a check or an image read, the summary goes on without that text. After three unusable outputs, it waits for a new post.
 - Each call is a `discord_usage` row of kind `note` with no player and no message.
+
+<a id="staff-channel"></a>
+
+**The staff channel:**
+
+A post shows the state, a link to the thread, the question, the answer, and the 👍 and 👎 of the answers that used it. It pings nobody. The button of the user's decision has a color, and the other one is gray.
+
+| Button | What it does |
+|---|---|
+| ✅ | Puts a draft or a rejected answer in use, or marks one in use as reviewed. |
+| ❌ | Takes the answer out of use and removes the bot's ✅ from the question. A ✅ after it undoes both. |
+
+- Only the user's press counts. Anyone else gets a private note.
+- The buttons work while the bot is paused. While it is disabled, a press does nothing.
+- A decision lasts. A player's later post only adds "New posts since your decision", with no model call. The same button again clears that line.
+- A new post of the user in the thread writes the answer again, in use. One from just before a ✅ still does, so a correction is not lost.
+- A ✅ on a post whose text just changed approves nothing. The post shows the new text first.
+- A long question is cut in the post, then a long answer. The stored text stays whole.
+
+**To set the channel,** write its id to `staffChannelId` in the `discord_bot` setting. No restart is needed.
+
+| `staffChannelId` | What happens |
+|---|---|
+| An id | The next hourly run posts every saved answer there. |
+| Another id | The next hourly run posts them in the new channel and deletes the old posts. |
+| `null`, or missing | Nothing is posted or edited, and no draft can be approved there. Old posts stay, and their buttons do nothing. |
+
+- The id must not be the one of #help.
+- A failed post, edit or delete logs `could not update a staff post` or `could not delete a staff post`. The next hourly run tries again.
+- A post deleted by hand is no decision. A new one comes when its answer changes.
+- The bot's role needs View Channel and Send Messages there. Keep the channel private, because the posts hold text from #help.
 
 **Permissions in #help.** Morphie's role needs these on the channel:
 

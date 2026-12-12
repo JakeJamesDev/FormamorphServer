@@ -806,10 +806,10 @@ describe('reopening', () => {
 });
 
 describe('an answer the user approved', () => {
-  /** Only the staff channel approves an answer, so the row is set as it will leave it. */
+  /** Only the staff channel, which this bot has none of, approves an answer, so the row is set as it leaves it. */
   const approved = async (options) => {
     const thread = await savedByUser(options);
-    db.prepare('UPDATE discord_saved_answers SET decided = 1').run();
+    db.prepare('UPDATE discord_saved_answers SET decided = 1, decided_post_id = (SELECT MAX(message_id) FROM discord_help_log)').run();
     return thread;
   };
 

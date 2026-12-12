@@ -924,8 +924,9 @@ const apply = (database) => {
   `);
 
   // Discord help bot: the one question and answer saved from a thread, by a summary call. Only `in_use` is searchable.
-  // `decided` is 1 while the state is the user's decision. `prior_state` and `prior_decided` are what a reopening
-  // replaced, null for none. `used_user_post` is 1 when a post of the user's is a source.
+  // `decided` is 1 while the state is the user's decision, and `decided_post_id` the thread's newest post then.
+  // `reopened_thread` is 1 while a ❌ in the staff channel keeps the thread unsolved. `prior_state` and `prior_decided`
+  // are what a reopening replaced, null for none. `used_user_post` is 1 when a post of the user's is a source.
   database.exec(`
     CREATE TABLE IF NOT EXISTS discord_saved_answers (
       id INTEGER PRIMARY KEY,
@@ -934,6 +935,8 @@ const apply = (database) => {
       answer TEXT NOT NULL,
       state TEXT NOT NULL CHECK (state IN ('in_use', 'draft', 'rejected')),
       decided INTEGER NOT NULL DEFAULT 0,
+      decided_post_id TEXT,
+      reopened_thread INTEGER NOT NULL DEFAULT 0,
       prior_state TEXT CHECK (prior_state IN ('in_use', 'draft')),
       prior_decided INTEGER,
       used_user_post INTEGER NOT NULL,
@@ -953,6 +956,18 @@ const apply = (database) => {
       channel_id TEXT NOT NULL,
       author_id TEXT NOT NULL,
       PRIMARY KEY (thread_id, message_id)
+    )
+  `);
+
+  // Discord help bot: each saved answer's post in the staff channel. `shown` is a hash of what the post shows, null when
+  // it must be edited. `written_at` is the `updated_at` of the text it shows. A row stays until Discord deleted the post.
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS discord_staff_posts (
+      message_id TEXT PRIMARY KEY,
+      thread_id TEXT NOT NULL,
+      channel_id TEXT NOT NULL,
+      shown TEXT,
+      written_at TEXT NOT NULL
     )
   `);
 

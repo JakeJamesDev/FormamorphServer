@@ -101,6 +101,7 @@ const STEPS = [
   require('./steps/discordThreadCalls'),
   require('./steps/discordSolved'),
   require('./steps/discordJudged'),
+  require('./steps/discordStaff'),
   require('./indexes')
 ];
 

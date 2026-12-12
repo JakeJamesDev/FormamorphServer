@@ -187,6 +187,7 @@ const apply = (database) => {
     CREATE INDEX IF NOT EXISTS idx_discord_threads_asker ON discord_threads(asker_id);
     CREATE INDEX IF NOT EXISTS idx_discord_saved_answer_posts_message ON discord_saved_answer_posts(message_id);
     CREATE INDEX IF NOT EXISTS idx_discord_saved_answer_posts_author ON discord_saved_answer_posts(author_id);
+    CREATE INDEX IF NOT EXISTS idx_discord_staff_posts_thread ON discord_staff_posts(thread_id);
   `);
 
   return indexNames(database).length > before;

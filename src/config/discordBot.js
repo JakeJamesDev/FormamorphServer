@@ -36,8 +36,11 @@ const GITHUB_TOKEN = /^[A-Za-z0-9_]{1,255}$/;
 const PRICE_FIELDS = Object.freeze(['input', 'output', 'cacheWrite', 'cacheRead']);
 const MODEL_ROLES = Object.freeze(['answer', 'check']);
 const DISCORD_BOT_FIELDS = Object.freeze([
-  'enabled', 'paused', 'channelId', 'userId', 'models', 'prices', 'dailyCeiling', 'limits', 'retentionDays', 'githubToken'
+  'enabled', 'paused', 'channelId', 'userId', 'models', 'prices', 'dailyCeiling', 'limits', 'retentionDays', 'githubToken',
+  'staffChannelId'
 ]);
+/** Fields that a stored value may lack; the bot reads one as its default. */
+const OPTIONAL_FIELDS = Object.freeze(['staffChannelId']);
 
 const isPositiveInteger = (value) => Number.isInteger(value) && value > 0;
 const hasOnly = (value, fields) => Object.keys(value).every((key) => fields.includes(key));
@@ -55,7 +58,9 @@ const DISCORD_BOT_DEFAULT = Object.freeze({
   dailyCeiling: null,
   limits: { perHour: 5, perDay: 20 },
   retentionDays: 180,
-  githubToken: null
+  githubToken: null,
+  // The private channel with one post per saved answer.
+  staffChannelId: null
 });
 
 /** Why a `prices` value cannot be stored, or null. */
@@ -88,7 +93,7 @@ const validateEnabled = (value) => {
 /**
  * Why a `discord_bot` value cannot be stored, or null.
  *
- * Every field is required, so a write never leaves one the bot has to guess.
+ * Every field but the `OPTIONAL_FIELDS` is required, so a write never leaves one the bot has to guess.
  *
  * @param {*} value - What the admin sent
  * @returns {string|null}
@@ -97,17 +102,19 @@ const validateDiscordBot = (value) => {
   if (!isPlainObject(value)) return 'Discord bot settings must be an object';
   const unknown = Object.keys(value).find((key) => !DISCORD_BOT_FIELDS.includes(key));
   if (unknown) return `Discord bot settings have no field "${unknown}"`;
-  const missing = DISCORD_BOT_FIELDS.find((key) => !Object.hasOwn(value, key));
+  const missing = DISCORD_BOT_FIELDS.find((key) => !Object.hasOwn(value, key) && !OPTIONAL_FIELDS.includes(key));
   if (missing) return `Discord bot settings need "${missing}"`;
 
   for (const key of ['enabled', 'paused']) {
     if (typeof value[key] !== 'boolean') return `${key} must be true or false`;
   }
-  for (const key of ['channelId', 'userId']) {
-    if (value[key] !== null && !(typeof value[key] === 'string' && SNOWFLAKE.test(value[key]))) {
+  const staffChannelId = value.staffChannelId ?? null;
+  for (const [key, id] of Object.entries({ channelId: value.channelId, userId: value.userId, staffChannelId })) {
+    if (id !== null && !(typeof id === 'string' && SNOWFLAKE.test(id))) {
       return `${key} must be a Discord id or null`;
     }
   }
+  if (staffChannelId !== null && staffChannelId === value.channelId) return 'staffChannelId must not be the #help channel';
   if (!isPlainObject(value.models) || !hasOnly(value.models, MODEL_ROLES)
     || MODEL_ROLES.some((role) => typeof value.models[role] !== 'string' || !MODEL_ID.test(value.models[role]))) {
     return 'models holds an answer and a check model id';

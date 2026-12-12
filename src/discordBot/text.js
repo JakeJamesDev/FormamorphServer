@@ -27,13 +27,16 @@ const isTooShort = (content) => {
   return words.length < MIN_WORDS || [...words.join('')].length < MIN_CHARACTERS;
 };
 
-/** Cut text to at most `limit` characters, at a space when one is near the end. */
+/** Cut text to at most `limit` characters, at a space when one is near the end, and never inside an emoji. */
 const cutAt = (text, limit) => {
   if (text.length <= limit) return text;
   const space = text.lastIndexOf(' ', limit);
 
-  return text.slice(0, space > limit / 2 ? space : limit).trimEnd();
+  return text.slice(0, space > limit / 2 ? space : limit).replace(/[\uD800-\uDBFF]$/, '').trimEnd();
 };
+
+/** Text of at most `limit` characters, with an ellipsis when it was longer. */
+const shorten = (text, limit) => (text.length <= limit ? text : `${cutAt(text, limit - 1)}…`);
 
 /** A paragraph longer than the limit, as pieces that fit: by line, then by word. */
 const pieces = (paragraph, limit) => {
@@ -123,8 +126,7 @@ const threadName = (title) => {
   const line = typeof title === 'string' ? title.replace(/\s+/g, ' ').trim() : '';
   if (!/[\p{L}\p{N}]/u.test(line) || LINK.test(line) || NAMES_SOMEONE.test(line)) return FIXED_THREAD_NAME;
 
-  // A cut inside an emoji leaves half of it.
-  return cutAt(line, THREAD_NAME_LIMIT).replace(/[\uD800-\uDBFF]$/, '');
+  return cutAt(line, THREAD_NAME_LIMIT);
 };
 
 /**
@@ -140,4 +142,6 @@ const readMoreLine = ({ heading, label, wikiUrl }) => {
   return `📖 Read more: [${text}](<${wikiUrl}>)`;
 };
 
-module.exports = { FIXED_THREAD_NAME, THREAD_NAME_LIMIT, isTooShort, readMoreLine, splitReply, stripWikiLinks, threadName };
+module.exports = {
+  DISCORD_MESSAGE_LIMIT, FIXED_THREAD_NAME, THREAD_NAME_LIMIT, isTooShort, readMoreLine, shorten, splitReply, stripWikiLinks, threadName
+};

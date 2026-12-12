@@ -1,6 +1,7 @@
 const DiscordHelpLog = require('../models/DiscordHelpLog');
 const DiscordReaction = require('../models/DiscordReaction');
 const DiscordReply = require('../models/DiscordReply');
+const DiscordSavedAnswer = require('../models/DiscordSavedAnswer');
 const DiscordThread = require('../models/DiscordThread');
 const { RATINGS, SOLVED_AFTER, SOLVED_EMOJI, postButtons } = require('./buttons');
 const { questionOf } = require('./conversations');
@@ -30,7 +31,8 @@ const buttonsOf = (messageId) => {
  * @param {Function} deps.inTurn - `(key, run)` runs one key's work one at a time
  * @param {Function} deps.threadOf - `(event)` → the stored thread an event is in
  * @param {Function} deps.selfId - Returns the bot account's id
- * @param {{ onSolved: Function, onReopened: Function, writeOwed: Function }} deps.saved - What a solve and a reopening do to the saved answer
+ * @param {{ onSolved: Function, onReopened: Function, onRejected: Function, onApproved: Function, writeOwed: Function }} deps.saved -
+ *   What a solve, a reopening and a decision in the staff channel do to the saved answer
  * @param {Function} deps.log - Receives error lines
  */
 const createSolvedThreads = ({ settings, inHelp, inTurn, threadOf, selfId, saved, log }) => {
@@ -149,7 +151,44 @@ const createSolvedThreads = ({ settings, inHelp, inTurn, threadOf, selfId, saved
     return actions;
   };
 
+  /**
+   * Take the user's ✅ or ❌ on a saved answer (Q20). A ❌ reopens its thread, and only the ✅ that undoes it marks the
+   * thread solved again. The answer can outlive its thread's row, and then nothing says where the bot's ✅ stands.
+   *
+   * @param {string} threadId
+   * @param {boolean} isApproval
+   * @returns {Function} `(post)` shows the thread's new state in Discord, and resolves to the actions
+   */
+  const takeStaffDecision = (threadId, isApproval) => {
+    const thread = DiscordThread.get(threadId);
+    const before = DiscordSavedAnswer.get(threadId);
+    const wasReopened = before.state === 'rejected' && before.reopenedThread;
+    // A row younger than the answer was made again.
+    const isMarkUnknown = !thread || (thread.markId === null && thread.createdAt > before.createdAt);
+    if (isApproval) {
+      saved.onApproved(threadId);
+      if (wasReopened) setSolved(threadId, true);
+    } else {
+      setSolved(threadId, false);
+      saved.onRejected(threadId, { reopensThread: wasReopened || thread?.solved === true || (isMarkUnknown && before.state === 'in_use') });
+    }
+
+    return async (post) => {
+      const shown = thread ? await show(threadId, post) : [];
+      const place = { threadId, channelId: settings().channelId, messageId: questionOf(threadId) };
+      const actions = [
+        ...(!isApproval && isMarkUnknown ? [{ type: 'unmark', ...place }] : []),
+        ...(isApproval && wasReopened && !thread ? [{ type: 'mark', ...place, firstPostId: null }] : [])
+      ];
+      if (actions.length > 0) await post(actions);
+
+      return [...shown, ...actions];
+    };
+  };
+
   return {
+    takeStaffDecision,
+
     /** `readMark` is `({ channelId, messageId })` → whether the bot's ✅ is on the message now. */
     connected: (readMark) => {
       fetchMark = readMark;
