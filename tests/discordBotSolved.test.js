@@ -334,7 +334,7 @@ describe('a press on Mark solved', () => {
   it('in a thread whose asker ran /forget-me works for the user only', async () => {
     const bot = makeBot();
     const { event, posts: [answer] } = await say(bot, 1);
-    await bot.handle({ type: 'command', name: FORGET_COMMAND, subcommand: null, userId: ANNA, isAdmin: false });
+    await bot.handle({ type: 'command', name: FORGET_COMMAND, subcommand: null, userId: ANNA, isAdmin: false }, { respond: async () => {} });
     await press(bot, answer, ANNA);
     expect([bot.discord.notes, isSolved(event.id)]).toEqual([[{ userId: ANNA, content: NOT_YOURS_TO_SOLVE }], false]);
 

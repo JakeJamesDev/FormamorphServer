@@ -254,11 +254,19 @@ These change the Discord Help Bot spec: HB-Q6 (inline replies), HB-Q13 and HB-Q4
 - It is a schema change, so the API and the bot deploy together.
 - **Deletion (Q18)** deletes the stored text, its vectors and its sources in the same transaction as the post's own rows. It needs no model, so it also works while the bot is paused or over the ceiling. The thread can be saved again only after a new operator post or a forced solve. If the operator had rejected the answer, the thread keeps that decision, and the asker's forced solve saves nothing.
 - **Edits (Q18)** clear the stored text in the same way and show "Being rewritten" on the staff post. The hourly run writes the new text.
+  - The log takes every edit of a message that belongs to a thread or is a source, also when she already answered it. This replaces HB-Q38 there. A bot pair on such a question goes when its text changes.
+  - After a player's edit an answer in use or an approved one is a draft with no decision, and a rejected one stays rejected. That draft goes back in use only when the operator presses ✅ or posts again in the thread.
+  - The rewrite gives only the text and the sources. The state, her ✅ and the solved state stay. It reads only what is still logged. With no readable post left, or after three unusable outputs, the answer and its staff post are deleted. Network errors, a pause and the ceiling only make it wait.
+  - While a staff post says "Being rewritten", it shows no old text. ❌ counts. ✅ approves nothing and shows a private note. This edit goes out also with a null channel or a disabled bot.
+  - After a fresh connect, edits made while she was offline are taken from the messages she reads and the sources she fetches.
 - **Finding the sources.** A delete or edit is matched against the sources by message id, also when the log row has expired. After a fresh connect, the bot fetches each source whose log row is gone, and treats a missing one as deleted.
 - `/forget-me` also clears the player as asker and the title of their threads in our table, and deletes their ratings. The threads in Discord stay.
 - The sources keep a contributor's Discord id for as long as the saved answer exists. Without it, `/forget-me` could not find the answer after 180 days.
 - Thread rows go 180 days after their last post. Ticket 01 builds this and the `/forget-me` clearing of asker and title, so the published policy holds from the first landing.
 - **Expired saved answers** are removed by the bot's own hourly run, not by the API's sweep, because only the bot can delete their staff posts.
+- **The 180 days of a saved answer** count from the later of two times: when its text was written, and when it left use. The policy says so.
+- **`/forget-me` by the asker** deletes the saved answer also when none of their posts is a source. It also clears mentions of the player in other logged posts, and usage rows of a call that ends after the command. A thread older than the newest `/forget-me` gets no asker and no title later, when its asker has no logged message from before it.
+- **Known limit:** a rejection lives on the thread row. When the answer and the row have both expired, it is gone.
 
 ### Copy and policy
 

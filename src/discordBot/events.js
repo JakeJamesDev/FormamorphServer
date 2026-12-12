@@ -31,7 +31,9 @@ const messageEvent = (message, { missed = false } = {}) => ({
 });
 
 /** An updated message as the core's `edit` event. */
-const editEvent = (message) => ({ type: 'edit', id: message.id, content: message.content, ...imagesOfMessage(message) });
+const editEvent = (message) => ({
+  type: 'edit', id: message.id, content: message.content, ...imagesOfMessage(message), editedAt: message.editedTimestamp ?? null
+});
 
 /** A button interaction as the core's `press` event. */
 const pressEvent = (interaction) => ({

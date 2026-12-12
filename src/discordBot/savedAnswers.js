@@ -1,10 +1,12 @@
+const DiscordBotData = require('../models/DiscordBotData');
 const DiscordHelpLog = require('../models/DiscordHelpLog');
 const DiscordReaction = require('../models/DiscordReaction');
 const DiscordSavedAnswer = require('../models/DiscordSavedAnswer');
+const DiscordStaffPost = require('../models/DiscordStaffPost');
 const DiscordThread = require('../models/DiscordThread');
 const { DAY_MS, HOUR_MS } = require('../config/time');
 const { RATINGS } = require('./buttons');
-const { asShown, isAfter, isPlayers, isScreenedClean, questionOf, roleIn } = require('./conversations');
+const { asShown, isAfter, isPlayers, isScreenedClean, newestOf, questionOf, roleIn } = require('./conversations');
 const { isEmptyRow } = require('./images');
 const { SAVED_ANSWER_CHARS, SAVED_QUESTION_CHARS, SUMMARY_SCHEMA, SUMMARY_SYSTEM, summaryContent } = require('./persona');
 
@@ -16,7 +18,10 @@ const { SAVED_ANSWER_CHARS, SAVED_QUESTION_CHARS, SUMMARY_SCHEMA, SUMMARY_SYSTEM
  * draft too, while nobody says that the problem is still there; it never marks the thread solved (Q22). The user's reopening rejects it, and only
  * the user, by a new post or by marking the thread solved, brings it back.
  *
- * In the staff channel the user approves or rejects an answer (Q15, Q20). After that, no player changes it.
+ * In the staff channel the user approves or rejects an answer (Q15, Q20). After that, no player's post changes it.
+ *
+ * An edit of a source clears the text at once, and the hourly run writes it again without a verdict (Q18). A deleted source
+ * takes the answer along.
  */
 
 /** How many of a thread's posts a summary reads, beside the question. */
@@ -24,8 +29,8 @@ const SUMMARY_POSTS = 100;
 const SUMMARY_MAX_TOKENS = 1500;
 /** How often a summary waits for a check, an image read or a usable output before it goes on without. */
 const MAX_TRIES = 3;
-
-const newestOf = (side) => side.reduce((newest, { messageId }) => (isAfter(messageId, newest) ? messageId : newest), '0');
+/** A thread's tries as they start over. */
+const NO_TRIES = Object.freeze({ summaryTriedAt: null, summaryTries: 0, screenTries: 0 });
 
 /**
  * @param {Object} deps
@@ -39,19 +44,26 @@ const newestOf = (side) => side.reduce((newest, { messageId }) => (isAfter(messa
  * @param {Function} deps.record - `(modelId, result, price)` stores a summary call's usage
  * @param {Function} deps.setSolved - `(threadId, solved, post)` shows a judgment in Discord
  * @param {Function} deps.touch - `(threadId)` tells the staff channel that a saved answer may have changed
+ * @param {Function} deps.learnThread - `(threadId)` stores a thread whose row is gone, from Discord
  * @param {Function} deps.now - Returns the current Date
  * @param {Function} deps.log - Receives error lines
  */
 const createSavedAnswers = ({
-  settings, model, mayRead, checkAlone, readImagesOf, named, vectors, record, setSolved, touch, now, log
+  settings, model, mayRead, checkAlone, readImagesOf, named, vectors, record, setSolved, touch, learnThread, now, log
 }) => {
   /** How often someone marked each thread solved or reopened it, so a running summary knows of one meanwhile. */
   const presses = new Map();
   const pressesOf = (threadId) => presses.get(threadId) ?? 0;
-  /** How often the user decided on each answer in the staff channel, so a running summary never overwrites it. */
-  const decisions = new Map();
-  const decisionsOf = (threadId) => decisions.get(threadId) ?? 0;
+  /**
+   * How often a decision of the user in the staff channel, a delete or an edit overruled each thread's summary, so a
+   * running one never stores its result.
+   */
+  const overrules = new Map();
+  const overrulesOf = (threadId) => overrules.get(threadId) ?? 0;
+  const overrule = (threadId) => overrules.set(threadId, overrulesOf(threadId) + 1);
   const running = new Set();
+
+  const setState = (threadId, next) => DiscordSavedAnswer.setState(threadId, { ...next, at: now().toISOString() });
 
   const sideOf = (threadId) => DiscordHelpLog.threadSide(threadId, settings().userId);
 
@@ -72,7 +84,7 @@ const createSavedAnswers = ({
   /** Give a saved answer the state a reopening took from it. Only the user takes a rejection back. */
   const restore = (saved, { byUser = false } = {}) => {
     if (!saved?.priorState || (!byUser && saved.state === 'rejected')) return;
-    DiscordSavedAnswer.setState(saved.threadId, {
+    setState(saved.threadId, {
       state: saved.priorState, decidedPostId: saved.priorDecided ? newestOf(sideOf(saved.threadId)) : null
     });
   };
@@ -107,7 +119,7 @@ const createSavedAnswers = ({
     const prior = saved.priorState
       ? { priorState: saved.priorState, priorDecided: saved.priorDecided }
       : { priorState: saved.state === 'rejected' ? null : saved.state, priorDecided: saved.decided };
-    DiscordSavedAnswer.setState(threadId, { state: byUser ? 'rejected' : 'draft', decidedPostId: byUser ? newestId : null, ...prior });
+    setState(threadId, { state: byUser ? 'rejected' : 'draft', decidedPostId: byUser ? newestId : null, ...prior });
   };
 
   /**
@@ -115,7 +127,7 @@ const createSavedAnswers = ({
    * `reopensThread` is whether a ✅ that undoes it marks the thread solved again.
    */
   const onRejected = (threadId, { reopensThread }) => {
-    decisions.set(threadId, decisionsOf(threadId) + 1);
+    overrule(threadId);
     onReopened(threadId, { byUser: true });
     DiscordSavedAnswer.setReopenedThread(threadId, reopensThread);
   };
@@ -125,7 +137,7 @@ const createSavedAnswers = ({
    * correct it, so that one is still judged; players' posts are not.
    */
   const onApproved = (threadId) => {
-    decisions.set(threadId, decisionsOf(threadId) + 1);
+    overrule(threadId);
     touch(threadId);
     const thread = DiscordThread.get(threadId);
     const side = sideOf(threadId);
@@ -133,9 +145,40 @@ const createSavedAnswers = ({
     if (thread) {
       DiscordThread.setJudgment(threadId, { rejectedId: null, summaryOwed: thread.summaryOwed && hasUserPostAfter(side, thread.judgedId) });
     }
-    DiscordSavedAnswer.setState(threadId, { state: 'in_use', decidedPostId: newestId });
+    setState(threadId, { state: 'in_use', decidedPostId: newestId });
     DiscordSavedAnswer.setReopenedThread(threadId, false);
   };
+
+  /** Saved answers were deleted: their staff posts go, and no running summary brings one back. */
+  const onErased = (threadIds) => {
+    for (const threadId of threadIds) {
+      overrule(threadId);
+      touch(threadId);
+    }
+  };
+
+  /**
+   * A source was edited (Q18): the text goes at once, until the hourly run writes it again. After the user's edit the
+   * answer has the state it had. After a player's it is a draft, or stays rejected, until the user posts or presses ✅.
+   */
+  const onEdited = (threadId, { byUser }) => {
+    overrule(threadId);
+    touch(threadId);
+    DiscordStaffPost.setMustClear(threadId);
+    DiscordSavedAnswer.clearText(threadId);
+    DiscordThread.setJudgment(threadId, NO_TRIES);
+    if (byUser) return;
+    const saved = DiscordSavedAnswer.get(threadId);
+    DiscordSavedAnswer.setEdited(threadId, newestOf(sideOf(threadId)));
+    if (saved.state === 'rejected') {
+      setState(threadId, { state: 'rejected', decidedPostId: saved.decidedPostId, priorState: saved.priorState && 'draft' });
+    } else {
+      setState(threadId, { state: 'draft' });
+    }
+  };
+
+  /** What is older than this ISO instant is past retention. */
+  const retentionStart = () => new Date(now().getTime() - settings().retentionDays * DAY_MS).toISOString();
 
   /** The 👍 of the asker and the user on the bot's answers of a thread. */
   const likesOf = ({ threadId, askerId }) => (
@@ -146,11 +189,13 @@ const createSavedAnswers = ({
   const isDue = (thread) => {
     const at = now().getTime();
     if (thread.summaryAt !== null && at - Date.parse(thread.summaryAt) < HOUR_MS) return false;
+    if (DiscordSavedAnswer.get(thread.threadId)?.rewriting) return true;
     const { userId } = settings();
     const side = sideOf(thread.threadId);
     if (isApproved(thread, side)) return false;
     if (thread.summaryOwed) return true;
     if (side.length === 0 || isRejected(thread, side)) return false;
+    if (thread.erasedId !== null && !hasUserPostAfter(side, thread.erasedId)) return false;
     if (at - Math.max(...side.map(({ createdAt }) => Date.parse(createdAt))) < DAY_MS) return false;
     const likes = likesOf(thread);
     if (likes.length === 0 && !side.some(({ authorId }) => authorId === userId)) return false;
@@ -236,10 +281,14 @@ const createSavedAnswers = ({
 
   /** What a finished summary leaves of the tries and the owed mark. A press meanwhile owes one only for a post this one did not read. */
   const settled = (threadId, { newestId, pressesBefore }) => ({
-    summaryTriedAt: null,
-    summaryTries: 0,
-    screenTries: 0,
+    ...NO_TRIES,
     summaryOwed: DiscordThread.get(threadId).summaryOwed && pressesOf(threadId) !== pressesBefore && isAfter(newestOf(sideOf(threadId)), newestId)
+  });
+
+  /** What a summary wrote, as `DiscordSavedAnswer` stores it. */
+  const written = ({ question, answer, posts, embedded }) => ({
+    question, answer, usedUserPost: posts.some(({ role }) => role === 'user'), posts: posts.map(({ row }) => row), ...embedded,
+    at: now().toISOString()
   });
 
   /**
@@ -247,7 +296,8 @@ const createSavedAnswers = ({
    *
    * @param {Object} thread - The thread as the summary began
    * @param {Object} summary - From `parsed`, with its `posts` and `embedded` vectors
-   * @param {Object} run - `{ side, newestId, startedAt, pressesBefore, decisionsBefore, hasUserPost }`, as the summary began
+   * @param {Object} run - `{ side, newestId, startedAt, pressesBefore, overrulesBefore, editedId, hasUserPost }`, as the summary
+   *   began. `hasUserPost` is whether a post of the user puts the answer in use
    * @param {Function} post - Performs the actions
    */
   const apply = async ({ threadId, summaryOwed: wasForced }, summary, run, post) => {
@@ -271,16 +321,22 @@ const createSavedAnswers = ({
       // Not solved, or reopened while the model ran: marking it solved puts the answer in this state.
       const isHeld = !isApprovedAfter && (isLikedDraft || (wasPressed && !isSolvedNow));
       DiscordSavedAnswer.write({
-        threadId, question: summary.question, answer: summary.answer, state: isHeld ? 'draft' : state, priorState: isHeld ? state : null,
-        decidedPostId: isApprovedAfter ? saved.decidedPostId : null,
-        usedUserPost: summary.posts.some(({ role }) => role === 'user'), posts: summary.posts.map(({ row }) => row),
-        ...summary.embedded, at: now().toISOString()
+        threadId, askerId: thread.askerId, editedId: run.editedId, state: isHeld ? 'draft' : state, priorState: isHeld ? state : null,
+        decidedPostId: isApprovedAfter ? saved.decidedPostId : null, ...written(summary)
       });
+      DiscordThread.setJudgment(threadId, { erasedId: null, editedId: null });
     } else if (saved && saved.state !== 'rejected' && !isApprovedAfter) {
-      if (!isSolved) DiscordSavedAnswer.setState(threadId, { state: 'draft' });
+      if (!isSolved) setState(threadId, { state: 'draft' });
       else if (!wasPressed || isSolvedNow) restore(saved);
     }
     if (!wasPressed && isSolved !== isSolvedNow) await setSolved(threadId, isSolved, post);
+  };
+
+  /** Give an answer an edit cleared its new text. It is no judgment, so every state stays, and later posts still get theirs. */
+  const applyRewrite = (threadId, summary) => {
+    touch(threadId);
+    DiscordSavedAnswer.rewrite({ threadId, ...written(summary) });
+    DiscordThread.setJudgment(threadId, NO_TRIES);
   };
 
   /** One summary call of a thread. Whatever stops it leaves the thread due or owed, for the next hourly run. */
@@ -288,15 +344,25 @@ const createSavedAnswers = ({
     const thread = DiscordThread.get(threadId);
     const { userId } = settings();
     const side = sideOf(threadId);
+    const saved = DiscordSavedAnswer.get(threadId);
+    const isRewrite = saved?.rewriting === true;
+    const editedId = saved ? saved.editedId : thread.editedId;
     const run = {
-      side, newestId: newestOf(side), startedAt: now().toISOString(), pressesBefore: pressesOf(threadId), decisionsBefore: decisionsOf(threadId),
-      hasUserPost: side.some(({ authorId }) => authorId === userId)
+      side, newestId: newestOf(side), startedAt: now().toISOString(), pressesBefore: pressesOf(threadId), overrulesBefore: overrulesOf(threadId),
+      editedId, hasUserPost: hasUserPostAfter(side, editedId)
     };
     const posts = postsOf(thread, side, userId);
-    /** Nothing to save until new posts come. */
-    const giveUp = () => DiscordThread.setJudgment(threadId, {
-      judgedId: run.newestId, judgedAt: run.startedAt, writtenId: run.newestId, ...settled(threadId, run)
-    });
+    /** Nothing to save until new posts come. An answer that waits for new text goes. */
+    const giveUp = () => {
+      if (overrulesOf(threadId) !== run.overrulesBefore) return;
+      if (isRewrite) {
+        onErased(DiscordBotData.forgetSaved([threadId], userId));
+        return;
+      }
+      DiscordThread.setJudgment(threadId, {
+        judgedId: run.newestId, judgedAt: run.startedAt, writtenId: run.newestId, ...settled(threadId, run)
+      });
+    };
 
     const isIncomplete = await screen(posts);
     const config = settings();
@@ -304,7 +370,8 @@ const createSavedAnswers = ({
     if (isIncomplete && !tryFailed(threadId, 'screenTries')) return;
     const read = readable(posts, thread, userId);
     if (read.length === 0) {
-      giveUp();
+      // Posts no check could read yet can still give the text.
+      if (!isRewrite || !isIncomplete) giveUp();
       return;
     }
 
@@ -333,17 +400,24 @@ const createSavedAnswers = ({
       return;
     }
     DiscordThread.setJudgment(threadId, { summaryAt: now().toISOString() });
+    if (isRewrite && (output.question === '' || output.answer === '')) {
+      giveUp();
+      return;
+    }
     const embedded = await vectors(output.question, output.answer);
 
     const current = DiscordThread.get(threadId);
-    if (!current || isRejected(current, sideOf(threadId)) || decisionsOf(threadId) !== run.decisionsBefore) return;
+    if (!current || overrulesOf(threadId) !== run.overrulesBefore) return;
+    if (!isRewrite && isRejected(current, sideOf(threadId))) return;
     // Written from text that an edit or a delete took back.
     const isOutdated = read.some(({ row }) => {
       const stored = DiscordHelpLog.get(row.messageId);
       return stored?.content !== row.content || JSON.stringify(stored.transcription) !== JSON.stringify(row.transcription);
     });
     if (isOutdated) return;
-    await apply(thread, { ...output, embedded, posts: sourcesOf(output.sources, read, threadId) }, run, post);
+    const summary = { ...output, embedded, posts: sourcesOf(output.sources, read, threadId) };
+    if (isRewrite) applyRewrite(threadId, summary);
+    else await apply(thread, summary, run, post);
   };
 
   const runOnce = async (threadId, post) => {
@@ -358,11 +432,16 @@ const createSavedAnswers = ({
 
   /**
    * A row made again for a thread whose saved answer outlived it: what the answer was written from and the user's
-   * decision on it are no news.
+   * decision on it are no news. With no answer left, the user's posts that outlived retention give none.
    */
   const onThreadKnownAgain = (threadId) => {
     const saved = DiscordSavedAnswer.get(threadId);
-    if (!saved) return;
+    if (!saved) {
+      const { userId } = settings();
+      const expired = sideOf(threadId).filter(({ authorId, createdAt }) => authorId === userId && createdAt < retentionStart());
+      if (expired.length > 0) DiscordThread.setJudgment(threadId, { erasedId: newestOf(expired) });
+      return;
+    }
     const readId = newestOf(sideOf(threadId).filter(({ createdAt }) => createdAt <= saved.updatedAt));
     const judgedId = isAfter(readId, saved.decidedPostId) ? readId : saved.decidedPostId ?? readId;
     DiscordThread.setJudgment(threadId, {
@@ -376,6 +455,11 @@ const createSavedAnswers = ({
     onReopened,
     onRejected,
     onApproved,
+    onErased,
+    onEdited,
+
+    /** The hourly run: delete the answers past retention (Q19). */
+    expire: () => onErased(DiscordBotData.expireSaved({ before: retentionStart(), userId: settings().userId })),
 
     /** The summary a press just asked for. One that failed before, or within an hour of the last, waits for the hourly run. */
     writeOwed: async (threadId, post) => {
@@ -384,8 +468,9 @@ const createSavedAnswers = ({
       await runOnce(threadId, post);
     },
 
-    /** The hourly run: judge each thread that went quiet a day ago, and write what is owed, oldest thread first. */
+    /** The hourly run: judge each thread that went quiet a day ago, and write what is owed or edited, oldest thread first. */
     judgeDue: async (post) => {
+      for (const threadId of DiscordSavedAnswer.rewritingIds()) if (!DiscordThread.get(threadId)) await learnThread(threadId);
       for (const threadId of DiscordThread.ids()) {
         const thread = DiscordThread.get(threadId);
         if (thread && isDue(thread)) await runOnce(threadId, post);

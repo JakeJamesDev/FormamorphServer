@@ -20,6 +20,9 @@ const { isEmptyRow, shownTranscription } = require('./images');
 
 const CONVERSATION_GAP_MS = 10 * MINUTE_MS;
 
+/** The instant Discord's ids count from, in epoch milliseconds. */
+const DISCORD_EPOCH_MS = 1420070400000;
+
 /** How many earlier messages go to the models with a message. */
 const CONTEXT_MESSAGES = 10;
 
@@ -28,6 +31,12 @@ const THREAD_CONTEXT_MESSAGES = 20;
 
 /** Whether one message came after another; Discord's ids carry its clock. Null is before every message. */
 const isAfter = (id, otherId) => BigInt(id) > BigInt(otherId ?? 0);
+
+/** The newest of some messages' ids, or '0' for none. */
+const newestOf = (messages) => messages.reduce((newest, { messageId }) => (isAfter(messageId, newest) ? messageId : newest), '0');
+
+/** When a message or a thread was made, as an ISO instant, from its id. */
+const madeAt = (id) => new Date(Number(BigInt(id) >> 22n) + DISCORD_EPOCH_MS).toISOString();
 
 /** A message the check found explicit, or could not read: no other model sees it (Q16, Q45). */
 const isWithheld = ({ screen }) => screen === 'explicit' || screen === 'failed';
@@ -184,6 +193,6 @@ const messagesBefore = ({ channelId, authorId, createdAt }, userId) => {
 };
 
 module.exports = {
-  CONVERSATION_GAP_MS, asShown, conversationOf, isAfter, isPlayers, isScreenedClean, isThreadHeld, messagesBefore, questionOf, roleIn, runsOf,
-  threadConversation
+  CONVERSATION_GAP_MS, asShown, conversationOf, isAfter, isPlayers, isScreenedClean, isThreadHeld, madeAt, messagesBefore, newestOf,
+  questionOf, roleIn, runsOf, threadConversation
 };

@@ -12,9 +12,9 @@ Ask here in #help. Morphie answers in a thread on your message, from the Formamo
 
 ✅ **Press Mark solved** when your problem is fixed. Your question in #help gets a ✅, so others can find the fix. Press it again if the problem comes back.
 
-📝 **What it keeps:** the bot logs the messages in #help and keeps a short note about each person it helps. Both go after 180 days. It also saves one answer from a help thread, in its own words, to help with the same problem later. Answers that Jake helped with are kept with no end date, and the rest go after 180 days.
+📝 **What it keeps:** the bot logs the messages in #help and keeps a short note about each person it helps. Both go after 180 days. It also saves one answer from a help thread, in its own words, to help with the same problem later. Answers that Jake helped with are kept with no end date, and the rest go 180 days after they were written or last in use. Delete a message, and the answer saved from it goes too.
 
-🧹 **Run `/forget-me`** to delete your messages, your note, your ratings, and the bot's replies to you. Jake's replies stay, without your messages.
+🧹 **Run `/forget-me`** to delete your messages, your note, your ratings, the bot's replies to you, and the answers saved from your threads or messages. Jake's replies stay, without your messages.
 
 🔕 **Run `/ignore-me`** if you only want help from people. Morphie stops replying to you, and the same command turns it back on.
 

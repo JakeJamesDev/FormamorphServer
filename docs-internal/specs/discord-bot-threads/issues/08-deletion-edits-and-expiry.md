@@ -1,6 +1,6 @@
 # 08: Deletion, Edits and Expiry
 
-Status: ready-for-agent
+Status: ready-for-human
 Blocked by: 07
 Recommended model: Claude Opus 5.5 (`claude-opus-5-5`)
 Reasoning effort: high
@@ -25,17 +25,42 @@ Docs: the privacy policy covers the contributor id that is kept, and what a dele
 
 ## Acceptance criteria
 
-- [ ] Deleting a source post removes the answer from storage and search at once and deletes its staff post, also while the bot is paused.
-- [ ] `/forget-me` by the asker, and by another member whose post was used, each do the same. No row keeps that player's id except an ignore setting.
-- [ ] A player's edit clears the old text at once, and the rewrite is a draft. An operator's edit returns the old state, a rejection included.
-- [ ] `/forget-me` during a post to that player, between opening the thread and storing the reply, leaves no row with their id.
-- [ ] A delete and an edit each work when the log row of the source has expired.
-- [ ] A source deleted while the bot was offline, with its log row expired, is found after a fresh connect. A network error does not count as a deletion.
-- [ ] After a rejection and a deletion, the asker's Mark solved saves nothing.
-- [ ] At 180 days a draft, a rejected answer and one without an operator post are gone with their staff posts. One in use with an operator post stays.
-- [ ] A staff post that could not be deleted is tried again hourly until it is gone.
-- [ ] The API's sweep removes no saved answer.
-- [ ] The privacy policy fits its size cap and matches each rule above.
+- [x] Deleting a source post removes the answer from storage and search at once and deletes its staff post, also while the bot is paused. (`tests/discordBotErasure.test.js`, "a deleted source")
+- [x] `/forget-me` by the asker, and by another member whose post was used, each do the same. No row keeps that player's id except an ignore setting. (same file, "/forget-me": both cases read every `discord_*` table for the id)
+- [x] A player's edit clears the old text at once, and the rewrite is a draft. An operator's edit returns the old state, a rejection included. (same file, "an edited source")
+- [x] `/forget-me` during a post to that player, between opening the thread and storing the reply, leaves no row with their id. (same file, "… leaves no row with the id of who ran it", at four moments)
+- [x] A delete and an edit each work when the log row of the source has expired. (same file, "a source whose log row expired")
+- [x] A source deleted while the bot was offline, with its log row expired, is found after a fresh connect. A network error does not count as a deletion. (same file, "is looked for after a fresh connect" and "stays through an error"; the Discord side by an offline probe, see below)
+- [x] After a rejection and a deletion, the asker's Mark solved saves nothing. (same file, "after a rejection leaves nothing …")
+- [x] At 180 days a draft, a rejected answer and one without an operator post are gone with their staff posts. One in use with an operator post stays. (same file, "180 days")
+- [x] A staff post that could not be deleted is tried again hourly until it is gone. (same file, "is tried again every hour until it is gone")
+- [x] The API's sweep removes no saved answer. (same file, "are not the API's to count")
+- [x] The privacy policy fits its size cap and matches each rule above. (`tests/publishPolicy.test.js` for the cap (26,600 of 40,000 characters); each rule read against the code by a second reviewer)
 
 For you: Read the Discord bot section of the privacy policy before you publish it.
 For you: After the deploy, delete a test post that a saved answer used and check that its staff post disappears.
+
+## Landed
+
+- A thread and a saved answer each remember a player's edit, so a delete and a forced solve after it still give a draft.
+- The saved answer keeps the asker's id. Without it, `/forget-me` could not find the answer once the thread row had expired. The policy says so.
+- `/forget-me` takes the mention of its player out of every logged post. A later edit of that post, which brings Discord's text again, does not bring the mention back.
+- With no staff channel set, a post whose text was cleared stays at "Being rewritten" until a channel is set.
+- A channel that a fresh connect could not read is read again by the hourly run.
+- The review also found four older gaps of the same promise, now closed: a post deleted while missed history is read, a pair or a saved answer embedded while its text goes, and a note written during `/forget-me`.
+
+**Known limits**
+
+- A rejection, and the mark of a player's edit, live on the thread row and the answer. When both have expired, they are gone.
+- A fresh connect reads 50 pages of a channel. A post older than that, still in the log and deleted while the bot was offline, stays. The log names the date.
+
+**Not verified**
+
+- Nothing ran against Discord or a real model.
+- `gateway.js` has no unit tests. A throwaway probe ran it offline on the real discord.js 14.28.1 classes: missed edits, the source lookup (gone, no access), and the hourly retry.
+
+**For you**
+
+- Read the Discord bot section of the privacy policy before you publish it.
+- After the deploy, delete a test post that a saved answer used and check that its staff post disappears.
+- Publish the policy first, then deploy tickets 06, 07 and 08 together.

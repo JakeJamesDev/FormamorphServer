@@ -14,6 +14,9 @@ const { DISCORD_MESSAGE_LIMIT, shorten } = require('./text');
  *
  * The stored answer leads, and its post follows. A post is sent, edited or deleted whenever what it shows differs from
  * what is stored, so one that failed is tried again by the next hourly run.
+ *
+ * An answer whose text an edit took back loses it here too (Q18), also while no channel is set or the bot is disabled.
+ * Then the post stays without a text until a channel is set.
  */
 
 /** How far a long question is cut to make room for the answer. */
@@ -37,12 +40,14 @@ const hasPlayerPostSince = ({ threadId, decided, decidedPostId }, userId) => dec
 const contentOf = (saved, { guildId, userId }) => {
   const countOf = (emoji) => DiscordReaction.countOnAnswersUsing({ threadId: saved.threadId, emoji });
   const [up, down] = [countOf(RATINGS.up), countOf(RATINGS.down)];
+  const state = decisionOn(saved) === 'approve' ? STAFF_STATES.approved : STAFF_STATES[saved.state];
   const head = [
-    decisionOn(saved) === 'approve' ? STAFF_STATES.approved : STAFF_STATES[saved.state],
+    saved.rewriting ? STAFF_STATES.rewriting : state,
     ...(hasPlayerPostSince(saved, userId) ? [STAFF_NOTES.newPosts] : []),
-    `🧵 https://discord.com/channels/${guildId}/${saved.threadId}`
+    ...(guildId ? [`🧵 https://discord.com/channels/${guildId}/${saved.threadId}`] : [])
   ].join('\n');
   const ratings = up + down > 0 ? `\n\nAnswers that used it: ${RATINGS.up} ${up} · ${RATINGS.down} ${down}` : '';
+  if (saved.rewriting) return `${head}${ratings}`;
   const bodyOf = (question, answer) => `${head}\n\n**Question**\n${question}\n\n**Answer**\n${answer}${ratings}`;
 
   const room = DISCORD_MESSAGE_LIMIT - bodyOf('', '').length;
@@ -71,14 +76,17 @@ const createStaffChannel = ({ settings, inTurn, guildId, solvedThreads }) => {
     const mayPost = enabled && channelId !== null;
     const actions = [];
     const server = guildId();
-    if (saved && mayPost && server) {
-      const current = posts.find((each) => each.channelId === channelId);
-      const content = contentOf(saved, { guildId: server, userId });
+    const current = posts.find((each) => each.channelId === channelId);
+    const isPosting = mayPost && server !== null;
+    const places = isPosting ? [current ?? { channelId, messageId: null, shown: null, mustClear: 0 }] : posts.filter(({ mustClear }) => mustClear);
+    for (const place of saved ? places : []) {
+      const content = contentOf(isPosting ? saved : { ...saved, rewriting: true }, { guildId: server, userId });
       const components = staffButtons(decisionOn(saved));
       const shown = createHash('sha256').update(JSON.stringify([content, components, saved.updatedAt])).digest('hex');
-      if (current?.shown !== shown) {
+      if (place.shown !== shown || place.mustClear) {
         actions.push({
-          type: 'staffPost', threadId, channelId, messageId: current?.messageId ?? null, content, components, shown, writtenAt: saved.updatedAt
+          type: 'staffPost', threadId, channelId: place.channelId, messageId: place.messageId, content, components, shown,
+          writtenAt: saved.updatedAt, isCleared: place.mustClear === 1
         });
       }
     }
@@ -123,6 +131,7 @@ const createStaffChannel = ({ settings, inTurn, guildId, solvedThreads }) => {
       DiscordStaffPost.setOutdated(messageId);
       touched.add(threadId);
       const isApproval = STAFF_DECISIONS[action];
+      if (isApproval && saved.rewriting) return answerWith({ type: 'commandReply', content: STAFF_NOTES.rewriting });
       // The user read another text than the one this would approve.
       if (isApproval && staffPost.writtenAt !== saved.updatedAt) return answerWith({ type: 'commandReply', content: STAFF_NOTES.changed });
       const show = solvedThreads.takeStaffDecision(threadId, isApproval);
@@ -134,9 +143,9 @@ const createStaffChannel = ({ settings, inTurn, guildId, solvedThreads }) => {
 };
 
 /** Send or edit a saved answer's post. One that fails keeps the row it had, so the next sync tries again. */
-const placeStaffPost = async ({ threadId, channelId, messageId, content, components, shown, writtenAt }, port, log) => {
+const placeStaffPost = async ({ threadId, channelId, messageId, content, components, shown, writtenAt, isCleared }, port, log) => {
   const body = { channelId, content, components, allowedMentions: { parse: [], users: [], repliedUser: false } };
-  const save = (id) => DiscordStaffPost.save({ messageId: id, threadId, channelId, shown, writtenAt });
+  const save = (id) => DiscordStaffPost.save({ messageId: id, threadId, channelId, shown, writtenAt, isCleared });
   try {
     if (messageId !== null) {
       try {

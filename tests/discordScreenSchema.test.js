@@ -10,6 +10,7 @@ const threadCallsStep = require('../src/schema/steps/discordThreadCalls');
 const solvedStep = require('../src/schema/steps/discordSolved');
 const judgedStep = require('../src/schema/steps/discordJudged');
 const staffStep = require('../src/schema/steps/discordStaff');
+const erasedStep = require('../src/schema/steps/discordErased');
 const owedStep = require('../src/schema/steps/discordImageReadOwed');
 
 /** The #help log and reply counts as a live server holds them before the check's verdict had a column. */
@@ -142,6 +143,27 @@ describe('the discordStaff step', () => {
     expect(staffStep.apply(database)).toBe(true);
     expect(database.prepare('SELECT * FROM discord_saved_answers').get()).toEqual({ thread_id: 't', decided_post_id: null, reopened_thread: 0 });
     expect(staffStep.apply(database)).toBe(false);
+  });
+});
+
+describe('the discordErased step', () => {
+  it('leaves each thread and saved answer with nothing erased, edited or out of use, once', () => {
+    const database = new Database(':memory:');
+    database.exec(`
+      CREATE TABLE discord_threads (thread_id TEXT PRIMARY KEY);
+      CREATE TABLE discord_saved_answers (thread_id TEXT PRIMARY KEY);
+      CREATE TABLE discord_staff_posts (message_id TEXT PRIMARY KEY);
+      INSERT INTO discord_threads VALUES ('t');
+      INSERT INTO discord_saved_answers VALUES ('t');
+      INSERT INTO discord_staff_posts VALUES ('p');
+    `);
+
+    expect(erasedStep.apply(database)).toBe(true);
+    expect(database.prepare('SELECT * FROM discord_threads').get()).toEqual({ thread_id: 't', erased_id: null, edited_id: null });
+    expect(database.prepare('SELECT * FROM discord_saved_answers').get())
+      .toEqual({ thread_id: 't', rewriting: 0, edited_id: null, left_use_at: null, asker_id: null });
+    expect(database.prepare('SELECT * FROM discord_staff_posts').get()).toEqual({ message_id: 'p', must_clear: 0 });
+    expect(erasedStep.apply(database)).toBe(false);
   });
 });
 

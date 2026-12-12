@@ -1,6 +1,9 @@
 const db = require('../config/db');
 const DiscordPair = require('./DiscordPair');
 const DiscordHelpLog = require('./DiscordHelpLog');
+const DiscordSavedAnswer = require('./DiscordSavedAnswer');
+const { newestOf } = require('../discordBot/conversations');
+const { ERASED_MENTION } = require('../discordBot/text');
 
 /**
  * Erasure and retention over every Discord help bot table, so a new table has one place to join.
@@ -12,25 +15,82 @@ const USER_PAIR_MESSAGES = `
   UNION SELECT answer_id FROM discord_pairs WHERE kind = 'user'
 `;
 
+/** The threads of the saved answers that an SQL condition on `s`, a `discord_saved_answers` row, finds. */
+const savedThreads = (condition, ...params) => db.prepare(`SELECT s.thread_id FROM discord_saved_answers s WHERE ${condition}`)
+  .all(...params).map((row) => row.thread_id);
+
+/**
+ * Delete saved answers with their vectors, their sources, and the record of which answers used them. Each thread stays
+ * without one until a new post of the user or a forced solve. A rejection and a player's edit stay with it (Q18).
+ */
+const eraseSaved = (threadIds, userId) => {
+  for (const threadId of threadIds) {
+    const { state, editedId } = DiscordSavedAnswer.get(threadId);
+    db.prepare(`
+      UPDATE discord_threads SET erased_id = @newestId, edited_id = @editedId, written_id = NULL, summary_owed = 0, summary_tried_at = NULL, summary_tries = 0,
+        screen_tries = 0, rejected_id = CASE WHEN @isRejected THEN @newestId ELSE rejected_id END
+      WHERE thread_id = @threadId
+    `).run({
+      threadId, editedId, newestId: newestOf(DiscordHelpLog.threadSide(threadId, userId)), isRejected: state === 'rejected' ? 1 : 0
+    });
+    db.prepare("DELETE FROM discord_answer_sources WHERE kind = 'saved' AND source_id = ?").run(threadId);
+    db.prepare('DELETE FROM discord_saved_answer_posts WHERE thread_id = ?').run(threadId);
+    db.prepare('DELETE FROM discord_saved_answers WHERE thread_id = ?').run(threadId);
+  }
+
+  return threadIds;
+};
+
+/** Every method that can delete a saved answer returns the threads of those it deleted; their staff posts still stand. */
 const DiscordBotData = {
   /**
    * Messages deleted in Discord: their log rows, their ratings, what they used as answers and which answers used
-   * them, and the pairs built on them (Q38).
+   * them, the pairs built on them (HB-Q38), and the saved answers written from them (Q18).
    *
    * @param {string[]} messageIds
+   * @param {string|null} userId - The user's account id from the setting
+   * @returns {string[]}
    */
-  forgetMessages: (messageIds) => db.transaction(() => {
+  forgetMessages: (messageIds, userId) => db.transaction(() => {
+    const erased = [];
     // In chunks, under SQLite's bound-parameter limit.
     for (let at = 0; at < messageIds.length; at += 400) {
       const ids = messageIds.slice(at, at + 400);
       const list = ids.map(() => '?').join(', ');
+      erased.push(...eraseSaved(savedThreads(
+        `s.thread_id IN (SELECT thread_id FROM discord_saved_answer_posts WHERE message_id IN (${list}))`, ...ids
+      ), userId));
       DiscordPair.dropMessages(ids);
       db.prepare(`DELETE FROM discord_reactions WHERE message_id IN (${list})`).run(...ids);
       db.prepare(`DELETE FROM discord_answer_sources WHERE answer_id IN (${list})`).run(...ids);
       db.prepare(`DELETE FROM discord_answer_sources WHERE kind = 'pair' AND source_id IN (${list})`).run(...ids);
       db.prepare(`DELETE FROM discord_help_log WHERE message_id IN (${list})`).run(...ids);
     }
+
+    return erased;
   })(),
+
+  /**
+   * Delete the saved answers of some threads.
+   *
+   * @param {string[]} threadIds
+   * @param {string|null} userId - The user's account id from the setting
+   * @returns {string[]}
+   */
+  forgetSaved: (threadIds, userId) => db.transaction(() => eraseSaved(threadIds.filter((id) => DiscordSavedAnswer.get(id)), userId))(),
+
+  /**
+   * Delete the saved answers past retention (Q19): each one written and out of use since `before`. One in use that a
+   * post of the user helped to write has no end date.
+   *
+   * @param {Object} options
+   * @param {string} options.before - ISO instant
+   * @param {string|null} options.userId - The user's account id from the setting
+   * @returns {string[]}
+   */
+  expireSaved: ({ before, userId }) => db.transaction(() => eraseSaved(savedThreads(`
+    NOT (s.state = 'in_use' AND s.used_user_post = 1) AND s.updated_at < ? AND (s.left_use_at IS NULL OR s.left_use_at < ?)
+  `, before, before), userId))(),
 
   /**
    * Messages a history read did not find: every logged message of the span it read, except those it saw.
@@ -40,68 +100,101 @@ const DiscordBotData = {
    * @param {string[]} read.seenIds
    * @param {string|null} read.from - ISO instant, inclusive; null from the first row
    * @param {string} read.until - ISO instant, exclusive
+   * @param {string|null} userId - The user's account id from the setting
+   * @returns {string[]}
    */
-  forgetMissing: ({ channelId, seenIds, from, until }) => {
+  forgetMissing: ({ channelId, seenIds, from, until }, userId) => {
     const seen = new Set(seenIds);
-    DiscordBotData.forgetMessages(DiscordHelpLog.idsBetween(channelId, from, until).filter((id) => !seen.has(id)));
+
+    return DiscordBotData.forgetMessages(DiscordHelpLog.idsBetween(channelId, from, until).filter((id) => !seen.has(id)), userId);
   },
 
   /**
-   * A thread deleted in Discord: every logged post in it, and its row. Channel messages that belonged to it stay.
+   * A thread deleted in Discord: every logged post in it, its saved answer, and its row. Channel messages that belonged to
+   * it stay.
    *
    * @param {string} threadId
+   * @param {string|null} userId - The user's account id from the setting
+   * @returns {string[]}
    */
-  forgetThread: (threadId) => db.transaction(() => {
+  forgetThread: (threadId, userId) => db.transaction(() => {
     const posts = db.prepare('SELECT message_id FROM discord_help_log WHERE channel_id = ?').all(threadId);
-    DiscordBotData.forgetMessages(posts.map((row) => row.message_id));
+    const erased = [
+      ...DiscordBotData.forgetSaved([threadId], userId), ...DiscordBotData.forgetMessages(posts.map((row) => row.message_id), userId)
+    ];
     db.prepare('UPDATE discord_help_log SET thread_id = NULL WHERE thread_id = ?').run(threadId);
     db.prepare('DELETE FROM discord_threads WHERE thread_id = ?').run(threadId);
+
+    return erased;
   })(),
 
   /**
-   * `/forget-me` (Q31, Q43, Q44): every row about one player, except an `/ignore-me` setting. The user's replies stay, without the question,
-   * the player's mention or a reply link to them; usage rows keep their cost with nothing that links them.
+   * `/forget-me` (Q31, Q43, Q44): every row about one player, except an `/ignore-me` setting, and the saved answers of
+   * their threads and those written from their messages (Q18). What others posted stays, without the player's mention, and
+   * the user's replies without the question or a reply link to them; usage rows keep their cost with nothing that links them.
    *
    * @param {string} playerId
    * @param {string|null} userId - The user's account id from the setting
    * @param {string} at - ISO instant, kept as `lastForget`
-   * @returns {{ messages: number, replies: number }} The player's log rows and the bot's posts to them
+   * @returns {string[]}
    */
   forgetPlayer: (playerId, userId, at) => db.transaction(() => {
+    const erased = eraseSaved(savedThreads(`
+      s.thread_id IN (SELECT thread_id FROM discord_saved_answer_posts WHERE author_id = @playerId)
+        OR s.thread_id IN (SELECT thread_id FROM discord_threads WHERE asker_id = @playerId) OR s.asker_id = @playerId
+    `, { playerId }), userId);
+    const withoutMention = (column) => `replace(replace(${column}, '<@' || @playerId || '>', '${ERASED_MENTION}'), '<@!' || @playerId || '>', '${ERASED_MENTION}')`;
     db.prepare(`
-      UPDATE discord_help_log SET
-        content = replace(replace(content, '<@' || @playerId || '>', '@player'), '<@!' || @playerId || '>', '@player'),
-        transcription = replace(replace(transcription, '<@' || @playerId || '>', '@player'), '<@!' || @playerId || '>', '@player'),
-        reply_to = CASE
-          WHEN reply_to IN (SELECT message_id FROM discord_help_log WHERE author_id = @playerId)
-            OR reply_to IN (SELECT message_id FROM discord_replies WHERE player_id = @playerId) THEN NULL
-          ELSE reply_to END
-      WHERE author_id = @userId
+      UPDATE discord_help_log SET content = ${withoutMention('content')}, transcription = ${withoutMention('transcription')}
+      WHERE instr(content, @playerId) > 0 OR instr(transcription, @playerId) > 0
+    `).run({ playerId });
+    db.prepare(`UPDATE discord_notes SET note = ${withoutMention('note')} WHERE instr(note, @playerId) > 0`).run({ playerId });
+    db.prepare(`
+      UPDATE discord_help_log SET reply_to = NULL WHERE author_id = @userId AND (
+        reply_to IN (SELECT message_id FROM discord_help_log WHERE author_id = @playerId)
+        OR reply_to IN (SELECT message_id FROM discord_replies WHERE player_id = @playerId)
+      )
     `).run({ playerId, userId });
     const own = db.prepare('SELECT message_id FROM discord_help_log WHERE author_id = ?').all(playerId).map((row) => row.message_id);
     const posts = db.prepare('SELECT message_id FROM discord_replies WHERE player_id = ?').all(playerId).map((row) => row.message_id);
-    DiscordBotData.forgetMessages([...own, ...posts]);
+    erased.push(...DiscordBotData.forgetMessages([...own, ...posts], userId));
     db.prepare('DELETE FROM discord_reactions WHERE user_id = ?').run(playerId);
     db.prepare('DELETE FROM discord_replies WHERE player_id = ?').run(playerId);
     db.prepare('DELETE FROM discord_notes WHERE player_id = ?').run(playerId);
     db.prepare('DELETE FROM discord_limit_counts WHERE player_id = ?').run(playerId);
     db.prepare('UPDATE discord_threads SET asker_id = NULL, title = NULL WHERE asker_id = ?').run(playerId);
     db.prepare('UPDATE discord_usage SET player_id = NULL, message_id = NULL WHERE player_id = ?').run(playerId);
+    db.prepare('UPDATE discord_ceiling_pause SET lifted_by = NULL WHERE lifted_by = ?').run(playerId);
 
     db.prepare(`
       INSERT INTO discord_last_forget (id, forgotten_at) VALUES (1, ?)
       ON CONFLICT (id) DO UPDATE SET forgotten_at = excluded.forgotten_at
     `).run(at);
 
-    return { messages: own.length, replies: posts.length };
+    return erased;
   })(),
 
   /** @returns {string|null} ISO instant of the newest `/forget-me`, whoever ran it */
   lastForget: () => db.prepare('SELECT forgotten_at FROM discord_last_forget').get()?.forgotten_at ?? null,
 
   /**
-   * Delete rows older than retention (Q17, Q29). The user's own messages, and the player messages their pairs
-   * answer, are kept; bot pairs go with the bot's answer.
+   * Whether a player ran `/forget-me` at `since` or later. The time of the newest one names no player, but it left no
+   * logged message of theirs from before it.
+   *
+   * @param {string} playerId
+   * @param {string} since - ISO instant
+   * @returns {boolean}
+   */
+  isForgotten: (playerId, since) => {
+    const at = DiscordBotData.lastForget();
+
+    return at !== null && at >= since && !DiscordHelpLog.hasPostUntil(playerId, at);
+  },
+
+  /**
+   * Delete rows older than retention (Q17, Q29). Saved answers are left to `expireSaved`, because only the bot can delete
+   * their staff posts. The user's own messages, and the player messages their pairs answer, are kept; bot pairs go with
+   * the bot's answer.
    *
    * @param {Object} options
    * @param {string} options.before - ISO instant

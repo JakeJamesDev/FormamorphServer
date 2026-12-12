@@ -88,7 +88,7 @@ shares the checkout, the env file, the database and the `settings` table with th
 | 🔕 Ignored players | Any member runs `/ignore-me` to stop the bot's replies to them, and again to turn them back on. Their posts are logged, with no check, image read or limit slot. A mention of the bot or a Reply to one of its posts still gets one answer. In the channel, that answer also reads what they posted just before. The bot keeps no note about them. `/forget-me` keeps the setting. |
 | 🚦 Worth-answering check | Haiku reads each message first. Small talk gets silence. A question that needs a person, or that the guide misses, gets a fixed "not sure" reply that mentions `userId`; explicit story text gets a fixed decline with the same mention. Only the rest reaches Sonnet. |
 | ⏳ Player limits | `limits.perHour` and `limits.perDay` replies per player, per UTC clock hour and UTC day. Over a limit, the bot reacts ⏳ once per window and stays quiet. An image-only message gets one request for the error text per 10 minutes. |
-| 🔌 Reconnects | A message sent while the gateway was down, or replayed by a resume, is logged and never answered. One from before the newest `/forget-me` is not logged, so no erased message comes back. |
+| 🔌 Reconnects | A message sent while the gateway was down, or replayed by a resume, is logged and never answered. One from before the newest `/forget-me` is not logged, so no erased message comes back. After a fresh connect, the bot also takes the deletes and edits it missed. It fetches each source of a saved answer whose log row is gone. A channel it could not read is read again by the hourly run, and the log names it. |
 
 <a id="saved-answers"></a>
 
@@ -102,6 +102,24 @@ shares the checkout, the env file, the database and the `settings` table with th
 
 - Only the user takes a rejection back: with ✅ in the staff channel, a new post in the thread, or by marking it solved again.
 - Marking a thread solved again with nothing new brings the old state back, with no model call.
+
+**What takes a saved answer away:**
+
+| What happens | The saved answer |
+|---|---|
+| A source post or the thread is deleted | Goes at once, with its vectors, its sources and its staff post. |
+| `/forget-me` by the asker or by the author of a source | Goes the same way. The answer keeps the asker's id, so this also works after the thread row expired. |
+| A player edits a source | Its text goes at once. The hourly run writes it again as a draft. A rejected one stays rejected. |
+| The user edits a source | Its text goes at once. The hourly run writes it again, and it keeps its state. |
+| 180 days pass | Goes, unless it is `in_use` with a post of the user. The days count from the later of "written" and "left use". |
+
+- None of this needs a model, except the new text. So it works while the bot is paused.
+- After a delete, the thread is saved again only after a new post of the user or a forced solve. A rejection and a player's edit stay with the thread. They are gone once both the answer and the thread row have expired.
+- After a player's edit, only the user's ✅ in the staff channel or a new post of theirs in the thread puts the answer in use.
+- A rewrite changes the text and the sources only. The state, the ✅ and the solved mark stay.
+- A rewrite with nothing to write from, or with three unusable outputs, deletes the answer. An API error, a pause or the ceiling only makes it wait.
+- The bot's hourly run removes expired answers. The API's sweep leaves them alone, because only the bot can delete a staff post.
+- When Discord cannot be reached, a source is not treated as deleted. The log shows `could not look for a saved answer's source`, and the next hourly run tries again.
 
 **When the hourly run makes a call:**
 
@@ -127,6 +145,7 @@ A post shows the state, a link to the thread, the question, the answer, and the 
 - The buttons work while the bot is paused. While it is disabled, a press does nothing.
 - A decision lasts. A player's later post only adds "New posts since your decision", with no model call. The same button again clears that line.
 - A new post of the user in the thread writes the answer again, in use. One from just before a ✅ still does, so a correction is not lost.
+- While a post shows "Being rewritten", it has no text. ❌ counts, and ✅ approves nothing.
 - A ✅ on a post whose text just changed approves nothing. The post shows the new text first.
 - A long question is cut in the post, then a long answer. The stored text stays whole.
 
@@ -136,7 +155,7 @@ A post shows the state, a link to the thread, the question, the answer, and the 
 |---|---|
 | An id | The next hourly run posts every saved answer there. |
 | Another id | The next hourly run posts them in the new channel and deletes the old posts. |
-| `null`, or missing | Nothing is posted or edited, and no draft can be approved there. Old posts stay, and their buttons do nothing. |
+| `null`, or missing | Nothing is posted, and no draft can be approved there. Old posts stay, and their buttons do nothing. An old post still loses its text when a source is edited, and then stays at "Being rewritten". It goes when its answer does. |
 
 - The id must not be the one of #help.
 - A failed post, edit or delete logs `could not update a staff post` or `could not delete a staff post`. The next hourly run tries again.

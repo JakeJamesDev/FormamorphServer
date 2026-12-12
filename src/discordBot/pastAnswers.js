@@ -81,11 +81,13 @@ const createPastAnswers = ({ embedder }) => {
   const addUserPair = async (question, answer, beforePair) => {
     await beforePair(question.messageId, answer.messageId);
     const [asked, answered] = [DiscordHelpLog.get(question.messageId), DiscordHelpLog.get(answer.messageId)];
-    if (!answered) return;
-    // A question deleted during its read leaves the answer alone (Q38).
+    const embedded = await vectors(textOf(asked), textOf(answered));
+    if (!DiscordHelpLog.get(answer.messageId)) return;
+    // A question deleted meanwhile leaves the answer alone (HB-Q38).
+    const isAsked = DiscordHelpLog.get(question.messageId) !== undefined;
     DiscordPair.add({
-      kind: 'user', questionId: asked ? question.messageId : null, answerId: answer.messageId, createdAt: answer.createdAt,
-      ...(await vectors(textOf(asked), textOf(answered)))
+      kind: 'user', questionId: isAsked ? question.messageId : null, answerId: answer.messageId, createdAt: answer.createdAt,
+      ...embedded, questionVector: isAsked ? embedded.questionVector : null
     });
   };
 
@@ -188,10 +190,10 @@ const createPastAnswers = ({ embedder }) => {
         DiscordPair.setVectors(pair.id, fresh);
         done += 1;
       }
-      for (const { id, question, answer } of DiscordSavedAnswer.notEmbedded(embedder.model)) {
-        const fresh = await vectors(question, answer);
+      for (const saved of DiscordSavedAnswer.notEmbedded(embedder.model)) {
+        const fresh = await vectors(saved.question, saved.answer);
         if (!fresh.vectorModel) continue;
-        DiscordSavedAnswer.setVectors(id, fresh);
+        DiscordSavedAnswer.setVectors(saved, fresh);
         done += 1;
       }
 

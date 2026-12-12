@@ -102,6 +102,7 @@ const STEPS = [
   require('./steps/discordSolved'),
   require('./steps/discordJudged'),
   require('./steps/discordStaff'),
+  require('./steps/discordErased'),
   require('./indexes')
 ];
 

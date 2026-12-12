@@ -96,12 +96,14 @@ describe('the gateway message mapping', () => {
     expect(messageEvent(discordMessage([]))).toMatchObject({ images: [], moreImages: 0 });
   });
 
-  it('gives an edit the same image list', () => {
-    const message = discordMessage([file('1.png'), file('2.png'), file('3.png'), file('4.png'), file('5.png')], { content: 'new text' });
+  it('gives an edit the same image list, and when someone edited it last', () => {
+    const files = ['1.png', '2.png', '3.png', '4.png', '5.png'].map((name) => file(name));
+    const message = discordMessage(files, { content: 'new text', editedTimestamp: 1_765_000_000_000 });
 
     expect(editEvent(message)).toEqual({
-      type: 'edit', id: message.id, content: 'new text', images: messageEvent(message).images, moreImages: 1
+      type: 'edit', id: message.id, content: 'new text', images: messageEvent(message).images, moreImages: 1, editedAt: 1_765_000_000_000
     });
+    expect(editEvent(discordMessage([])).editedAt).toBeNull();
   });
 });
 

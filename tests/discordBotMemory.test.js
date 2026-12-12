@@ -608,6 +608,26 @@ describe('/forget-me', () => {
 
     expect(model.notes).toHaveLength(1);
     expect(rows('discord_notes')).toEqual([]);
+    expect(rows('discord_usage', "kind = 'note'")).toMatchObject([{ player_id: null }]);
+  });
+
+  it('wins over that note also when the player posts again before it comes', async () => {
+    let core;
+    const model = fakeModel({
+      onNote: async () => {
+        if (model.notes.length > 1) return;
+        await forgetMe(core, ANNA);
+        await say(core, 13, { content: 'Where do I change the font size?' });
+      }
+    });
+    ({ core } = makeCore(model));
+    await say(core, 1);
+    await advance(12);
+
+    expect(model.notes).toHaveLength(1);
+    expect(rows('discord_help_log', 'author_id = ?', ANNA)).toHaveLength(1);
+    expect(rows('discord_notes')).toEqual([]);
+    expect(rows('discord_usage', "kind = 'note'")).toMatchObject([{ player_id: null }]);
   });
 
   it('takes the player\'s mentions and reply links out of the user\'s replies, and leaves everyone else\'s (Q44)', async () => {
@@ -641,6 +661,25 @@ describe('/forget-me', () => {
 });
 
 describe('a deleted player message (Q38)', () => {
+  it('while its pair is embedded leaves the user\'s reply alone, with nothing of the question', async () => {
+    let core;
+    let asked = null;
+    const embed = async (text) => {
+      const id = asked;
+      asked = null;
+      if (id) await core.handle({ type: 'delete', ids: [id] });
+      return bagOfWords(text);
+    };
+    ({ core } = makeCore(fakeModel(), { model: MODEL, embed }));
+    const anna = await say(core, 1);
+    asked = anna.event.id;
+    const user = await say(core, 2, { authorId: USER, content: 'Turn on CORS in LM Studio.', replyTo: anna.event.id });
+
+    expect(asked).toBeNull();
+    expect(pairs()).toEqual([{ kind: 'user', questionId: null, answerId: user.event.id }]);
+    expect(db.prepare('SELECT question_vector FROM discord_pairs').get().question_vector).toBeNull();
+  });
+
   it('leaves the user\'s pair without the question, and keeps the bot\'s reply', async () => {
     const { core } = makeCore();
     const anna = await say(core, 1);

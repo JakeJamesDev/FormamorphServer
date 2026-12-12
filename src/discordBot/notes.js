@@ -1,3 +1,4 @@
+const DiscordBotData = require('../models/DiscordBotData');
 const DiscordHelpLog = require('../models/DiscordHelpLog');
 const DiscordIgnoredPlayer = require('../models/DiscordIgnoredPlayer');
 const DiscordNote = require('../models/DiscordNote');
@@ -58,6 +59,7 @@ const createNoteKeeper = ({ settings, model, alert, mayRead, checkAlone, now, lo
       plan(playerId, lastAt);
       return;
     }
+    const startedAt = now().toISOString();
     const previous = DiscordNote.get(playerId);
     const source = () => DiscordHelpLog.noteSource({ playerId, userId: config.userId, after: previous?.coveredUntil ?? '', until: lastAt })
       .filter((row) => !isEmptyRow(row));
@@ -89,8 +91,10 @@ const createNoteKeeper = ({ settings, model, alert, mayRead, checkAlone, now, lo
       log(`Discord bot: the note call failed (${error.message}).`);
       return;
     }
+    // A /forget-me while this ran leaves nothing to write about, and no player for the record, whatever they posted since.
+    const isForgotten = DiscordBotData.isForgotten(playerId, startedAt) || DiscordNote.lastActivity(playerId, null) === null;
     DiscordUsage.record({
-      createdAt: now().toISOString(), kind: 'note', model: modelId, playerId, messageId: null, tokens: result.usage, price
+      createdAt: now().toISOString(), kind: 'note', model: modelId, playerId: isForgotten ? null : playerId, messageId: null, tokens: result.usage, price
     });
     ceilingPaused(now(), config.dailyCeiling, alert);
     const note = typeof result.output?.note === 'string' ? result.output.note.trim().slice(0, NOTE_MAX_CHARS) : '';
@@ -98,8 +102,8 @@ const createNoteKeeper = ({ settings, model, alert, mayRead, checkAlone, now, lo
       log('Discord bot: the note call returned no note.');
       return;
     }
-    // A /forget-me while the model ran leaves nothing to write about, and an /ignore-me allows no note.
-    if (DiscordNote.lastActivity(playerId, null) === null || DiscordIgnoredPlayer.has(playerId)) return;
+    // An /ignore-me allows no note.
+    if (isForgotten || DiscordIgnoredPlayer.has(playerId)) return;
     // The note this one builds on was deleted while the model ran.
     if (previous && DiscordNote.get(playerId)?.updatedAt !== previous.updatedAt) return;
     DiscordNote.write({ playerId, note, coveredUntil: lastAt, updatedAt: now().toISOString() });

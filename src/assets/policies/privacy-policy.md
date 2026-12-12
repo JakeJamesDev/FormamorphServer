@@ -136,7 +136,7 @@ We read our Patreon member list, and Patreon notifies us when a membership chang
 
 Our Discord server has a help bot in the **#help** channel. **The bot is an AI.** It answers questions about Formamorph from our guide and from past answers in #help. This section covers you if you post in #help, whether or not you have a Formamorph account.
 
-**The bot reads every message in #help**, threads included. We keep a log of those messages: your Discord user id, the text, which message it replies to, and when you sent it. If you delete a message, we delete our copies of it.
+**The bot reads every message in #help**, threads included. We keep a log of those messages: your Discord user id, the text, which message it replies to, and when you sent it. If you delete a message, we delete our copies of it. If you edit one, our copy changes too. The one exception is a message outside a thread that the bot already answered.
 
 **The bot reads images you post in #help.** It sends them to the AI provider, which writes down the text and a short description of each image. We keep that description with your message, for as long as we keep the message. We never store the image itself. The bot does not read other attachments.
 
@@ -150,16 +150,24 @@ Our Discord server has a help bot in the **#help** channel. **The bot is an AI.*
 
 **We delete the log, the notes, the replies, the ratings, and their records after 180 days.** The exceptions are below.
 
-**The bot saves answers from #help threads.** When a thread is marked solved, or a day after its last post, an AI reads the thread. It can write one question and one answer from it, in its own words. Messages from everyone in the thread can be used, yours too. The AI is told to leave out names. With each saved answer, we keep a list of the messages it came from and who wrote them. The bot can use a saved answer to help other people with the same problem.
+**The bot saves answers from #help threads.** When a thread is marked solved, or a day after its last post, an AI reads the thread. It can write one question and one answer from it, in its own words. Messages from everyone in the thread can be used, yours too. The AI is told to leave out names. With each saved answer, we keep a list of the messages it came from, the Discord user id of each person who wrote them, and the id of the person who started the thread. We keep these for as long as the saved answer, also after the messages themselves are gone from the log. The bot can use a saved answer to help other people with the same problem.
 
 - **An answer in use that the operator's messages helped to write** is kept with no end date.
-- **Every other saved answer** goes after 180 days.
+- **Every other saved answer** goes 180 days after it was written or after the bot stopped using it, whichever is later.
 
-**A copy of each saved answer is in a private staff channel** on our Discord server. It shows the question, the answer, a link to the thread, and how many 👍 and 👎 the replies that used it got. Formamorph's operator approves or rejects saved answers there.
+**You can take your part of a saved answer back:**
+
+- **If you delete a message it came from**, or the whole thread is deleted, we delete the saved answer and its list.
+- **If you edit a message it came from**, we clear the saved text. The AI writes it again from the thread as it is then, often within a few hours. The bot does not use the new text until Formamorph's operator approves it or posts in the thread again. If nothing can be written from the thread, we delete the saved answer.
+- **If you use `/forget-me`**, we delete every saved answer from a thread you started, or from a message of yours.
+
+If the bot is offline when you delete or edit a message, it catches up when it connects again.
+
+**A copy of each saved answer is in a private staff channel** on our Discord server. It shows the question, the answer, a link to the thread, and how many 👍 and 👎 the replies that used it got. When a saved answer is deleted or its text is cleared, the bot does the same to the copy. If Discord does not accept the change, the bot tries again each hour. Formamorph's operator approves or rejects saved answers there.
 
 **What Formamorph's operator posts in #help is kept with no end date.** When the operator answers you outside a thread, we also keep the message it answers. The bot uses these pairs to answer the same question later. A reply from the bot outside a thread that gets a 👍 can be used the same way, but it goes after 180 days. We keep older pairs from inside threads in the same way.
 
-**To delete what the bot stores about you, use `/forget-me` in our Discord server.** It deletes your note, your messages in the log, the bot's replies to you, their ratings, the ratings you gave, and your reply counts. The buttons on older posts can still show the old counts. The records of what each reply cost stay, with nothing that links them to you. It also removes your messages from the pairs above. The operator's replies stay, without your messages.
+**To delete what the bot stores about you, use `/forget-me` in our Discord server.** It deletes your note, your messages in the log, the bot's replies to you, their ratings, the ratings you gave, your reply counts, and the saved answers described above. It also removes your Discord user id from the threads you started, with their titles, and from other people's messages that mention you. The buttons on older posts can still show the old counts. The records of what each reply cost stay, with nothing that links them to you. It also removes your messages from the pairs above. The operator's replies stay, without your messages.
 
 **To stop the bot from replying to you, use `/ignore-me`.** Run it again to turn replies back on. While it is on, the bot answers you only when you mention it or reply to one of its posts. It deletes its note about you and writes no new one. If you turn replies back on, it can write a note again, also from messages it logged before. Your messages in #help are still logged. They can still be used in past answers, and sent to the AI provider for that or when the bot answers someone else in the same thread. We keep your Discord user id and the time you turned it on until you turn it off. `/forget-me` does not change this setting.
 
@@ -203,7 +211,7 @@ Your worlds, saves, and settings stay in your own browser or on your own disk. T
 - **Totals of active installs:** kept, with no end date.
 - **The Discord bot's log, notes, replies, ratings, and their records:** 180 days.
 - **What the operator posts in #help, with the messages that are paired with it:** kept, with no end date. `/forget-me` removes your messages from the pairs.
-- **Answers saved from #help threads:** kept with no end date while the bot uses them and the operator's messages helped to write them. Every other one goes after 180 days.
+- **Answers saved from #help threads, with the list of the messages they came from, who wrote them, and who started the thread:** kept with no end date while the bot uses them and the operator's messages helped to write them. Every other one goes 180 days after it was written or after the bot stopped using it, whichever is later. A deleted message or `/forget-me` removes them sooner.
 - **Your `/ignore-me` setting for the Discord bot:** until you turn it off.
 - **Nightly copies of the database:** up to 30 days.
 - **Published files:** mirrored to Cloudflare storage for as long as the listing exists.

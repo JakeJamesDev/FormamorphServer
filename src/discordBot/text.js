@@ -7,6 +7,9 @@ const MAX_REPLY_PARTS = 3;
 const MIN_WORDS = 2;
 const MIN_CHARACTERS = 8;
 
+/** What stands where `/forget-me` took a mention of its player out of a stored text. */
+const ERASED_MENTION = '@player';
+
 const CUSTOM_EMOJI = /<a?:\w+:\d+>/g;
 const MENTION = /<(?:@[!&]?|#)\d+>/g;
 // Emoji, their joiners and modifiers, punctuation, symbols and space: nothing a question is made of.
@@ -142,6 +145,18 @@ const readMoreLine = ({ heading, label, wikiUrl }) => {
   return `📖 Read more: [${text}](<${wikiUrl}>)`;
 };
 
+/**
+ * An edited text without the mentions `/forget-me` took out of the stored one: Discord still has them, and an edit brings
+ * the whole text.
+ *
+ * @param {string} stored
+ * @param {string} content
+ * @returns {string}
+ */
+const keepErased = (stored, content) => (stored.includes(ERASED_MENTION)
+  ? content.replace(/<@!?\d+>/g, (mention) => (stored.includes(mention) ? mention : ERASED_MENTION))
+  : content);
+
 module.exports = {
-  DISCORD_MESSAGE_LIMIT, FIXED_THREAD_NAME, THREAD_NAME_LIMIT, isTooShort, readMoreLine, shorten, splitReply, stripWikiLinks, threadName
+  DISCORD_MESSAGE_LIMIT, ERASED_MENTION, FIXED_THREAD_NAME, THREAD_NAME_LIMIT, isTooShort, keepErased, readMoreLine, shorten, splitReply, stripWikiLinks, threadName
 };

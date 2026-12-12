@@ -4,7 +4,8 @@ const COLUMNS = `
   thread_id AS threadId, asker_id AS askerId, title, archived, created_at AS createdAt, handed_off AS handedOff, solved,
   mark_channel_id AS markChannelId, mark_id AS markId, button_post_id AS buttonPostId, judged_id AS judgedId,
   judged_at AS judgedAt, written_id AS writtenId, summary_owed AS summaryOwed, summary_at AS summaryAt,
-  summary_tried_at AS summaryTriedAt, summary_tries AS summaryTries, screen_tries AS screenTries, rejected_id AS rejectedId
+  summary_tried_at AS summaryTriedAt, summary_tries AS summaryTries, screen_tries AS screenTries, rejected_id AS rejectedId,
+  erased_id AS erasedId, edited_id AS editedId
 `;
 
 const parsed = (row) => row && {
@@ -14,7 +15,8 @@ const parsed = (row) => row && {
 /** The columns `setJudgment` takes, by the name `get` gives them. */
 const JUDGMENT_COLUMNS = Object.freeze({
   judgedId: 'judged_id', judgedAt: 'judged_at', writtenId: 'written_id', summaryOwed: 'summary_owed', summaryAt: 'summary_at',
-  summaryTriedAt: 'summary_tried_at', summaryTries: 'summary_tries', screenTries: 'screen_tries', rejectedId: 'rejected_id'
+  summaryTriedAt: 'summary_tried_at', summaryTries: 'summary_tries', screenTries: 'screen_tries', rejectedId: 'rejected_id',
+  erasedId: 'erased_id', editedId: 'edited_id'
 });
 
 /**
@@ -46,7 +48,8 @@ const DiscordThread = {
    * @returns {{ threadId: string, askerId: string|null, title: string|null, archived: boolean, createdAt: string,
    *   handedOff: boolean, solved: boolean, markChannelId: string|null, markId: string|null, buttonPostId: string|null,
    *   judgedId: string|null, judgedAt: string|null, writtenId: string|null, summaryOwed: boolean, summaryAt: string|null,
-   *   summaryTriedAt: string|null, summaryTries: number, screenTries: number, rejectedId: string|null }|undefined}
+   *   summaryTriedAt: string|null, summaryTries: number, screenTries: number, rejectedId: string|null,
+   *   erasedId: string|null, editedId: string|null }|undefined}
    */
   get: (threadId) => parsed(db.prepare(`SELECT ${COLUMNS} FROM discord_threads WHERE thread_id = ?`).get(threadId)),
 

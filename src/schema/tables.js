@@ -899,6 +899,8 @@ const apply = (database) => {
   // `summary_tried_at` a failed one after it, `summary_tries` how many gave unusable output, and `screen_tries` how many
   // waited for a check or an image read that failed.
   // `rejected_id` is the newest post when the user reopened the thread, null when they did not or undid it.
+  // `erased_id` is the newest post when its saved answer was deleted or expired, or when a row made again found only expired
+  // posts of the user: no judgment until the user posts after it. `edited_id` is the one of that saved answer.
   database.exec(`
     CREATE TABLE IF NOT EXISTS discord_threads (
       thread_id TEXT PRIMARY KEY,
@@ -919,7 +921,9 @@ const apply = (database) => {
       summary_tried_at TEXT,
       summary_tries INTEGER NOT NULL DEFAULT 0,
       screen_tries INTEGER NOT NULL DEFAULT 0,
-      rejected_id TEXT
+      rejected_id TEXT,
+      erased_id TEXT,
+      edited_id TEXT
     )
   `);
 
@@ -927,6 +931,9 @@ const apply = (database) => {
   // `decided` is 1 while the state is the user's decision, and `decided_post_id` the thread's newest post then.
   // `reopened_thread` is 1 while a ❌ in the staff channel keeps the thread unsolved. `prior_state` and `prior_decided`
   // are what a reopening replaced, null for none. `used_user_post` is 1 when a post of the user's is a source.
+  // `rewriting` is 1 while an edit of a source left it with no text. `edited_id` is the newest post when a player edited
+  // a source: only a post of the user after it, or their ✅, puts the answer in use. `left_use_at` is null while in use.
+  // `asker_id` is the asker of its thread, whose row can go before it.
   database.exec(`
     CREATE TABLE IF NOT EXISTS discord_saved_answers (
       id INTEGER PRIMARY KEY,
@@ -944,7 +951,11 @@ const apply = (database) => {
       question_vector BLOB,
       answer_vector BLOB,
       created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL
+      updated_at TEXT NOT NULL,
+      rewriting INTEGER NOT NULL DEFAULT 0,
+      edited_id TEXT,
+      left_use_at TEXT,
+      asker_id TEXT
     )
   `);
 
@@ -960,14 +971,16 @@ const apply = (database) => {
   `);
 
   // Discord help bot: each saved answer's post in the staff channel. `shown` is a hash of what the post shows, null when
-  // it must be edited. `written_at` is the `updated_at` of the text it shows. A row stays until Discord deleted the post.
+  // it must be edited. `written_at` is the `updated_at` of the text it shows. `must_clear` is 1 while it
+  // can still show a text an edit took back. A row stays until Discord deleted the post.
   database.exec(`
     CREATE TABLE IF NOT EXISTS discord_staff_posts (
       message_id TEXT PRIMARY KEY,
       thread_id TEXT NOT NULL,
       channel_id TEXT NOT NULL,
       shown TEXT,
-      written_at TEXT NOT NULL
+      written_at TEXT NOT NULL,
+      must_clear INTEGER NOT NULL DEFAULT 0
     )
   `);
 

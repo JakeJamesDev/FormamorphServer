@@ -1,4 +1,5 @@
 const db = require('../config/db');
+const { keepErased } = require('../discordBot/text');
 
 /** A stored transcription column as `{ images, notRead }`, or null. */
 const parseTranscription = (value) => (value ? JSON.parse(value) : null);
@@ -40,26 +41,35 @@ const DiscordHelpLog = {
   },
 
   /**
-   * Take an edit, unless the bot already replied to the message (Q38). New text, or readings dropped, drops
-   * the check's verdict.
+   * Take an edit. A message the bot already replied to keeps its text (HB-Q38), unless it belongs to a thread. New
+   * text, or readings dropped, drops the check's verdict.
    *
    * @param {string} messageId
-   * @param {string} content - The new text
+   * @param {string} newText
    * @param {number} imageCount - How many readable images it has now
    * @param {Function} reconcile - `(transcription)` → the transcription the edit leaves
+   * @returns {boolean} Whether the log took a change of the text or the images
    */
-  edit: (messageId, content, imageCount, reconcile) => {
+  edit: (messageId, newText, imageCount, reconcile) => {
     const row = db.prepare(`
-      SELECT content, screen, transcription FROM discord_help_log
-      WHERE message_id = ? AND NOT EXISTS (SELECT 1 FROM discord_replies WHERE player_message_id = ?)
-    `).get(messageId, messageId);
-    if (!row) return;
+      SELECT content, screen, transcription, image_count FROM discord_help_log log
+      WHERE message_id = @messageId AND (
+        thread_id IS NOT NULL
+        OR NOT EXISTS (SELECT 1 FROM discord_replies WHERE player_message_id = @messageId)
+        OR EXISTS (SELECT 1 FROM discord_threads t WHERE t.thread_id IN (log.channel_id, @messageId)
+          OR t.thread_id IN (SELECT message_id FROM discord_replies WHERE player_message_id = @messageId))
+      )
+    `).get({ messageId });
+    if (!row) return false;
+    const content = keepErased(row.content, newText);
     const before = parseTranscription(row.transcription);
     const after = reconcile(before);
     const readingsChanged = JSON.stringify(before?.images ?? []) !== JSON.stringify(after?.images ?? []);
     db.prepare('UPDATE discord_help_log SET content = ?, image_count = ?, transcription = ?, screen = ? WHERE message_id = ?').run(
       content, imageCount, after ? JSON.stringify(after) : null, row.content === content && !readingsChanged ? row.screen : null, messageId
     );
+
+    return row.content !== content || readingsChanged || (row.image_count !== null && row.image_count !== imageCount);
   },
 
   /**
@@ -150,6 +160,10 @@ const DiscordHelpLog = {
 
     return row && { ...row, transcription: parseTranscription(row.transcription) };
   },
+
+  /** Whether a person has a logged message from `at` (ISO) or before. */
+  hasPostUntil: (authorId, at) => db.prepare('SELECT 1 FROM discord_help_log WHERE author_id = ? AND created_at <= ? LIMIT 1')
+    .get(authorId, at) !== undefined,
 
   /**
    * Each channel or thread the log holds rows in, with its oldest and newest row.

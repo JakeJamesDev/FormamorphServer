@@ -138,14 +138,16 @@ const STAFF_STATES = Object.freeze({
   draft: '📝 **Draft.** Not in use until you press ✅.',
   in_use: '🟢 **In use.** Not reviewed yet.',
   approved: '🟢 **In use.** You approved it.',
-  rejected: '⛔ **Rejected.** Not in use.'
+  rejected: '⛔ **Rejected.** Not in use.',
+  rewriting: '✏️ **Being rewritten.** Someone edited a message it came from.'
 });
 
 /** The line for players' posts after a decision (Q15), and the private notes to someone who presses a staff button (Q20). */
 const STAFF_NOTES = Object.freeze({
   newPosts: '🔔 New posts since your decision.',
   notYours: 'Only the operator can approve or reject a saved answer.',
-  changed: 'This answer just changed. Read it again before you approve it.'
+  changed: 'This answer just changed. Read it again before you approve it.',
+  rewriting: 'This answer is being rewritten. You can approve the new text when it is here.'
 });
 
 /** The private replies of `/ignore-me`; `kept` is the line `/forget-me` adds for an ignored player (Q35). */
