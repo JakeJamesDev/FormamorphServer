@@ -218,7 +218,8 @@ These change the Discord Help Bot spec: HB-Q6 (inline replies), HB-Q13 and HB-Q4
 - **Failed summaries.** A network or API error, a pause and the ceiling wait with no limit. A billed call with unusable output gets three tries. Then the thread counts as covered until new posts come. A failed call does not use up the one call an hour, and only the hourly run tries again.
 - **Failed checks and image reads** are tried again for a summary and a note. A summary waits for them for up to three tries and then goes on without that post or image. A note goes on at once. Explicit ones always stay out.
 - **Threads from before the deploy** are judged once, also when they already made pairs.
-- **A 👍 is no proof of solved** (Q22), also not in the judgment. Solved needs words from the asker or a fix from the operator. A 👍 from the asker or the operator with no later objection still gives a draft (Q11), without her ✅.
+- **A 👍 is no proof of solved** (Q22), also not in the judgment. Solved needs words from the asker or a fix from the operator. The code checks it: with no operator post and no asker post after an answer, a solved verdict does not count. A 👍 with no new post does not take the ✅ off either. A 👍 from the asker or the operator with no later objection still gives a draft (Q11), without her ✅.
+- **A second problem in the thread** does not count. The verdict and the saved answer are about the first question, so the thread gets its ✅ while the second one is still open.
 - **A 👍 on an inline answer** that has a thread makes the thread due and no pair. A pair from before the thread stays.
 - **Sources.** The question is always a source. When the model names none, every post it read counts.
 

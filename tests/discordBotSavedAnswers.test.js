@@ -345,6 +345,55 @@ describe('a thread the user is not in', () => {
     expect([bot.summaries.length, stateOf(id), bot.discord.marks.has(id)]).toEqual([1, 'draft', true]);
   });
 
+  it('gets no ✅ for a 👍 alone, whatever the model says, and gets it once the asker says that it works', async () => {
+    const bot = makeBot();
+    const { id, answer } = await asked(bot);
+    await press(bot, answer, ANNA, 'up');
+    await say(bot, 2, inThread(id, { authorId: BEN, content: 'Same here.' }));
+    await hour(bot, 2 + DAY);
+    expect([bot.summaries.length, stateOf(id), bot.discord.marks.has(id)]).toEqual([1, 'draft', false]);
+
+    await say(bot, 3 + DAY, inThread(id, { content: 'It works now!' }));
+    await hour(bot, 4 + 2 * DAY);
+    expect([bot.summaries.length, stateOf(id), bot.discord.marks.has(id)]).toEqual([2, 'draft', true]);
+  });
+
+  it('gets no ✅ from what the asker wrote before the answer', async () => {
+    const bot = makeBot();
+    const { id, answer } = await asked(bot);
+    const early = snowflake();
+    db.prepare(`INSERT INTO discord_help_log (message_id, channel_id, author_id, content, created_at, screen, thread_id)
+      SELECT ?, channel_id, author_id, 'It is on port 1234.', created_at, 'clean', ? FROM discord_help_log WHERE message_id = ?`).run(early, id, id);
+    await press(bot, answer, ANNA, 'up');
+    await hour(bot, 2 + DAY);
+
+    expect(postsIn(bot.summaries[0]).map((line) => line.split(':')[0])).toEqual(['1 asker', '2 asker', '3 morphie (good)']);
+    expect([stateOf(id), bot.discord.marks.has(id)]).toEqual(['draft', false]);
+  });
+
+  it('keeps the ✅ of a press when a later 👍 has it judged again', async () => {
+    const bot = makeBot({ summary: () => QUIET });
+    const { id, answer } = await asked(bot);
+    await press(bot, answer, ANNA, 'solve');
+    expect([bot.summaries.length, bot.discord.marks.has(id)]).toEqual([1, true]);
+
+    at(5);
+    await press(bot, answer, ANNA, 'up');
+    await hour(bot, 5 + DAY);
+    expect([bot.summaries.length, stateOf(id), bot.discord.marks.has(id)]).toEqual([2, 'draft', true]);
+  });
+
+  it("keeps the ✅ of the asker's press when a member posts later and the thread is judged solved", async () => {
+    const bot = makeBot();
+    const { id, answer } = await asked(bot);
+    await press(bot, answer, ANNA, 'up');
+    await press(bot, answer, ANNA, 'solve');
+    await say(bot, 90, inThread(id, { authorId: BEN, content: 'Worked for me too.' }));
+    await hour(bot, 91 + DAY);
+
+    expect([bot.summaries.length, bot.discord.marks.has(id)]).toEqual([2, true]);
+  });
+
   it('is told apart from a solved one: the prompt takes no 👍 for a solution', async () => {
     const bot = makeBot({ summary: () => QUIET });
     const { answer } = await asked(bot);
@@ -419,7 +468,8 @@ describe('a thread the user is not in', () => {
     const { id, answer } = await asked(bot);
     await bot.handle({ type: 'thread', id: answer.id, parentId: HELP, creatorId: ANNA, starter: { authorId: BOT, isBot: true }, name: 'Setup', archived: false });
     await press(bot, answer, ANNA, 'up');
-    await hour(bot, 2 + DAY);
+    await say(bot, 2, inThread(answer.id, { content: 'It works now!' }));
+    await hour(bot, 3 + DAY);
 
     expect(rows('discord_pairs')).toEqual([]);
     expect([stateOf(answer.id), [...bot.discord.marks]]).toEqual(['draft', [id]]);
@@ -446,9 +496,10 @@ describe('a 👍 on an inline answer, in a thread opened by hand', () => {
     expect(posts).toHaveLength(2);
     await bot.handle({ type: 'thread', id: posts[0].id, parentId: HELP, creatorId: ANNA, starter: { authorId: BOT, isBot: true }, name: 'Setup', archived: false });
     await press(bot, posts[1], ANNA, 'up');
-    await hour(bot, 2 + DAY);
+    await say(bot, 2, inThread(posts[0].id, { content: 'It works now!' }));
+    await hour(bot, 3 + DAY);
 
-    expect(postsIn(bot.summaries[0]).map((line) => line.slice(0, 18))).toEqual([`1 asker: ${QUESTION}`.slice(0, 18), '2 morphie: aaaaaaa', '3 morphie (good): ']);
+    expect(postsIn(bot.summaries[0]).slice(0, 3).map((line) => line.slice(0, 18))).toEqual([`1 asker: ${QUESTION}`.slice(0, 18), '2 morphie: aaaaaaa', '3 morphie (good): ']);
     expect([...bot.discord.marks]).toEqual([event.id]);
   });
 });

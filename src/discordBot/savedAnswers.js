@@ -15,7 +15,7 @@ const { SAVED_ANSWER_CHARS, SAVED_QUESTION_CHARS, SUMMARY_SCHEMA, SUMMARY_SYSTEM
  * question and one answer. It runs a day after the last post, or at once when someone marks the thread solved.
  *
  * A solved thread the user posted in gives an answer in use, any other a draft. A 👍 from the asker or the user gives a
- * draft too, while nobody says that the problem is still there; it never marks the thread solved (Q22). The user's reopening rejects it, and only
+ * draft too, while nobody says that the problem is still there; it never marks the thread solved or open (Q22). The user's reopening rejects it, and only
  * the user, by a new post or by marking the thread solved, brings it back.
  *
  * In the staff channel the user approves or rejects an answer (Q15, Q20). After that, no player's post changes it.
@@ -241,6 +241,12 @@ const createSavedAnswers = ({
     });
   };
 
+  /** Whether a thread's posts can say that it is solved: the user posted, or the asker did after someone else's post (Q22). */
+  const hasSolvingWords = (posts) => {
+    const answeredAt = posts.findIndex(({ role }) => role !== 'asker');
+    return posts.some(({ role }, at) => role === 'user' || (role === 'asker' && answeredAt !== -1 && at > answeredAt));
+  };
+
   /** The summary's output in its stored form, or null when it is not usable. */
   const parsed = (output) => {
     if (typeof output?.solved !== 'boolean' || typeof output.stillBroken !== 'boolean' || typeof output.question !== 'string' || typeof output.answer !== 'string') return null;
@@ -296,8 +302,8 @@ const createSavedAnswers = ({
    *
    * @param {Object} thread - The thread as the summary began
    * @param {Object} summary - From `parsed`, with its `posts` and `embedded` vectors
-   * @param {Object} run - `{ side, newestId, startedAt, pressesBefore, overrulesBefore, editedId, hasUserPost }`, as the summary
-   *   began. `hasUserPost` is whether a post of the user puts the answer in use
+   * @param {Object} run - `{ side, newestId, startedAt, pressesBefore, overrulesBefore, editedId, hasUserPost, hasWords }`, as the summary
+   *   began. `hasUserPost` is whether a post of the user puts the answer in use, and `hasWords` is from `hasSolvingWords`
    * @param {Function} post - Performs the actions
    */
   const apply = async ({ threadId, summaryOwed: wasForced }, summary, run, post) => {
@@ -305,7 +311,9 @@ const createSavedAnswers = ({
     const thread = DiscordThread.get(threadId);
     const isSolvedNow = thread.solved;
     const wasPressed = pressesOf(threadId) !== run.pressesBefore;
-    const isSolved = wasForced || summary.solved || (wasPressed && isSolvedNow);
+    // With no new post, a 👍 caused this judgment, and the thread stays solved.
+    const staysSolved = isSolvedNow && (wasPressed || !isAfter(run.newestId, thread.judgedId));
+    const isSolved = wasForced || (summary.solved && (run.hasWords || isSolvedNow)) || staysSolved;
     const hasText = summary.question !== '' && summary.answer !== '';
     const saved = DiscordSavedAnswer.get(threadId);
     // The user's posts that this read came before their ✅, which stands on the new text too.
@@ -417,7 +425,7 @@ const createSavedAnswers = ({
     if (isOutdated) return;
     const summary = { ...output, embedded, posts: sourcesOf(output.sources, read, threadId) };
     if (isRewrite) applyRewrite(threadId, summary);
-    else await apply(thread, summary, run, post);
+    else await apply(thread, summary, { ...run, hasWords: hasSolvingWords(read) }, post);
   };
 
   const runOnce = async (threadId, post) => {

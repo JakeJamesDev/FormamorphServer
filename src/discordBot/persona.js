@@ -43,6 +43,7 @@ const DISCORD_RULES = [
   '',
   'Answer the newest message, the one in <player_message> tags. The asker wrote it, unless its tag says from="member" or from="operator". Then you answer that person.',
   '"@Morphie" in a message means you. When the newest message only calls you and asks nothing itself, answer the question that is still open in the conversation.',
+  'When someone asks whether an earlier message is right, say what is true in the first sentence, such as "You can import them." Never open with "that\'s right" or "yes" alone: the reader cannot tell which message you mean.',
   '',
   'Reply with JSON: "reply" holds the message to post. "handoff" is true only when a human helper should step in. "sectionId" is the id of the one guide section the answer took the most from, or null when no guide section fits. "pastAnswerIds" holds the id of each past answer your reply uses, and is empty when it uses none.'
 ].join('\n');
@@ -338,8 +339,10 @@ const SUMMARY_SYSTEM = [
   '- "morphie": the help bot.',
   'rated="good" means that the asker or the operator pressed 👍 on that answer. <image_reading> blocks are a text reading of the images in a post, written by another model.',
   '',
+  'Judge the first question only. When the asker brings up another problem later, leave it out of everything you write, and do not let it change "solved" or "stillBroken".',
+  '',
   '"solved" is true when one of these holds, and no later post says that the problem is still there:',
-  '- The asker says that it works now, or that their question is answered.',
+  '- The asker says that it works now, or that their question is answered. Thanks alone, or that they will try it later, does not say so.',
   '- The operator gave a fix or an answer, also when the asker never came back. A post from the operator that only asks something, or says that they will look at it, is no answer.',
   'In every other case "solved" is false. An answer rated good does not make it true: the 👍 says that the answer is good, not that the problem is gone.',
   '',
@@ -353,7 +356,7 @@ const SUMMARY_SYSTEM = [
   '- Leave out the questions that looked for the cause, the attempts that did not help, thanks, chat, and story text.',
   '- Never name or mention a person, and never write personal details. Speak to the player as "you".',
   `- Plain text, at most ${SAVED_QUESTION_CHARS} characters for the question and 1,500 for the answer.`,
-  '- When the thread holds no answer, leave both empty.',
+  '- An answer from "morphie" or a member counts too. Write it also when nobody replied to it and "solved" is false. Leave both empty only when no post gives a fix or an answer.',
   '',
   'Reply with JSON: "solved", "stillBroken", "question", "answer", and "sources", the numbers of the posts that the question and the answer come from.'
 ].join('\n');
