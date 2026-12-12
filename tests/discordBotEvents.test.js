@@ -2,7 +2,9 @@ import { describe, it, expect } from 'vitest';
 import { createRequire } from 'module';
 
 const require = createRequire(import.meta.url);
-const { editEvent, isLastingFetchError, messageEvent, pressEvent, threadEvent, threadOfPacket } = require('../src/discordBot/events');
+const {
+  editEvent, hasOwnMark, isLastingFetchError, messageEvent, pressEvent, reactionClearEvent, reactionEvent, threadEvent, threadOfPacket
+} = require('../src/discordBot/events');
 const { MAX_IMAGE_BYTES, MAX_IMAGE_SIDE } = require('../src/discordBot/images');
 
 const file = (name, extra = {}) => ({
@@ -108,6 +110,41 @@ describe('the button mapping', () => {
     const interaction = { customId: 'down', message: discordMessage([]), user: { id: '433456789012345678' } };
 
     expect(pressEvent(interaction)).toEqual({ type: 'press', messageId: '900000000000000001', userId: '433456789012345678', action: 'down' });
+  });
+});
+
+describe('the reaction mapping', () => {
+  const THREAD = '900000000000000005';
+  /** An uncached message, as discord.js gives it with a reaction: ids and the channel, with no author or text. */
+  const partial = (channelId, channel) => ({ id: '900000000000000001', channelId, channel, author: null, content: null });
+  const inThread = partial(THREAD, { isThread: () => true, parentId: '123456789012345678' });
+  const inChannel = partial('123456789012345678', { isThread: () => false, parentId: '555' });
+
+  it('carries where the message is, who reacted, the emoji, and whether it was added', () => {
+    const user = { id: '223456789012345678' };
+
+    expect(reactionEvent({ emoji: { name: '✅' }, message: inThread }, user, true)).toEqual({
+      type: 'reaction', channelId: THREAD, parentId: '123456789012345678', messageId: '900000000000000001', userId: user.id, emoji: '✅', added: true
+    });
+    expect(reactionEvent({ emoji: { name: '✅' }, message: inChannel }, user, false)).toMatchObject({ parentId: null, added: false });
+  });
+
+  it('names the emoji a clear took, or none for all of them', () => {
+    expect(reactionClearEvent(inChannel, { name: '✅' })).toEqual({
+      type: 'reactionClear', channelId: '123456789012345678', messageId: '900000000000000001', emoji: '✅'
+    });
+    expect(reactionClearEvent(inChannel).emoji).toBeNull();
+  });
+
+  it("finds the bot's own ✅ among a message's reactions, and no one else's", () => {
+    const hourglass = { emoji: { id: null, name: '⏳' }, me: true };
+    const check = (me) => ({ emoji: { id: null, name: '✅' }, me });
+
+    expect(hasOwnMark([hourglass, check(true)])).toBe(true);
+    expect(hasOwnMark(new Map([['✅', check(true)]]).values())).toBe(true);
+    expect(hasOwnMark([hourglass, check(false)])).toBe(false);
+    // Discord leaves the field out of a message without reactions.
+    expect(hasOwnMark(undefined)).toBe(false);
   });
 });
 

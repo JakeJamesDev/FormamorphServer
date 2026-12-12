@@ -130,6 +130,9 @@ const FIXED_REPLIES = Object.freeze({
   missed: "Sorry, I missed on that one, so I'm calling in a human helper."
 });
 
+/** The private note to a member who presses Mark solved in someone else's thread (Q29). */
+const NOT_YOURS_TO_SOLVE = 'Only the person who asked can mark this solved or open it again.';
+
 /** The private replies of `/ignore-me`; `kept` is the line `/forget-me` adds for an ignored player (Q35). */
 const IGNORE_REPLIES = Object.freeze({
   on: [
@@ -339,5 +342,6 @@ const imageReadContent = (images) => images.flatMap(({ url }, at) => [
 module.exports = {
   IMAGE_READ_SCHEMA, IMAGE_READ_SYSTEM, imageReadContent, readingBlocks, withReadings,
   NOTE_MAX_CHARS, NOTE_SCHEMA, NOTE_SYSTEM, noteContent, pastAnswerBlock,
-  ANSWER_SCHEMA, CHECK_FLAGS, CHECK_SCHEMA, CHECK_SYSTEM, FIXED_REPLIES, IGNORE_REPLIES, answerSystemPrompt, checkContent, questionContent, quotePlayer
+  ANSWER_SCHEMA, CHECK_FLAGS, CHECK_SCHEMA, CHECK_SYSTEM, FIXED_REPLIES, IGNORE_REPLIES, NOT_YOURS_TO_SOLVE, answerSystemPrompt, checkContent,
+  questionContent, quotePlayer
 };

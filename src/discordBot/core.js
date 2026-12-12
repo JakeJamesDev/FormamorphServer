@@ -11,7 +11,7 @@ const DiscordThread = require('../models/DiscordThread');
 const { asShown, conversationOf, isThreadHeld, messagesBefore, threadConversation } = require('./conversations');
 const DiscordLimit = require('../models/DiscordLimit');
 const { MODEL_ROLES } = require('../config/discordBot');
-const { RATINGS, answerButtons } = require('./buttons');
+const { RATINGS, SOLVED_AFTER, postButtons } = require('./buttons');
 const { ceilingPaused, liftCeiling } = require('./ceiling');
 const { LIMIT_EMOJI, overLimit } = require('./limits');
 const { hasReadings, isEmptyRow, keptReadings, readImages, withTranscription } = require('./images');
@@ -23,6 +23,7 @@ const { GUIDE_HITS, guideIndexOf } = require('./guideSearch');
 const { GUIDE_TOOL_ROUNDS, READ_GUIDE_TOOL, createGuideTool, isGuideSection, sectionBlock } = require('./guideTools');
 const { SEARCH_PAST_ANSWERS, SEARCH_PAST_ANSWERS_TOOL, createPastAnswers, createPastTool } = require('./pastAnswers');
 const { createNoteKeeper } = require('./notes');
+const { buttonsOf, createSolvedThreads, editButtons, moveSolvedButton, placeMark, removeMark } = require('./solved');
 
 /** The admin slash command and its subcommands. */
 const COMMAND = 'morphie';
@@ -63,15 +64,17 @@ const NO_EMBEDDER = Object.freeze({ model: null, embed: async () => null });
  *   after a reconnect, which is logged and never answered
  * - `{ type: 'edit', id, content, images, moreImages }`
  * - `{ type: 'delete', ids }`
- * - `{ type: 'reconcile', channelId, seenIds, from, until }`: a history read after a fresh connect saw `seenIds`
- *   in a channel or thread from `from` (ISO, inclusive; null from its first row) to `until` (ISO, exclusive), so
- *   every other logged message of that span was deleted
+ * - `{ type: 'reconcile', channelId, seenIds, markedIds, from, until }`: a history read after a fresh connect saw
+ *   `seenIds` in a channel or thread from `from` (ISO, inclusive; null from its first row) to `until` (ISO,
+ *   exclusive), so every other logged message of that span was deleted; `markedIds` are the seen ones with the
+ *   bot's own ✅
  * - `{ type: 'thread', id, parentId, creatorId, starter, name, archived }`: a thread was created, changed, or read
  *   from Discord; `starter` is the message it was started on, `{ authorId, isBot }`, or null for none
  * - `{ type: 'threadDelete', id }`
  * - `{ type: 'press', messageId, userId, action }`: a press on a button of one of the bot's posts
- * - `{ type: 'reaction', messageId, userId, userIsBot, emoji, added }` and `{ type: 'reactionClear', messageId, emoji }`:
- *   an emoji reaction, which changes nothing, because ratings come from buttons only (Q30)
+ * - `{ type: 'reaction', channelId, parentId, messageId, userId, emoji, added }`, and `{ type: 'reactionClear',
+ *   channelId, messageId, emoji }` when a message lost all its reactions, or all of one `emoji`: the user's ✅ marks a
+ *   thread solved, and the removal of the bot's reopens it. No reaction is a rating (Q30)
  * - `{ type: 'command', name, subcommand, userId, isAdmin }`
  *
  * Actions:
@@ -83,8 +86,12 @@ const NO_EMBEDDER = Object.freeze({ model: null, embed: async () => null });
  *   `sources`, on the answer model's reply, is what it used, `{ answerIds, sectionId }`, stored for an answer only
  * - `{ type: 'updateButtons', components }`: the pressed message's buttons, or null to leave them as they are. It
  *   also acknowledges the press
+ * - `{ type: 'editButtons', channelId, messageId, components }`: the buttons of another post of the bot's
+ * - `{ type: 'mark', threadId, channelId, messageId, firstPostId }`: the bot's ✅ on a solved thread's question, or on the
+ *   thread's first post when the question is no message in #help; `firstPostId` is null when nothing can go there
+ * - `{ type: 'unmark', threadId, channelId, messageId }`: remove that ✅
  * - `{ type: 'react', channelId, messageId, emoji }`
- * - `{ type: 'commandReply', content }`
+ * - `{ type: 'commandReply', content }`: a private reply to who ran the command or pressed the button
  *
  * @param {Object} deps
  * @param {Function} deps.settings - Returns the current `discord_bot` value
@@ -577,6 +584,8 @@ const createBotCore = ({
     return turn;
   };
 
+  const solvedThreads = createSolvedThreads({ settings, inHelp, inTurn, threadOf, selfId: () => selfId, log });
+
   /** Messages that wait for their author's turn and their thread's, by id: an edit meanwhile updates them. */
   const waiting = new Map();
 
@@ -803,28 +812,25 @@ const createBotCore = ({
   };
 
   /**
-   * A press on a rating button (Q23). Discord takes an answer to a press for 3 seconds, so the buttons update
+   * A press on a button. Discord takes an answer to a press for 3 seconds, so the buttons update
    * before any other work. While disabled, a press only takes a rating back.
    */
   const onPress = async ({ messageId, userId, action }, post) => {
+    if (Object.hasOwn(SOLVED_AFTER, action)) return solvedThreads.onPress({ messageId, userId, action }, post);
     const config = settings();
     const emoji = Object.hasOwn(RATINGS, action) ? RATINGS[action] : null;
-    const rated = emoji === null ? undefined : DiscordReply.get(messageId);
+    const reply = emoji === null ? undefined : DiscordReply.get(messageId);
     const press = { messageId, userId, emoji };
-    const accepted = Boolean(rated) && (config.enabled || DiscordReaction.has(press));
+    const accepted = reply?.rated === true && (config.enabled || DiscordReaction.has(press));
     if (accepted) DiscordReaction.toggle({ ...press, createdAt: now().toISOString() });
-    const given = DiscordReaction.on(messageId);
-    const countOf = (each) => given.filter((rating) => rating.emoji === each).length;
-    const update = [{
-      type: 'updateButtons', components: accepted ? answerButtons({ up: countOf(RATINGS.up), down: countOf(RATINGS.down) }) : null
-    }];
+    const update = [{ type: 'updateButtons', components: accepted ? buttonsOf(messageId) : null }];
     await post(update);
     if (!accepted) return update;
 
     // In turn, so the pair ends as the newest press left the rating.
-    await inTurn(`pair:${rated.playerMessageId}`, () => past.refreshBotPair(messageId, config.userId));
+    await inTurn(`pair:${reply.playerMessageId}`, () => past.refreshBotPair(messageId, config.userId));
 
-    return [...update, ...(action === 'down' ? await callAfterMiss(press, rated, post) : [])];
+    return [...update, ...(action === 'down' ? await callAfterMiss(press, reply, post) : [])];
   };
 
   /** `/forget-me`: every row about the member who runs it, except an `/ignore-me` setting (Q31, Q35, Q43, Q44). */
@@ -888,13 +894,15 @@ const createBotCore = ({
      * The gateway is live as of `at`, as the bot account `id`. `fetch` is `({ channelId, messageId })` → the
      * message's `{ images, moreImages }`, or null when Discord will never return it; it throws on an error that may pass.
      * `fetchThread` is `(threadId)` → its `thread` event, and throws when Discord does not return it. `roleId` is
-     * `()` → the id of the role Discord gave the bot, or null.
+     * `()` → the id of the role Discord gave the bot, or null. `fetchMark` is `({ channelId, messageId })` → whether
+     * the bot's ✅ is on the message now.
      */
-    connected: ({ id, at, fetch = null, fetchThread: readThread = null, roleId = () => null }) => {
+    connected: ({ id, at, fetch = null, fetchThread: readThread = null, fetchMark = null, roleId = () => null }) => {
       selfId = id;
       liveSince = at;
       fetchImages = fetch;
       fetchThread = readThread;
+      solvedThreads.connected(fetchMark);
       selfRoleId = roleId;
     },
 
@@ -917,7 +925,7 @@ const createBotCore = ({
 
     /**
      * @param {Object} event - A normalized event
-     * @param {Function} [post] - `(actions)` performs a message's or a press's actions. The player's next message and
+     * @param {Function} [post] - `(actions)` performs the actions of every event but a command. The player's next message and
      *   the thread's wait for it, so they see the thread and the posts it made
      * @returns {Promise<Object[]>} The actions to perform, or the ones `post` performed
      */
@@ -926,6 +934,16 @@ const createBotCore = ({
       if (event.type === 'thread') return onThread(event);
       if (event.type === 'command') return onCommand(event);
       if (event.type === 'press') return onPress(event, post);
+      if (event.type === 'reaction' || event.type === 'reactionClear') return solvedThreads.onReaction(event, post);
+      if (event.type === 'reconcile') {
+        DiscordBotData.forgetMissing(event);
+        return solvedThreads.onReconcile(event, post);
+      }
+      // A deleted message leaves its pairs too (Q38).
+      if (event.type === 'delete') {
+        DiscordBotData.forgetMessages(event.ids);
+        return solvedThreads.onDelete(event.ids, post);
+      }
       // A button update arrives as an edit of the bot's own post, and the log keeps what the bot wrote.
       if (event.type === 'edit' && DiscordReply.get(event.id)) return [];
       // Only logged messages change, whatever the setting says now.
@@ -942,10 +960,7 @@ const createBotCore = ({
         // An edited pair question waits for a new check.
         await screenPastAnswers();
       }
-      // A deleted message leaves its pairs too (Q38).
-      if (event.type === 'delete') DiscordBotData.forgetMessages(event.ids);
       if (event.type === 'threadDelete') DiscordBotData.forgetThread(event.id);
-      if (event.type === 'reconcile') DiscordBotData.forgetMissing(event);
 
       return [];
     }
@@ -958,6 +973,7 @@ const createBotCore = ({
  * Every post may ping only the user the action names, and the player when the action says so. A reply that cannot
  * go in its thread is posted in the channel, on the message. A hand-off or a decline marks its thread. An answer's
  * last part carries its rating buttons, and that post stands for the whole answer in the ratings and the sources.
+ * The last part of any post in a thread carries Mark solved, and the post that had it before loses it.
  *
  * @param {Object[]} actions - From `handle`
  * @param {Object} port
@@ -966,7 +982,9 @@ const createBotCore = ({
  * @param {Function} [port.openThread] - `({ channelId, messageId, name, autoArchiveMinutes })` starts a thread on a
  *   message, and returns when the message has one already
  * @param {Function} [port.react] - `({ channelId, messageId, emoji })` reacts to a message
- * @param {Function} [port.respond] - `({ content })` answers the slash command
+ * @param {Function} [port.unreact] - `({ channelId, messageId, emoji })` removes the bot's own reaction
+ * @param {Function} [port.editButtons] - `({ channelId, messageId, components })` sets the buttons of a post of the bot's
+ * @param {Function} [port.respond] - `({ content })` answers the slash command or the press, in private
  * @param {Function} [port.update] - `({ components })` sets the pressed message's buttons, or only acknowledges the
  *   press when `components` is null
  * @param {Object} [options]
@@ -991,6 +1009,18 @@ const perform = async (actions, port, { botId, now = () => new Date(), log = con
       }
       continue;
     }
+    if (action.type === 'editButtons') {
+      await editButtons(action, port, log);
+      continue;
+    }
+    if (action.type === 'mark') {
+      await placeMark(action, port, log);
+      continue;
+    }
+    if (action.type === 'unmark') {
+      await removeMark(action, port, log);
+      continue;
+    }
     if (action.type === 'react') {
       await port.react({ channelId: action.channelId, messageId: action.messageId, emoji: action.emoji });
       continue;
@@ -1012,21 +1042,30 @@ const perform = async (actions, port, { botId, now = () => new Date(), log = con
     };
     let threadId = unopened.has(action.threadId) ? null : action.threadId;
     for (const [index, content] of action.parts.entries()) {
-      const isRated = action.kind === 'answer' && index === action.parts.length - 1;
-      const body = { content, allowedMentions, ...(isRated ? { components: answerButtons({ up: 0, down: 0 }) } : {}) };
+      const isLast = index === action.parts.length - 1;
+      const isRated = action.kind === 'answer' && isLast;
+      /** The state Mark solved shows on this part, or null for a part without the button. */
+      const solvedIn = (channelId) => (isLast ? DiscordThread.get(channelId)?.solved ?? null : null);
+      const bodyIn = (solved) => {
+        const components = postButtons({ ratings: isRated ? { up: 0, down: 0 } : null, solved });
+
+        return { content, allowedMentions, ...(components.length > 0 ? { components } : {}) };
+      };
       let posted = null;
+      let solved = solvedIn(threadId ?? action.channelId);
       if (index === 0 && threadId !== null) {
         try {
           // Discord takes no reply reference across channels.
-          posted = await port.send({ channelId: threadId, ...body });
+          posted = await port.send({ channelId: threadId, ...bodyIn(solved) });
         } catch (error) {
           log(`Discord bot: could not post in a thread, so the reply goes in the channel (${error.message}).`);
           threadId = null;
+          solved = solvedIn(action.channelId);
         }
       }
       posted ??= index === 0
-        ? await port.reply({ channelId: action.channelId, messageId: action.messageId, ...body })
-        : await port.send({ channelId: threadId ?? action.channelId, ...body });
+        ? await port.reply({ channelId: action.channelId, messageId: action.messageId, ...bodyIn(solved) })
+        : await port.send({ channelId: threadId ?? action.channelId, ...bodyIn(solved) });
       if (index === 0 && threadId !== null) {
         for (const messageId of action.joinIds ?? []) DiscordHelpLog.setThread(messageId, threadId);
       }
@@ -1037,7 +1076,8 @@ const perform = async (actions, port, { botId, now = () => new Date(), log = con
         playerMessageId: action.messageId,
         playerId: action.playerId,
         part: index + 1,
-        createdAt
+        createdAt,
+        rated: isRated
       });
       DiscordHelpLog.record({
         messageId: posted,
@@ -1048,6 +1088,7 @@ const perform = async (actions, port, { botId, now = () => new Date(), log = con
         createdAt
       });
       if (isRated && action.sources) DiscordAnswerSource.record(posted, action.sources);
+      if (solved !== null) await moveSolvedButton({ threadId: threadId ?? action.channelId, messageId: posted, solved }, port, log);
     }
     if (action.kind === 'handoff' || action.kind === 'decline') DiscordThread.markHandedOff(action.threadId ?? action.channelId);
   }

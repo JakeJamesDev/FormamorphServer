@@ -841,7 +841,7 @@ const apply = (database) => {
   `);
 
   // Discord help bot: each message it posted, and the player message it answers. The hand-off line after a 👎 names the
-  // rated answer's post instead.
+  // rated answer's post instead. `rated` is 1 on the post with an answer's rating buttons.
   database.exec(`
     CREATE TABLE IF NOT EXISTS discord_replies (
       message_id TEXT PRIMARY KEY,
@@ -849,7 +849,8 @@ const apply = (database) => {
       player_message_id TEXT NOT NULL,
       player_id TEXT NOT NULL,
       part INTEGER NOT NULL,
-      created_at TEXT NOT NULL
+      created_at TEXT NOT NULL,
+      rated INTEGER NOT NULL DEFAULT 0
     )
   `);
 
@@ -889,7 +890,9 @@ const apply = (database) => {
 
   // Discord help bot: each thread in #help. A thread started on a message has that message's id.
   // `asker_id` is the player the thread is for, null for none. /forget-me clears it and the title.
-  // `handed_off` is 1 once a hand-off or a decline went in it.
+  // `handed_off` is 1 once a hand-off or a decline went in it. `solved` is 1 while it is marked solved.
+  // `mark_channel_id` and `mark_id` name the message the bot's ✅ stands on, null for none.
+  // `button_post_id` is the bot's post that has the Mark solved button, null for none.
   database.exec(`
     CREATE TABLE IF NOT EXISTS discord_threads (
       thread_id TEXT PRIMARY KEY,
@@ -897,7 +900,11 @@ const apply = (database) => {
       title TEXT,
       archived INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL,
-      handed_off INTEGER NOT NULL DEFAULT 0
+      handed_off INTEGER NOT NULL DEFAULT 0,
+      solved INTEGER NOT NULL DEFAULT 0,
+      mark_channel_id TEXT,
+      mark_id TEXT,
+      button_post_id TEXT
     )
   `);
 

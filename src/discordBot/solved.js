@@ -1,0 +1,235 @@
+const DiscordHelpLog = require('../models/DiscordHelpLog');
+const DiscordReaction = require('../models/DiscordReaction');
+const DiscordReply = require('../models/DiscordReply');
+const DiscordThread = require('../models/DiscordThread');
+const { RATINGS, SOLVED_AFTER, SOLVED_EMOJI, postButtons } = require('./buttons');
+const { questionOf } = require('./conversations');
+const { isUnknownMessage } = require('./events');
+const { NOT_YOURS_TO_SOLVE } = require('./persona');
+
+/**
+ * Solved threads (Q14, Q16, Q28 to Q30): the Mark solved button, the user's ✅, and the bot's own ✅, which it calls
+ * its mark. The stored state leads, and Discord follows it.
+ */
+
+/** The buttons one of the bot's posts has now, from the stored rows. */
+const buttonsOf = (messageId) => {
+  const given = DiscordReply.get(messageId)?.rated ? DiscordReaction.on(messageId) : null;
+  const countOf = (emoji) => given.filter((rating) => rating.emoji === emoji).length;
+
+  return postButtons({
+    ratings: given && { up: countOf(RATINGS.up), down: countOf(RATINGS.down) },
+    solved: DiscordThread.withButtonOn(messageId)?.solved ?? null
+  });
+};
+
+/**
+ * @param {Object} deps
+ * @param {Function} deps.settings - Returns the current `discord_bot` value
+ * @param {Function} deps.inHelp - `(event, channelId)` → whether an event is in #help or a thread of it
+ * @param {Function} deps.inTurn - `(key, run)` runs one key's work one at a time
+ * @param {Function} deps.threadOf - `(event)` → the stored thread an event is in
+ * @param {Function} deps.selfId - Returns the bot account's id
+ * @param {Function} deps.log - Receives error lines
+ */
+const createSolvedThreads = ({ settings, inHelp, inTurn, threadOf, selfId, log }) => {
+  let fetchMark = null;
+
+  /** How often each thread was marked solved, so a removal knows of one that came after it. */
+  const solves = new Map();
+  const solvesOf = (threadId) => solves.get(threadId) ?? 0;
+
+  const setSolved = (threadId, solved) => {
+    if (solved) solves.set(threadId, solvesOf(threadId) + 1);
+    DiscordThread.setSolved(threadId, solved);
+  };
+
+  /**
+   * Show a thread's state in Discord: Mark solved on its newest post from the bot, and the ✅. One at a time per
+   * thread, and from the state as it is then, so quick presses end as the last one left it.
+   *
+   * @param {string} threadId
+   * @param {Function} post - Performs the actions
+   * @param {string|null} [shownOn] - The post whose buttons show the state already
+   */
+  const show = (threadId, post, shownOn = null) => inTurn(`solved:${threadId}`, async () => {
+    const thread = DiscordThread.get(threadId);
+    if (!thread) return [];
+    const { solved, archived, markId, markChannelId, buttonPostId } = thread;
+    const actions = [];
+    // Discord takes no edit and no reaction in an archived thread.
+    if (buttonPostId !== null && buttonPostId !== shownOn && !archived) {
+      actions.push({ type: 'editButtons', channelId: threadId, messageId: buttonPostId, components: buttonsOf(buttonPostId) });
+    }
+    if (solved && markId === null) {
+      actions.push({
+        type: 'mark', threadId, channelId: settings().channelId, messageId: questionOf(threadId),
+        firstPostId: archived ? null : DiscordHelpLog.oldestIn(threadId)
+      });
+    }
+    if (!solved && markId !== null && !(archived && markChannelId === threadId)) {
+      actions.push({ type: 'unmark', threadId, channelId: markChannelId, messageId: markId });
+    }
+    await post(actions);
+
+    return actions;
+  });
+
+  /** A press on Mark solved (Q16, Q29): the thread's state follows the button's words, for the asker and the user only. */
+  const onPress = async ({ messageId, userId, action }, post) => {
+    const config = settings();
+    const thread = DiscordThread.withButtonOn(messageId) ?? DiscordThread.get(DiscordReply.get(messageId)?.channelId);
+    const isAllowed = userId === thread?.askerId || userId === config.userId;
+    let first = { type: 'updateButtons', components: null };
+    if (thread && config.enabled && !isAllowed) first = { type: 'commandReply', content: NOT_YOURS_TO_SOLVE };
+    if (!thread || !config.enabled || !isAllowed) {
+      await post([first]);
+      return [first];
+    }
+    setSolved(thread.threadId, SOLVED_AFTER[action]);
+    first = { type: 'updateButtons', components: buttonsOf(messageId) };
+    await post([first]);
+
+    return [first, ...(await show(thread.threadId, post, messageId))];
+  };
+
+  /** The user's ✅ on a thread's question, or on any message that belongs to the thread, marks it solved (Q16). */
+  const onUserCheck = async (event, post) => {
+    const config = settings();
+    if (!config.enabled || event.userId !== config.userId || !inHelp(event, config.channelId)) return [];
+    const thread = event.parentId === null ? DiscordThread.get(DiscordThread.ofMessage(event.messageId)) : await threadOf(event);
+    if (!thread) return [];
+    setSolved(thread.threadId, true);
+
+    return show(thread.threadId, post);
+  };
+
+  /** Whether the bot's ✅ is on a message now. When Discord does not say, the event that told of its removal counts. */
+  const isMarked = async (message) => {
+    if (!fetchMark) return false;
+    try {
+      return await fetchMark(message);
+    } catch (error) {
+      log(`Discord bot: could not read a message's reactions (${error.message}).`);
+      return false;
+    }
+  };
+
+  /**
+   * The bot's ✅ left a message. Unless the bot took it off, someone said the thread is not solved (Q9). Discord does
+   * not say who did, and can tell of the bot's own removal late. By then the thread has no mark, or a new one that stands.
+   */
+  const onMarkGone = async ({ channelId, messageId }, post) => {
+    const actions = [];
+    for (const { threadId } of DiscordThread.markedOn(messageId)) {
+      const solvedBefore = solvesOf(threadId);
+      const isGone = await inTurn(`solved:${threadId}`, async () => {
+        const stands = () => DiscordThread.get(threadId)?.markId === messageId;
+        if (!stands() || await isMarked({ channelId, messageId }) || !stands()) return false;
+        DiscordThread.setMark(threadId, null);
+        // A later press or ✅ from the user is the last word.
+        if (solvesOf(threadId) === solvedBefore) setSolved(threadId, false);
+        return true;
+      });
+      if (isGone) actions.push(...await show(threadId, post));
+    }
+
+    return actions;
+  };
+
+  return {
+    /** `readMark` is `({ channelId, messageId })` → whether the bot's ✅ is on the message now. */
+    connected: (readMark) => {
+      fetchMark = readMark;
+    },
+
+    onPress,
+
+    onReaction: (event, post) => {
+      const isClear = event.type === 'reactionClear';
+      if (event.emoji !== SOLVED_EMOJI && !(isClear && event.emoji === null)) return [];
+      if (isClear || (!event.added && event.userId === selfId())) return onMarkGone(event, post);
+
+      return event.added ? onUserCheck(event, post) : [];
+    },
+
+    /** A history read after a fresh connect: a ✅ that went meanwhile reopens its thread. */
+    onReconcile: async ({ channelId, seenIds, markedIds }, post) => {
+      const gone = DiscordThread.marksIn(channelId).filter((id) => seenIds.includes(id) && !markedIds.includes(id));
+      const actions = [];
+      for (const messageId of gone) actions.push(...await onMarkGone({ channelId, messageId }, post));
+
+      return actions;
+    },
+
+    /** Deleted messages took their ✅ along, so a solved thread gets one in the next place. */
+    onDelete: async (messageIds, post) => {
+      const actions = [];
+      for (const { threadId } of messageIds.flatMap((id) => DiscordThread.markedOn(id))) {
+        DiscordThread.setMark(threadId, null);
+        actions.push(...await show(threadId, post));
+      }
+
+      return actions;
+    }
+  };
+};
+
+/** Set a post's buttons. The state is stored, so a failed edit is only logged. */
+const editButtons = async ({ channelId, messageId, components }, port, log) => {
+  try {
+    await port.editButtons({ channelId, messageId, components });
+  } catch (error) {
+    log(`Discord bot: could not edit a post's buttons (${error.message}).`);
+  }
+};
+
+/**
+ * Give Mark solved to the bot's newest post in a thread, and take it from the one before (Q28).
+ *
+ * @param {Object} posted
+ * @param {string} posted.threadId
+ * @param {string} posted.messageId - The new post
+ * @param {boolean} posted.solved - The state its button shows
+ */
+const moveSolvedButton = async ({ threadId, messageId, solved }, port, log) => {
+  const thread = DiscordThread.get(threadId);
+  if (!thread) return;
+  DiscordThread.setButtonPost(threadId, messageId);
+  if (thread.buttonPostId !== null) {
+    await editButtons({ channelId: threadId, messageId: thread.buttonPostId, components: buttonsOf(thread.buttonPostId) }, port, log);
+  }
+  // A press while the post was on its way changed the old one only.
+  if (thread.solved !== solved) await editButtons({ channelId: threadId, messageId, components: buttonsOf(messageId) }, port, log);
+};
+
+/** Put the bot's ✅ on a solved thread's question, or on the thread's first post when #help has no such message (Q14). */
+const placeMark = async ({ threadId, channelId, messageId, firstPostId }, port, log) => {
+  const places = [{ channelId, messageId }, ...(firstPostId ? [{ channelId: threadId, messageId: firstPostId }] : [])];
+  for (const place of places) {
+    try {
+      await port.react({ ...place, emoji: SOLVED_EMOJI });
+      DiscordThread.setMark(threadId, place);
+      return;
+    } catch (error) {
+      if (isUnknownMessage(error)) continue;
+      log(`Discord bot: could not mark a question solved (${error.message}).`);
+      return;
+    }
+  }
+};
+
+/** Remove a thread's ✅. After a failed removal it stays until the thread is solved and reopened again. */
+const removeMark = async ({ threadId, channelId, messageId }, port, log) => {
+  // A thread on the question and one on the inline answer to it share the ✅.
+  const isShared = DiscordThread.markedOn(messageId).some((thread) => thread.threadId !== threadId && thread.solved);
+  try {
+    if (!isShared) await port.unreact({ channelId, messageId, emoji: SOLVED_EMOJI });
+  } catch (error) {
+    // One on a deleted message is gone.
+    if (!isUnknownMessage(error)) log(`Discord bot: could not remove the ✅ from a question (${error.message}).`);
+  }
+  DiscordThread.setMark(threadId, null);
+};
+
+module.exports = { buttonsOf, createSolvedThreads, editButtons, moveSolvedButton, placeMark, removeMark };

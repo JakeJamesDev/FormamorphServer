@@ -184,6 +184,16 @@ const DiscordHelpLog = {
   `).get(channelId)?.message_id ?? null,
 
   /**
+   * The oldest logged message in a channel or thread.
+   *
+   * @param {string} channelId
+   * @returns {string|null} The message id
+   */
+  oldestIn: (channelId) => db.prepare(`
+    SELECT message_id FROM discord_help_log WHERE channel_id = ? ORDER BY created_at, CAST(message_id AS INTEGER) LIMIT 1
+  `).get(channelId)?.message_id ?? null,
+
+  /**
    * Every row that belongs to one player's side of a channel, oldest first: their messages, the bot's posts to
    * them, and the user's messages that reply to either or mention them. `role` is `player`, `bot` or `user`.
    * A bot post whose log row is gone keeps its time and has null content. `toUser` is 1 on a player message

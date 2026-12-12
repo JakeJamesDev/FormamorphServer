@@ -1,5 +1,12 @@
 const db = require('../config/db');
 
+const COLUMNS = `
+  thread_id AS threadId, asker_id AS askerId, title, archived, created_at AS createdAt, handed_off AS handedOff, solved,
+  mark_channel_id AS markChannelId, mark_id AS markId, button_post_id AS buttonPostId
+`;
+
+const parsed = (row) => row && { ...row, archived: row.archived === 1, handedOff: row.handedOff === 1, solved: row.solved === 1 };
+
 /**
  * The threads in #help. `schema/tables` says what a row holds.
  */
@@ -26,15 +33,46 @@ const DiscordThread = {
 
   /**
    * @param {string} threadId
-   * @returns {{ threadId: string, askerId: string|null, title: string|null, archived: boolean, createdAt: string, handedOff: boolean }|undefined}
+   * @returns {{ threadId: string, askerId: string|null, title: string|null, archived: boolean, createdAt: string,
+   *   handedOff: boolean, solved: boolean, markChannelId: string|null, markId: string|null, buttonPostId: string|null }|undefined}
    */
-  get: (threadId) => {
-    const row = db.prepare(`
-      SELECT thread_id AS threadId, asker_id AS askerId, title, archived, created_at AS createdAt, handed_off AS handedOff
-      FROM discord_threads WHERE thread_id = ?
-    `).get(threadId);
+  get: (threadId) => parsed(db.prepare(`SELECT ${COLUMNS} FROM discord_threads WHERE thread_id = ?`).get(threadId)),
 
-    return row && { ...row, archived: row.archived === 1, handedOff: row.handedOff === 1 };
+  /** The thread whose Mark solved button a post of the bot's has, as `get` returns it, or undefined. */
+  withButtonOn: (messageId) => parsed(db.prepare(`SELECT ${COLUMNS} FROM discord_threads WHERE button_post_id = ?`).get(messageId)),
+
+  /** The threads whose ✅ from the bot stands on a message, as `get` returns each. */
+  markedOn: (messageId) => db.prepare(`SELECT ${COLUMNS} FROM discord_threads WHERE mark_id = ?`).all(messageId).map(parsed),
+
+  /** @returns {string[]} The messages of a channel or thread that the ✅ of a solved thread stands on */
+  marksIn: (channelId) => db.prepare('SELECT mark_id FROM discord_threads WHERE solved = 1 AND mark_channel_id = ?')
+    .all(channelId).map((row) => row.mark_id),
+
+  /**
+   * @param {string} threadId
+   * @param {boolean} solved
+   */
+  setSolved: (threadId, solved) => {
+    db.prepare('UPDATE discord_threads SET solved = ? WHERE thread_id = ?').run(solved ? 1 : 0, threadId);
+  },
+
+  /**
+   * Record where the bot's ✅ for a thread stands.
+   *
+   * @param {string} threadId
+   * @param {{ channelId: string, messageId: string }|null} mark
+   */
+  setMark: (threadId, mark) => {
+    db.prepare('UPDATE discord_threads SET mark_channel_id = ?, mark_id = ? WHERE thread_id = ?')
+      .run(mark?.channelId ?? null, mark?.messageId ?? null, threadId);
+  },
+
+  /**
+   * @param {string} threadId
+   * @param {string} messageId - The bot's post that has the Mark solved button now
+   */
+  setButtonPost: (threadId, messageId) => {
+    db.prepare('UPDATE discord_threads SET button_post_id = ? WHERE thread_id = ?').run(messageId, threadId);
   },
 
   /**

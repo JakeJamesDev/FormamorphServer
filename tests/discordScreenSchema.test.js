@@ -7,6 +7,7 @@ const step = require('../src/schema/steps/discordScreen');
 const transcriptionStep = require('../src/schema/steps/discordTranscription');
 const threadIdStep = require('../src/schema/steps/discordThreadId');
 const threadCallsStep = require('../src/schema/steps/discordThreadCalls');
+const solvedStep = require('../src/schema/steps/discordSolved');
 const owedStep = require('../src/schema/steps/discordImageReadOwed');
 
 /** The #help log and reply counts as a live server holds them before the check's verdict had a column. */
@@ -90,6 +91,24 @@ describe('the discordThreadCalls step', () => {
     expect(database.prepare('SELECT handed_off FROM discord_threads').get()).toEqual({ handed_off: 0 });
     expect(database.prepare('SELECT image_count FROM discord_help_log').get()).toEqual({ image_count: null });
     expect(threadCallsStep.apply(database)).toBe(false);
+  });
+});
+
+describe('the discordSolved step', () => {
+  it('leaves each stored thread unsolved, with no ✅ and no button, and each post unrated, once', () => {
+    const database = new Database(':memory:');
+    database.exec(`
+      CREATE TABLE discord_threads (thread_id TEXT PRIMARY KEY, created_at TEXT NOT NULL);
+      CREATE TABLE discord_replies (message_id TEXT PRIMARY KEY, created_at TEXT NOT NULL);
+      INSERT INTO discord_threads VALUES ('t', '2026-12-01');
+      INSERT INTO discord_replies VALUES ('m', '2026-12-01');
+    `);
+
+    expect(solvedStep.apply(database)).toBe(true);
+    expect(database.prepare('SELECT solved, mark_channel_id, mark_id, button_post_id FROM discord_threads').get())
+      .toEqual({ solved: 0, mark_channel_id: null, mark_id: null, button_post_id: null });
+    expect(database.prepare('SELECT rated FROM discord_replies').get()).toEqual({ rated: 0 });
+    expect(solvedStep.apply(database)).toBe(false);
   });
 });
 

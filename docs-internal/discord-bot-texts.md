@@ -10,6 +10,8 @@ Ask here in #help. Morphie answers in a thread on your message, from the Formamo
 
 👍 👎 **Rate the answers** with the buttons under them. Press again to take your rating back. A 👎 on an answer in your own thread can call Jake in.
 
+✅ **Press Mark solved** when your problem is fixed. Your question in #help gets a ✅, so others can find the fix. Press it again if the problem comes back.
+
 📝 **What it keeps:** the bot logs the messages in #help and keeps a short note about each person it helps. Both go after 180 days. Jake's replies, and the questions they answer, are kept with no end date to help with the same question later.
 
 🧹 **Run `/forget-me`** to delete your messages, your note, your ratings, and the bot's replies to you. Jake's replies stay, without your messages.

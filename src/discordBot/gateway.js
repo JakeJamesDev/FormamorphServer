@@ -5,12 +5,15 @@
 
 const {
   Client, Events, GatewayIntentBits, Partials, PermissionFlagsBits, MessageFlags,
-  SlashCommandBuilder, InteractionContextType, RESTJSONErrorCodes, GatewayDispatchEvents
+  SlashCommandBuilder, InteractionContextType, RESTJSONErrorCodes, GatewayDispatchEvents, Routes
 } = require('discord.js');
 const DiscordHelpLog = require('../models/DiscordHelpLog');
 const DiscordThread = require('../models/DiscordThread');
 const { COMMAND, FORGET_COMMAND, IGNORE_COMMAND, perform } = require('./core');
-const { editEvent, imagesOfMessage, isLastingFetchError, messageEvent, pressEvent, threadEvent, threadOfPacket } = require('./events');
+const {
+  editEvent, hasOwnMark, imagesOfMessage, isLastingFetchError, messageEvent, pressEvent, reactionClearEvent, reactionEvent, threadEvent,
+  threadOfPacket
+} = require('./events');
 
 /** The admin command and the members' /forget-me and /ignore-me, registered to the bot's one guild. */
 const commandData = () => [
@@ -107,10 +110,11 @@ const readBack = async (channel, oldest) => {
 };
 
 /**
- * After a fresh connect: log what was missed, drop logged messages deleted meanwhile (Q45), and refresh the threads.
+ * After a fresh connect: log what was missed, drop logged messages deleted meanwhile (Q45), reopen a thread whose ✅
+ * went meanwhile, and refresh the threads.
  * `spans` is what the log held before the connect: a message that came since is no end of what was missed.
  */
-const reconcileMissed = async ({ client, core, channelId, log, spans: logged }) => {
+const reconcileMissed = async ({ client, core, post, channelId, log, spans: logged }) => {
   const channel = await client.channels.fetch(channelId);
   const { threads } = await channel.threads.fetchActive();
   const spans = new Map(logged.map((span) => [span.channelId, span]));
@@ -142,6 +146,8 @@ const reconcileMissed = async ({ client, core, channelId, log, spans: logged }) 
     }
     // A channel with nothing logged yet is skipped; a new thread is read from its start.
     if (span === null && !each.isThread()) continue;
+    // A cached message keeps a reaction that went meanwhile.
+    each.messages.cache.clear();
     const read = await readBack(each, span?.oldest ?? null);
     if (read.capped) log(`Discord bot: read ${RECONCILE_PAGES} pages of ${id} after reconnecting; deletions before ${read.from} stay.`);
     for (const message of [...read.messages].reverse()) {
@@ -150,7 +156,14 @@ const reconcileMissed = async ({ client, core, channelId, log, spans: logged }) 
       if (!message.system && isNew && !DiscordHelpLog.get(message.id)) await core.handle(messageEvent(message, { missed: true }));
     }
     if (span) {
-      await core.handle({ type: 'reconcile', channelId: id, seenIds: read.messages.map((message) => message.id), from: read.from, until: read.until });
+      await core.handle({
+        type: 'reconcile',
+        channelId: id,
+        seenIds: read.messages.map((message) => message.id),
+        markedIds: read.messages.filter((message) => hasOwnMark(message.reactions.cache.values())).map((message) => message.id),
+        from: read.from,
+        until: read.until
+      }, post);
     }
   }
   log(`Discord bot: read #help history after a fresh connect (${targets.size} channels and threads).`);
@@ -175,9 +188,14 @@ const postingPort = (client) => ({
   send: async ({ channelId, content, allowedMentions, components }) => (
     await (await client.channels.fetch(channelId)).send({ content, allowedMentions, components, flags: MessageFlags.SuppressEmbeds })
   ).id,
+  editButtons: async ({ channelId, messageId, components }) => {
+    await (await client.channels.fetch(channelId)).messages.edit(messageId, { components });
+  },
   react: async ({ channelId, messageId, emoji }) => {
     await (await client.channels.fetch(channelId)).messages.react(messageId, emoji);
-  }
+  },
+  // discord.js removes only the reactions of a message it fetched first.
+  unreact: ({ channelId, messageId, emoji }) => client.rest.delete(Routes.channelMessageOwnReaction(channelId, messageId, encodeURIComponent(emoji)))
 });
 
 /**
@@ -213,6 +231,14 @@ const startGateway = async ({ core, token, settings, log = console.log }) => {
     }
   };
 
+  /** Whether the bot's ✅ is on a message, from Discord and not the cache, which keeps the last reaction after it went. */
+  const fetchMark = async ({ channelId, messageId }) => (
+    hasOwnMark((await client.rest.get(Routes.channelMessage(channelId, messageId))).reactions)
+  );
+
+  const port = postingPort(client);
+  const post = (actions) => perform(actions, port, { botId: client.user.id, log });
+
   const fetchThread = async (id) => readThread(client, await client.channels.fetch(id));
 
   /** The role Discord made for the bot when it joined; the mention menu offers it beside the account. */
@@ -224,7 +250,7 @@ const startGateway = async ({ core, token, settings, log = console.log }) => {
   let freshWaiting = false;
   const live = (fresh) => {
     const spans = DiscordHelpLog.spans();
-    core.connected({ id: client.user?.id ?? null, at: Date.now(), fetch: fetchImages, fetchThread, roleId });
+    core.connected({ id: client.user?.id ?? null, at: Date.now(), fetch: fetchImages, fetchThread, fetchMark, roleId });
     const { channelId } = settings();
     if (!channelId || !client.user) return;
     if (reading) {
@@ -233,7 +259,7 @@ const startGateway = async ({ core, token, settings, log = console.log }) => {
       return;
     }
     readingFresh = fresh;
-    reading = (fresh ? reconcileMissed : logMissed)({ client, core, channelId, log, spans })
+    reading = (fresh ? reconcileMissed : logMissed)({ client, core, post, channelId, log, spans })
       .catch((error) => log(`Discord bot: could not read missed history (${error.message}).`))
       .finally(() => {
         reading = null;
@@ -265,11 +291,10 @@ const startGateway = async ({ core, token, settings, log = console.log }) => {
     }
   });
 
-  const port = postingPort(client);
   client.on(Events.MessageCreate, async (message) => {
     if (message.system) return;
     try {
-      await core.handle(messageEvent(message), (actions) => perform(actions, port, { botId: client.user.id, log }));
+      await core.handle(messageEvent(message), post);
     } catch (error) {
       log(`Discord bot: a message failed (${error.message}).`);
     }
@@ -286,7 +311,7 @@ const startGateway = async ({ core, token, settings, log = console.log }) => {
 
   const deleted = async (ids) => {
     try {
-      await core.handle({ type: 'delete', ids });
+      await core.handle({ type: 'delete', ids }, post);
     } catch (error) {
       log(`Discord bot: a delete failed (${error.message}).`);
     }
@@ -317,26 +342,22 @@ const startGateway = async ({ core, token, settings, log = console.log }) => {
   // Partials carry the message id, the emoji and the user id, so reactions on replies out of the cache arrive too.
   const reacted = async (event) => {
     try {
-      await core.handle(event);
+      await core.handle(event, post);
     } catch (error) {
       log(`Discord bot: a reaction failed (${error.message}).`);
     }
   };
-  const reactionEvent = (reaction, user, added) => ({
-    type: 'reaction', messageId: reaction.message.id, userId: user.id, userIsBot: user.bot === true, emoji: reaction.emoji.name, added
-  });
   client.on(Events.MessageReactionAdd, (reaction, user) => reacted(reactionEvent(reaction, user, true)));
   client.on(Events.MessageReactionRemove, (reaction, user) => reacted(reactionEvent(reaction, user, false)));
-  client.on(Events.MessageReactionRemoveAll, (message) => reacted({ type: 'reactionClear', messageId: message.id, emoji: null }));
-  client.on(Events.MessageReactionRemoveEmoji, (reaction) => reacted({
-    type: 'reactionClear', messageId: reaction.message.id, emoji: reaction.emoji.name
-  }));
+  client.on(Events.MessageReactionRemoveAll, (message) => reacted(reactionClearEvent(message)));
+  client.on(Events.MessageReactionRemoveEmoji, (reaction) => reacted(reactionClearEvent(reaction.message, reaction.emoji)));
 
   client.on(Events.InteractionCreate, async (interaction) => {
     if (!interaction.isButton()) return;
     const update = ({ components }) => (components === null ? interaction.deferUpdate() : interaction.update({ components }));
+    const respond = ({ content }) => interaction.reply({ content, flags: MessageFlags.Ephemeral });
     try {
-      await core.handle(pressEvent(interaction), (actions) => perform(actions, { ...port, update }, { botId: client.user.id, log }));
+      await core.handle(pressEvent(interaction), (actions) => perform(actions, { ...port, update, respond }, { botId: client.user.id, log }));
     } catch (error) {
       log(`Discord bot: a button press failed (${error.message}).`);
     }

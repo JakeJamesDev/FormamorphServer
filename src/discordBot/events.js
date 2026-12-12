@@ -1,3 +1,4 @@
+const { SOLVED_EMOJI } = require('./buttons');
 const { imagesOf } = require('./images');
 
 /**
@@ -37,6 +38,19 @@ const pressEvent = (interaction) => ({
   type: 'press', messageId: interaction.message.id, userId: interaction.user.id, action: interaction.customId
 });
 
+/** A reaction someone added or removed as the core's `reaction` event. A partial reaction has every field it reads. */
+const reactionEvent = ({ emoji, message }, user, added) => ({
+  type: 'reaction', channelId: message.channelId, parentId: parentOf(message.channel), messageId: message.id, userId: user.id, emoji: emoji.name, added
+});
+
+/** A message that lost all its reactions, or all of one `emoji`, as the core's `reactionClear` event. */
+const reactionClearEvent = (message, emoji = null) => ({
+  type: 'reactionClear', channelId: message.channelId, messageId: message.id, emoji: emoji?.name ?? null
+});
+
+/** Whether reactions hold the bot's own ✅: `{ emoji, me }` each, from Discord's API or discord.js. */
+const hasOwnMark = (reactions) => [...(reactions ?? [])].some(({ emoji, me }) => me && emoji.name === SOLVED_EMOJI);
+
 /** A gateway thread payload with the fields of a discord.js thread. */
 const threadOfPacket = (data) => ({
   id: data.id,
@@ -63,8 +77,9 @@ const threadEvent = (thread, starter) => ({
   archived: thread.archived === true
 });
 
+const UNKNOWN_MESSAGE = 10008;
 /** Discord's JSON error codes that never change for a message: Unknown Channel, Unknown Message, Missing Access. */
-const LASTING_FETCH_CODES = new Set([10003, 10008, 50001]);
+const LASTING_FETCH_CODES = new Set([10003, UNKNOWN_MESSAGE, 50001]);
 
 /**
  * Whether a failed Discord fetch fails for good. Any other error, such as a network error, a 5xx, a rate limit
@@ -75,4 +90,10 @@ const LASTING_FETCH_CODES = new Set([10003, 10008, 50001]);
  */
 const isLastingFetchError = (error) => LASTING_FETCH_CODES.has(error?.code);
 
-module.exports = { editEvent, imagesOfMessage, isLastingFetchError, messageEvent, pressEvent, threadEvent, threadOfPacket };
+/** Whether a Discord call failed because the message does not exist. */
+const isUnknownMessage = (error) => error?.code === UNKNOWN_MESSAGE;
+
+module.exports = {
+  editEvent, hasOwnMark, imagesOfMessage, isLastingFetchError, isUnknownMessage, messageEvent, pressEvent, reactionClearEvent,
+  reactionEvent, threadEvent, threadOfPacket
+};

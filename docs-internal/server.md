@@ -81,6 +81,7 @@ shares the checkout, the env file, the database and the `settings` table with th
 | 🧵 Threads | Each post about a channel message goes in a public thread. It opens on the player's first message, and messages sent before the bot's first post there join it. The check names the thread after the problem. The player keeps asking in the thread, with no time limit. When a thread cannot open, the bot replies in the channel and logs `could not open a thread`. |
 | 🙋 Who it answers in a thread | The asker. Anyone else, the user included, gets one answer when they mention the bot or Reply to one of its posts. From the user's first post there, or their Reply to the question in the channel, it stays out until such a call. One thread pings the user once, unless someone calls. |
 | 👍 Ratings | Each answer carries 👍 and 👎 buttons with counts, on its last part. A second press takes a rating back, and the other button moves it. The asker's 👎 posts one fixed line that pings the user, if they are not in the thread and it had no hand-off. While paused or over the ceiling, the rating counts and no line goes out. Emoji reactions are not ratings. `discord_answer_sources` holds the past answers and the guide section each answer used. |
+| ✅ Solved threads | The bot's newest post in a thread carries **Mark solved**, a hand-off and a decline included. The asker and the user can press it, and a second press reopens the thread. Anyone else gets a private note. The bot puts its ✅ on the question in #help. A thread with no message there gets it on its first post, or nowhere when the thread is archived. The user's ✅ on the question or on any post in the thread also marks it solved. Removing the bot's ✅ reopens it. All of this works while the bot is paused, because it needs no model. |
 | 🔕 Ignored players | Any member runs `/ignore-me` to stop the bot's replies to them, and again to turn them back on. Their posts are logged, with no check, image read or limit slot. A mention of the bot or a Reply to one of its posts still gets one answer. In the channel, that answer also reads what they posted just before. The bot keeps no note about them. `/forget-me` keeps the setting. |
 | 🚦 Worth-answering check | Haiku reads each message first. Small talk gets silence. A question that needs a person, or that the guide misses, gets a fixed "not sure" reply that mentions `userId`; explicit story text gets a fixed decline with the same mention. Only the rest reaches Sonnet. |
 | ⏳ Player limits | `limits.perHour` and `limits.perDay` replies per player, per UTC clock hour and UTC day. Over a limit, the bot reacts ⏳ once per window and stays quiet. An image-only message gets one request for the error text per 10 minutes. |
@@ -95,7 +96,7 @@ shares the checkout, the env file, the database and the `settings` table with th
 | Create Public Threads | She opens a thread for each answer. |
 | Send Messages in Threads | She answers in the thread. |
 | Send Messages | She answers in the channel when a thread cannot open. |
-| Add Reactions | She reacts ⏳ when a player is over a limit. |
+| Add Reactions | She reacts ⏳ when a player is over a limit, and ✅ on a solved question. |
 
 She does not need Manage Messages or Manage Threads.
 

@@ -14,23 +14,28 @@ const DiscordReply = {
    * @param {string} row.playerId - The player's Discord user id
    * @param {number} row.part - 1 for the first part of an answer
    * @param {string} row.createdAt - ISO instant
+   * @param {boolean} [row.rated] - Whether it has an answer's rating buttons
    */
-  record: ({ messageId, channelId, playerMessageId, playerId, part, createdAt }) => {
+  record: ({ messageId, channelId, playerMessageId, playerId, part, createdAt, rated = false }) => {
     db.prepare(`
-      INSERT INTO discord_replies (message_id, channel_id, player_message_id, player_id, part, created_at)
-      VALUES (?, ?, ?, ?, ?, ?)
-    `).run(messageId, channelId, playerMessageId, playerId, part, createdAt);
+      INSERT INTO discord_replies (message_id, channel_id, player_message_id, player_id, part, created_at, rated)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `).run(messageId, channelId, playerMessageId, playerId, part, createdAt, rated ? 1 : 0);
   },
 
   /**
    * @param {string} messageId - The bot's Discord message
-   * @returns {{ messageId: string, channelId: string, playerMessageId: string, playerId: string, createdAt: string }|undefined}
+   * @returns {{ messageId: string, channelId: string, playerMessageId: string, playerId: string, createdAt: string, rated: boolean }|undefined}
    */
-  get: (messageId) => db.prepare(`
-    SELECT message_id AS messageId, channel_id AS channelId, player_message_id AS playerMessageId, player_id AS playerId,
-      created_at AS createdAt
-    FROM discord_replies WHERE message_id = ?
-  `).get(messageId),
+  get: (messageId) => {
+    const row = db.prepare(`
+      SELECT message_id AS messageId, channel_id AS channelId, player_message_id AS playerMessageId, player_id AS playerId,
+        created_at AS createdAt, rated
+      FROM discord_replies WHERE message_id = ?
+    `).get(messageId);
+
+    return row && { ...row, rated: row.rated === 1 };
+  },
 
   /**
    * The bot's posts that answer one player message, first part first.

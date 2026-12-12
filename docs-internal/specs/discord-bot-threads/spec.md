@@ -207,6 +207,11 @@ These change the Discord Help Bot spec: HB-Q6 (inline replies), HB-Q13 and HB-Q4
 - **A forced solve with no usable answer** gets the ✅ and saves nothing.
 - **Gates.** A summary runs under the pause, price and ceiling gates of a check. A gated or failed one waits for the next hourly run.
 - **Threads with no message in #help.** The ✅ goes on the thread's first post, or nowhere if the thread is archived.
+- **The question for the ✅** is the #help message the thread was started on. For a thread on one of her inline answers, it is the message that answer was for. A deleted one counts as none.
+- **The operator's ✅** also counts on a #help message that belongs to the thread. Taking off their own ✅ changes nothing; only the removal of hers, or a press, reopens. Clearing all reactions on the question counts as removing hers.
+- **Paused or over the ceiling,** solving and reopening still work. While the bot is disabled, only the removal of her ✅ is recorded.
+- **A solved thread stays solved** when new posts come, until a judgment or a press changes it. Her next post there shows the green button. If her newest post is deleted, the button returns with her next post.
+- **With no asker** (none, or after `/forget-me`), only the operator can press.
 
 ### Search and ratings
 

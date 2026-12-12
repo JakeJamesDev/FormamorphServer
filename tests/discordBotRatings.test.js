@@ -115,8 +115,8 @@ const press = async (bot, post, userId, action) => {
   return bot.updates.at(-1);
 };
 
-/** What a button row shows: each button's action and its emoji with the count. */
-const shown = (components) => components.flatMap((row) => row.components)
+/** What the rating buttons of a row show: each button's action and its emoji with the count. */
+const shown = (components) => components.flatMap((row) => row.components).filter(({ custom_id: id }) => id === 'up' || id === 'down')
   .map(({ custom_id: id, emoji, label }) => `${id}: ${[emoji.name, label].filter((part) => part !== undefined).join(' ')}`);
 
 const forgetMe = (bot, userId) => bot.handle({ type: 'command', name: FORGET_COMMAND, subcommand: null, userId, isAdmin: false });
@@ -161,7 +161,7 @@ describe('which posts carry rating buttons', () => {
     const { posts } = await say(makeBot(model), 1);
 
     expect(posts).toHaveLength(1);
-    expect(posts[0]).not.toHaveProperty('components');
+    expect(shown(posts[0].components)).toEqual([]);
   });
 });
 
@@ -280,7 +280,7 @@ describe('what else arrives for an answer', () => {
   it('an emoji reaction, on or off, changes nothing', async () => {
     const bot = makeBot();
     const { posts: [answer] } = await say(bot, 1);
-    const reaction = { type: 'reaction', messageId: answer.id, userId: ANNA, userIsBot: false, emoji: '👍' };
+    const reaction = { type: 'reaction', channelId: answer.channelId, parentId: HELP, messageId: answer.id, userId: ANNA, emoji: '👍' };
 
     expect(await bot.core.handle({ ...reaction, added: true })).toEqual([]);
     expect(ratings()).toEqual([]);
@@ -288,7 +288,7 @@ describe('what else arrives for an answer', () => {
 
     await press(bot, answer, ANNA, 'up');
     await bot.core.handle({ ...reaction, added: false });
-    await bot.core.handle({ type: 'reactionClear', messageId: answer.id, emoji: null });
+    await bot.core.handle({ type: 'reactionClear', channelId: answer.channelId, messageId: answer.id, emoji: null });
     expect(ratings()).toHaveLength(1);
     expect(rows('discord_pairs')).toHaveLength(1);
   });
@@ -310,7 +310,7 @@ describe("the asker's 👎", () => {
     await press(bot, answer, ANNA, 'down');
 
     expect(missedIn(bot)).toEqual([{
-      channelId: event.id, messageId: answer.id, content: MISSED, id: expect.any(String),
+      channelId: event.id, messageId: answer.id, content: MISSED, id: expect.any(String), components: expect.any(Array),
       allowedMentions: { parse: [], users: [USER], repliedUser: false }
     }]);
 

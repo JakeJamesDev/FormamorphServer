@@ -70,6 +70,9 @@ const asShown = ({ messageId, role, content, screen, transcription, imageCount }
 /** Rows as the models get them. */
 const readable = (rows) => rows.map(asShown).filter(Boolean);
 
+/** The message a thread is about: the one it was started on, or the player's message when that is one of the bot's inline answers. */
+const questionOf = (threadId) => DiscordReply.get(threadId)?.playerMessageId ?? threadId;
+
 /**
  * Whether the user is in a thread: they posted in it, or replied in the channel to a message that belongs to it.
  *
@@ -104,8 +107,7 @@ const threadConversation = ({ id, replyTo, createdAt }, { threadId, askerId }, u
     .map((row) => ({ ...row, role: roleOf(row) }))
     // The bot or the user may have posted while this message waited its turn.
     .filter((row) => row.messageId !== id && (row.role === 'bot' || row.role === 'user' || row.createdAt < sentAt));
-  // On one of the bot's inline answers, the question is the message it answered.
-  const askedIn = DiscordReply.get(threadId)?.playerMessageId ?? threadId;
+  const askedIn = questionOf(threadId);
   const posts = readable(rows.filter((row) => row.messageId !== askedIn));
   const newest = posts.slice(-THREAD_CONTEXT_MESSAGES);
   const quoted = posts.slice(0, -THREAD_CONTEXT_MESSAGES).filter((row) => row.role === 'bot' && row.messageId === replyTo);
@@ -170,4 +172,4 @@ const messagesBefore = ({ channelId, authorId, createdAt }, userId) => {
   return readable(currentRun(runsOf(rows), createdAt).map(asAsker)).slice(-CONTEXT_MESSAGES);
 };
 
-module.exports = { CONVERSATION_GAP_MS, asShown, conversationOf, isThreadHeld, messagesBefore, runsOf, threadConversation };
+module.exports = { CONVERSATION_GAP_MS, asShown, conversationOf, isThreadHeld, messagesBefore, questionOf, runsOf, threadConversation };
