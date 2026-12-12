@@ -97,6 +97,7 @@ const STEPS = [
   require('./steps/discordScreen'),
   require('./steps/discordTranscription'),
   require('./steps/discordImageReadOwed'),
+  require('./steps/discordThreadId'),
   require('./indexes')
 ];
 

@@ -69,6 +69,11 @@ const makeCore = (model = fakeModel(), embedder = fakeEmbedder()) => {
   return { core, model, embedder, logs };
 };
 
+/** Tell the core of a thread a player started in #help with no message. */
+const openThread = (core, creatorId = ANNA) => core.handle({
+  type: 'thread', id: THREAD, parentId: HELP, creatorId, starter: null, name: 'Setup', archived: false
+});
+
 const snowflake = () => `9${String(nextId++).padStart(17, '0')}`;
 
 /** A message `minutes` after the gateway went live. */
@@ -86,6 +91,12 @@ const message = (minutes, extra = {}) => ({
   ...extra
 });
 
+/** A server where the bot may not open threads, so its answers stay in the channel, under the channel's conversation rule. */
+const noThreads = async () => { throw new Error('Missing Permissions'); };
+
+/** The replies among a message's actions, without the thread opened for them. */
+const repliesIn = (actions) => actions.filter(({ type }) => type === 'reply');
+
 /**
  * Hand a message to the core and post what it returns, a few seconds after the message, as the gateway does.
  *
@@ -101,7 +112,7 @@ const say = async (core, minutes, extra = {}) => {
     posted.push(id);
     return id;
   };
-  await perform(actions, { reply: post, send: post, react: async () => {} }, { botId: BOT, now: () => clock });
+  await perform(actions, { openThread: noThreads, reply: post, send: post, react: async () => {} }, { botId: BOT, now: () => clock, log: () => {} });
   return { event, actions, posted };
 };
 
@@ -115,7 +126,7 @@ const earlierSeen = (request) => {
 const logRow = (id) => db.prepare('SELECT * FROM discord_help_log WHERE message_id = ?').get(id);
 
 beforeEach(() => {
-  for (const table of ['discord_usage', 'discord_ceiling_pause', 'discord_replies', 'discord_limit_counts', 'discord_help_log', 'discord_pairs', 'settings']) {
+  for (const table of ['discord_usage', 'discord_ceiling_pause', 'discord_replies', 'discord_limit_counts', 'discord_help_log', 'discord_pairs', 'discord_threads', 'settings']) {
     db.prepare(`DELETE FROM ${table}`).run();
   }
   Setting.set(DISCORD_BOT, {
@@ -130,7 +141,7 @@ describe('a follow-up', () => {
     await say(core, 1);
     const followUp = await say(core, 10, { content: 'It still says connection refused though.' });
 
-    expect(followUp.actions).toHaveLength(1);
+    expect(repliesIn(followUp.actions)).toHaveLength(1);
     expect(earlierSeen(model.answers[1])).toEqual(['player: How do I connect LM Studio to Formamorph?', 'morphie: Answer 1']);
     expect(model.checks[1].messages[0].content).toContain('<earlier from="morphie">\nAnswer 1\n</earlier>');
   });
@@ -149,7 +160,7 @@ describe('a follow-up', () => {
     // The bot replied 3 seconds after minute 1, so minute 11:04 is just past the window.
     const late = await say(core, 11 + 4 / 60, { content: 'Another question: how do I import a world?' });
 
-    expect(late.actions).toHaveLength(1);
+    expect(repliesIn(late.actions)).toHaveLength(1);
     expect(earlierSeen(model.answers[1])).toBeNull();
   });
 
@@ -160,7 +171,7 @@ describe('a follow-up', () => {
     await say(core, 30, { content: 'New question: how do I import a world?' });
     const followUp = await say(core, 31, { content: 'The import button is grayed out.' });
 
-    expect(followUp.actions).toHaveLength(1);
+    expect(repliesIn(followUp.actions)).toHaveLength(1);
     expect(earlierSeen(model.answers[2])).toEqual(['player: New question: how do I import a world?', 'morphie: Answer 2']);
   });
 
@@ -193,7 +204,7 @@ describe('a follow-up', () => {
     expect([seen.length, seen[0]]).toEqual([10, 'morphie: Answer 1']);
 
     const anna = await say(core, 10, { content: 'Thanks, and where is the model list?' });
-    expect(anna.actions).toHaveLength(1);
+    expect(repliesIn(anna.actions)).toHaveLength(1);
     expect(earlierSeen(model.answers[model.answers.length - 1])).toEqual(['player: How do I connect LM Studio to Formamorph?', 'morphie: Answer 1']);
   });
 
@@ -225,7 +236,7 @@ describe('two players at once', () => {
     await say(core, 2, { authorId: USER, content: 'Anna, try port 1234.', replyTo: anna.event.id });
 
     expect((await say(core, 3, { content: 'Port 1234 still does not work.' })).actions).toEqual([]);
-    expect((await say(core, 3.5, { authorId: BEN, content: 'The import button is grayed out.' })).actions).toHaveLength(1);
+    expect(repliesIn((await say(core, 3.5, { authorId: BEN, content: 'The import button is grayed out.' })).actions)).toHaveLength(1);
     expect(model.answers).toHaveLength(3);
   });
 });
@@ -256,7 +267,7 @@ describe('the user in a conversation', () => {
     await say(core, 11, { content: 'Port 1234 still does not work.' });
 
     expect((await say(core, 20, { content: 'Ok, and then what should I check?' })).actions).toEqual([]);
-    expect((await say(core, 31, { content: 'New question: how do I import a world?' })).actions).toHaveLength(1);
+    expect(repliesIn((await say(core, 31, { content: 'New question: how do I import a world?' })).actions)).toHaveLength(1);
   });
 
   it('holds a player the user answered before the bot did', async () => {
@@ -303,7 +314,7 @@ describe('the user in a conversation', () => {
     await say(core, 1);
     await say(core, 2, { authorId: USER, content: `<@${BEN}> see the pinned note.` });
 
-    expect((await say(core, 3, { content: 'Which port should LM Studio use?' })).actions).toHaveLength(1);
+    expect(repliesIn((await say(core, 3, { content: 'Which port should LM Studio use?' })).actions)).toHaveLength(1);
   });
 });
 
@@ -317,7 +328,7 @@ describe('after a restart', () => {
 
     const after = makeCore();
     expect((await say(after.core, 4, { content: 'Port 1234 still does not work.' })).actions).toEqual([]);
-    expect((await say(after.core, 5, { authorId: BEN, content: 'Is there a file size limit?' })).actions).toHaveLength(1);
+    expect(repliesIn((await say(after.core, 5, { authorId: BEN, content: 'Is there a file size limit?' })).actions)).toHaveLength(1);
     expect(earlierSeen(after.model.answers[0])).toEqual([
       'player: How do I import a world file?', 'morphie: Answer 2', 'player: The import button is grayed out.', 'morphie: Answer 3'
     ]);
@@ -415,8 +426,9 @@ describe('deletes', () => {
 describe('threads', () => {
   it('in #help count as #help, and a conversation never spans a thread and its parent', async () => {
     const { core, model } = makeCore();
+    await openThread(core);
     const inThread = await say(core, 1, { channelId: THREAD, parentId: HELP });
-    expect(inThread.actions).toHaveLength(1);
+    expect(repliesIn(inThread.actions)).toHaveLength(1);
 
     await say(core, 2, { content: 'Which port should LM Studio use?' });
     expect(earlierSeen(model.answers[1])).toBeNull();
@@ -426,12 +438,13 @@ describe('threads', () => {
 
   it('end only their own conversation when the user takes over in the parent', async () => {
     const { core } = makeCore();
+    await openThread(core);
     await say(core, 1, { channelId: THREAD, parentId: HELP });
     await say(core, 1.5);
     await say(core, 2, { authorId: USER, content: `<@${ANNA}> try port 1234.` });
 
     expect((await say(core, 3, { content: 'Port 1234 still does not work.' })).actions).toEqual([]);
-    expect((await say(core, 3, { channelId: THREAD, parentId: HELP, content: 'Which port should LM Studio use?' })).actions).toHaveLength(1);
+    expect(repliesIn((await say(core, 3, { channelId: THREAD, parentId: HELP, content: 'Which port should LM Studio use?' })).actions)).toHaveLength(1);
   });
 });
 
@@ -444,7 +457,7 @@ describe('the #help log', () => {
     expect(logRow(reply.event.id)).toEqual({
       message_id: reply.event.id, channel_id: HELP, author_id: USER, content: 'Try port 1234.', reply_to: event.id,
       created_at: new Date(reply.event.createdAt).toISOString(), screen: null, transcription: null,
-      image_read_owed: null
+      image_read_owed: null, thread_id: null
     });
     expect(logRow(posted[0])).toMatchObject({ author_id: BOT, reply_to: event.id, content: 'Answer 1' });
   });
@@ -464,6 +477,7 @@ describe('the #help log', () => {
 
   it('names the newest message of each channel, where a missed-history read starts', async () => {
     const { core } = makeCore();
+    await openThread(core);
     await say(core, 1);
     const inThread = await say(core, 2, { channelId: THREAD, parentId: HELP });
     const { posted } = await say(core, 3, { content: 'It still says connection refused though.' });

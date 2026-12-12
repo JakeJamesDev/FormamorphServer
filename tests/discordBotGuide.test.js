@@ -56,11 +56,11 @@ const fakeModel = (output) => {
   };
 };
 
-const makeCore = ({ model, embedder = fixtureEmbedder() }) => {
+const makeCore = ({ model, embedder = fixtureEmbedder(), pack = PACK }) => {
   const core = createBotCore({
     settings: () => Setting.get(DISCORD_BOT),
     writeSettings: (value) => Setting.set(DISCORD_BOT, value),
-    helpPack: () => PACK,
+    helpPack: () => pack,
     model,
     embedder,
     alert: async () => {},
@@ -86,7 +86,7 @@ const message = (content) => ({
 const sectionIdsIn = (content) => [...content.matchAll(/<section id="([^"]+)">/g)].map((match) => match[1]);
 
 beforeEach(() => {
-  for (const table of ['discord_usage', 'discord_ceiling_pause', 'discord_replies', 'discord_limit_counts', 'discord_help_log', 'settings']) db.prepare(`DELETE FROM ${table}`).run();
+  for (const table of ['discord_usage', 'discord_ceiling_pause', 'discord_replies', 'discord_limit_counts', 'discord_help_log', 'discord_threads', 'settings']) db.prepare(`DELETE FROM ${table}`).run();
   Setting.set(DISCORD_BOT, { ...DISCORD_BOT_DEFAULT, enabled: true, channelId: HELP, userId: USER, prices: PRICES, dailyCeiling: 1 });
 });
 
@@ -242,48 +242,58 @@ describe('an answer from the guide', () => {
       const { content } = await request.runTool('read_guide', { sections: ['Changelog#3.5.2'] });
       return { reply: content.includes('error 127') ? 'Update to 3.5.2.' : 'No notes.', handoff: false, sectionId: null };
     });
-    const [action] = await makeCore({ model }).handle(message('The built-in engine fails with error 127 on Linux'));
+    const [, action] = await makeCore({ model }).handle(message('The built-in engine fails with error 127 on Linux'));
 
     expect(action.parts).toEqual(['Update to 3.5.2.']);
   });
 
   it('ends with the one wiki link of the section it used, wrapped against an embed', async () => {
     const model = fakeModel({ reply: 'Open the **Library** and press **Import**.', handoff: false, sectionId: 'Library#how-to-import-a-world' });
-    const [action] = await makeCore({ model }).handle(message(IMPORT));
+    const [, action] = await makeCore({ model }).handle(message(IMPORT));
 
-    expect(action.parts).toEqual([`Open the **Library** and press **Import**.\n\n<${WIKI}Library#how-to-import-a-world>`]);
+    expect(action.parts).toEqual([`Open the **Library** and press **Import**.\n\n📖 Read more: [How to Import a World](<${WIKI}Library#how-to-import-a-world>)`]);
   });
 
   it('removes wiki links the model wrote itself', async () => {
     const reply = `See [Import](${WIKI}Library#how-to-export-a-world) or ${WIKI}Home here.`;
     const model = fakeModel({ reply, handoff: false, sectionId: 'Library#how-to-import-a-world' });
-    const [action] = await makeCore({ model }).handle(message(IMPORT));
+    const [, action] = await makeCore({ model }).handle(message(IMPORT));
     const text = action.parts.join('\n');
 
     expect(text.match(/https?:\/\//g)).toHaveLength(1);
-    expect(text).toBe(`See Import or  here.\n\n<${WIKI}Library#how-to-import-a-world>`);
+    expect(text).toBe(`See Import or  here.\n\n📖 Read more: [How to Import a World](<${WIKI}Library#how-to-import-a-world>)`);
   });
 
   it('links a section the model named by its anchor alone', async () => {
     const model = fakeModel({ reply: 'Open the **Library**.', handoff: false, sectionId: 'how-to-import-a-world' });
-    const [action] = await makeCore({ model }).handle(message(IMPORT));
+    const [, action] = await makeCore({ model }).handle(message(IMPORT));
 
     expect(action.parts).toEqual([`Open the **Library**.
 
-<${WIKI}Library#how-to-import-a-world>`]);
+📖 Read more: [How to Import a World](<${WIKI}Library#how-to-import-a-world>)`]);
   });
 
   it('still posts the link when the reply was only a wiki link', async () => {
     const model = fakeModel({ reply: `${WIKI}Library#how-to-import-a-world`, handoff: false, sectionId: 'Library#how-to-import-a-world' });
-    const [action] = await makeCore({ model }).handle(message(IMPORT));
+    const [, action] = await makeCore({ model }).handle(message(IMPORT));
 
-    expect(action.parts).toEqual([`<${WIKI}Library#how-to-import-a-world>`]);
+    expect(action.parts).toEqual([`📖 Read more: [How to Import a World](<${WIKI}Library#how-to-import-a-world>)`]);
+  });
+
+  it('names the section by its heading, whatever signs the heading holds', async () => {
+    const heading = 'The [WORLD] block and `world_*` files';
+    const pack = { ...PACK, sections: PACK.sections.map((section) => (section.id === 'Library#how-to-import-a-world' ? { ...section, heading } : section)) };
+    const model = fakeModel({ reply: 'Open the **Library**.', handoff: false, sectionId: 'Library#how-to-import-a-world' });
+    const [, action] = await makeCore({ model, pack }).handle(message(IMPORT));
+
+    expect(action.parts[0].split('\n').at(-1))
+      .toBe('📖 Read more: [The (WORLD) block and \\`world\\_\\*\\` files]' + `(<${WIKI}Library#how-to-import-a-world>)`);
   });
 
   it('adds no link for an unknown section or release notes', async () => {
     for (const sectionId of ['Library#no-such-section', 'Changelog#3.6.2-minor-changes-fixed', null]) {
       const model = fakeModel({ reply: 'Update to the newest release.', handoff: false, sectionId });
-      const [action] = await makeCore({ model }).handle(message(IMPORT));
+      const [, action] = await makeCore({ model }).handle(message(IMPORT));
       expect(action.parts).toEqual(['Update to the newest release.']);
     }
   });
@@ -291,11 +301,11 @@ describe('an answer from the guide', () => {
   it('keeps the link and the mention when an answer is cut to three messages', async () => {
     const reply = ['a', 'b', 'c', 'd'].map((letter) => letter.repeat(1999)).join('\n\n');
     const model = fakeModel({ reply, handoff: true, sectionId: 'Library#how-to-import-a-world' });
-    const [action] = await makeCore({ model }).handle(message(IMPORT));
+    const [, action] = await makeCore({ model }).handle(message(IMPORT));
 
     expect(action.parts).toHaveLength(3);
     expect(action.parts.every((part) => part.length <= 2000)).toBe(true);
-    expect(action.parts[2].endsWith(`\n\n<${WIKI}Library#how-to-import-a-world>\n<@${USER}>`)).toBe(true);
+    expect(action.parts[2].endsWith(`\n\n📖 Read more: [How to Import a World](<${WIKI}Library#how-to-import-a-world>)\n<@${USER}>`)).toBe(true);
   });
 
   it('searches on keywords when the query model is not the pack\'s', async () => {

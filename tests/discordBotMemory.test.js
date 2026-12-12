@@ -29,7 +29,7 @@ const PRICES = {
 };
 const TABLES = [
   'discord_usage', 'discord_ceiling_pause', 'discord_replies', 'discord_limit_counts', 'discord_help_log',
-  'discord_notes', 'discord_reactions', 'discord_pairs', 'settings'
+  'discord_notes', 'discord_reactions', 'discord_pairs', 'discord_last_forget', 'settings'
 ];
 
 const GUIDE_SECTION = {
@@ -144,6 +144,9 @@ const makeCore = (model = fakeModel(), embedder = fakeEmbedder()) => {
   return { core, model, logs };
 };
 
+/** A server where the bot may not open threads, so its answers stay in the channel, under the channel's conversation rule. */
+const noThreads = async () => { throw new Error('Missing Permissions'); };
+
 const snowflake = () => `9${String(nextId++).padStart(17, '0')}`;
 
 /**
@@ -173,7 +176,7 @@ const say = async (core, minutes, extra = {}) => {
     posted.push(id);
     return id;
   };
-  await perform(actions, { reply: post, send: post, react: async () => {} }, { botId: BOT, now: () => clock });
+  await perform(actions, { openThread: noThreads, reply: post, send: post, react: async () => {} }, { botId: BOT, now: () => clock, log: () => {} });
   return { event, actions, posted };
 };
 
@@ -878,7 +881,7 @@ describe('withheld text (Q45)', () => {
 
       expect(model.checks).toHaveLength(2);
       expect(model.answers).toEqual([]);
-      expect(asked.actions[0].parts[0]).toContain(FIXED_REPLIES.decline);
+      expect(asked.actions.find(({ type }) => type === 'reply').parts[0]).toContain(FIXED_REPLIES.decline);
       expect(screenOf(asked.event.id)).toBe('explicit');
     });
 

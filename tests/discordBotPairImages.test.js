@@ -127,6 +127,9 @@ const makeCore = (model = fakeModel()) => {
   return { core, model };
 };
 
+/** A server where the bot may not open threads, so its answers stay in the channel, under the channel's conversation rule. */
+const noThreads = async () => { throw new Error('Missing Permissions'); };
+
 const snowflake = () => `9${String(nextId++).padStart(17, '0')}`;
 
 /** Hand a message, `minutes` after the gateway went live, to the core; Discord keeps its images. */
@@ -140,7 +143,7 @@ const say = async (core, minutes, extra = {}) => {
   clock = new Date(event.createdAt + 3000);
   const actions = await core.handle(event);
   const post = async () => snowflake();
-  await perform(actions, { reply: post, send: post, react: async () => {} }, { botId: BOT, now: () => clock });
+  await perform(actions, { openThread: noThreads, reply: post, send: post, react: async () => {} }, { botId: BOT, now: () => clock, log: () => {} });
   return event;
 };
 

@@ -5,11 +5,12 @@
 
 const {
   Client, Events, GatewayIntentBits, Partials, PermissionFlagsBits, MessageFlags,
-  SlashCommandBuilder, InteractionContextType, RESTJSONErrorCodes
+  SlashCommandBuilder, InteractionContextType, RESTJSONErrorCodes, GatewayDispatchEvents
 } = require('discord.js');
 const DiscordHelpLog = require('../models/DiscordHelpLog');
+const DiscordThread = require('../models/DiscordThread');
 const { COMMAND, FORGET_COMMAND, perform } = require('./core');
-const { editEvent, imagesOfMessage, isLastingFetchError, messageEvent } = require('./events');
+const { editEvent, imagesOfMessage, isLastingFetchError, messageEvent, threadEvent, threadOfPacket } = require('./events');
 
 /** The admin command and the member's /forget-me, registered to the bot's one guild. */
 const commandData = () => [
@@ -27,6 +28,24 @@ const commandData = () => [
     .setContexts(InteractionContextType.Guild)
     .toJSON()
 ];
+
+/**
+ * A thread as the core's event. Only a thread not stored yet needs the message it was started on. A deleted one
+ * counts as none; any other failed fetch throws, so no wrong asker is stored.
+ */
+const readThread = async (client, thread) => {
+  let starter = null;
+  if (!DiscordThread.get(thread.id)) {
+    const parent = await client.channels.fetch(thread.parentId);
+    try {
+      starter = await parent.messages.fetch(thread.id);
+    } catch (error) {
+      if (error.code !== RESTJSONErrorCodes.UnknownMessage) throw error;
+    }
+  }
+
+  return threadEvent(thread, starter);
+};
 
 /** Pages of history read per channel after a reconnect. */
 const MISSED_PAGES = 10;
@@ -82,27 +101,36 @@ const readBack = async (channel, oldest) => {
   return { messages, from: new Date(messages[messages.length - 1].createdTimestamp).toISOString(), until: untilOf(), capped: true };
 };
 
-/** After a fresh connect: log what was missed, and drop logged messages deleted meanwhile (Q45). */
+/** After a fresh connect: log what was missed, drop logged messages deleted meanwhile (Q45), and refresh the threads. */
 const reconcileMissed = async ({ client, core, channelId, log }) => {
   const channel = await client.channels.fetch(channelId);
   const { threads } = await channel.threads.fetchActive();
   const spans = new Map(DiscordHelpLog.spans().map((span) => [span.channelId, span]));
   const targets = new Map([[channel.id, channel], ...threads]);
-  for (const id of spans.keys()) if (!targets.has(id)) targets.set(id, null);
+  for (const id of [...spans.keys(), ...DiscordThread.activeIds()]) if (!targets.has(id)) targets.set(id, null);
 
   for (const [id, known] of targets) {
     const span = spans.get(id) ?? null;
     let each = known;
     try {
-      each ??= await client.channels.fetch(id);
+      // Forced, because the cache may hold the state from before the disconnect.
+      each ??= await client.channels.fetch(id, { force: true });
     } catch (error) {
       // A deleted thread took its messages with it.
       if (error.code === RESTJSONErrorCodes.UnknownChannel) {
-        await core.handle({ type: 'reconcile', channelId: id, seenIds: [], from: null, until: new Date().toISOString() });
+        await core.handle({ type: 'threadDelete', id });
       } else {
         log(`Discord bot: could not read ${id} after reconnecting (${error.message}).`);
       }
       continue;
+    }
+    // An archived thread whose row expired stays out until someone posts in it.
+    if (each.isThread() && (known || DiscordThread.get(id))) {
+      try {
+        await core.handle(await readThread(client, each));
+      } catch (error) {
+        log(`Discord bot: could not read thread ${id} after reconnecting (${error.message}).`);
+      }
     }
     // A channel with nothing logged yet is skipped; a new thread is read from its start.
     if (span === null && !each.isThread()) continue;
@@ -120,16 +148,26 @@ const reconcileMissed = async ({ client, core, channelId, log }) => {
   log(`Discord bot: read #help history after a fresh connect (${targets.size} channels and threads).`);
 };
 
-const postingPort = (channel) => ({
-  reply: async ({ messageId, content, allowedMentions }) => (await channel.send({
+const postingPort = (client) => ({
+  openThread: async ({ channelId, messageId, name, autoArchiveMinutes }) => {
+    const channel = await client.channels.fetch(channelId);
+    try {
+      await channel.threads.create({ startMessage: messageId, name, autoArchiveDuration: autoArchiveMinutes });
+    } catch (error) {
+      if (error.code !== RESTJSONErrorCodes.ThreadAlreadyCreatedForMessage) throw error;
+    }
+  },
+  reply: async ({ channelId, messageId, content, allowedMentions }) => (await (await client.channels.fetch(channelId)).send({
     content,
     allowedMentions,
     reply: { messageReference: messageId, failIfNotExists: false },
     flags: MessageFlags.SuppressEmbeds
   })).id,
-  send: async ({ content, allowedMentions }) => (await channel.send({ content, allowedMentions, flags: MessageFlags.SuppressEmbeds })).id,
-  react: async ({ messageId, emoji }) => {
-    await channel.messages.react(messageId, emoji);
+  send: async ({ channelId, content, allowedMentions }) => (
+    await (await client.channels.fetch(channelId)).send({ content, allowedMentions, flags: MessageFlags.SuppressEmbeds })
+  ).id,
+  react: async ({ channelId, messageId, emoji }) => {
+    await (await client.channels.fetch(channelId)).messages.react(messageId, emoji);
   }
 });
 
@@ -166,12 +204,14 @@ const startGateway = async ({ core, token, settings, log = console.log }) => {
     }
   };
 
+  const fetchThread = async (id) => readThread(client, await client.channels.fetch(id));
+
   // A resume replays missed events, deletes included; a fresh session replays nothing, so it reconciles.
   let reading = null;
   let readingFresh = false;
   let freshWaiting = false;
   const live = (fresh) => {
-    core.connected({ id: client.user?.id ?? null, at: Date.now(), fetch: fetchImages });
+    core.connected({ id: client.user?.id ?? null, at: Date.now(), fetch: fetchImages, fetchThread });
     const { channelId } = settings();
     if (!channelId || !client.user) return;
     if (reading) {
@@ -212,11 +252,11 @@ const startGateway = async ({ core, token, settings, log = console.log }) => {
     }
   });
 
+  const port = postingPort(client);
   client.on(Events.MessageCreate, async (message) => {
     if (message.system) return;
     try {
-      const actions = await core.handle(messageEvent(message));
-      await perform(actions, postingPort(message.channel), { botId: client.user.id });
+      await core.handle(messageEvent(message), (actions) => perform(actions, port, { botId: client.user.id, log }));
     } catch (error) {
       log(`Discord bot: a message failed (${error.message}).`);
     }
@@ -240,6 +280,26 @@ const startGateway = async ({ core, token, settings, log = console.log }) => {
   };
   client.on(Events.MessageDelete, (message) => deleted([message.id]));
   client.on(Events.MessageBulkDelete, (messages) => deleted([...messages.keys()]));
+
+  // The raw packets: discord.js drops a thread's update or delete when the thread is not cached, such as an archived one.
+  const threadChanged = async (packet) => {
+    const thread = threadOfPacket(packet);
+    if (thread.parentId === null || thread.parentId !== settings().channelId) return;
+    try {
+      await core.handle(await readThread(client, thread));
+    } catch (error) {
+      log(`Discord bot: a thread change failed (${error.message}).`);
+    }
+  };
+  client.ws.on(GatewayDispatchEvents.ThreadCreate, threadChanged);
+  client.ws.on(GatewayDispatchEvents.ThreadUpdate, threadChanged);
+  client.ws.on(GatewayDispatchEvents.ThreadDelete, async ({ id }) => {
+    try {
+      await core.handle({ type: 'threadDelete', id });
+    } catch (error) {
+      log(`Discord bot: a thread delete failed (${error.message}).`);
+    }
+  });
 
   // Partials carry the message id, the emoji and the user id, so reactions on replies out of the cache count too.
   const reacted = async (event) => {

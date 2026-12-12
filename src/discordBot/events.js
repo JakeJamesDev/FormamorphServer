@@ -31,6 +31,32 @@ const messageEvent = (message, { missed = false } = {}) => ({
 /** An updated message as the core's `edit` event. */
 const editEvent = (message) => ({ type: 'edit', id: message.id, content: message.content, ...imagesOfMessage(message) });
 
+/** A gateway thread payload with the fields of a discord.js thread. */
+const threadOfPacket = (data) => ({
+  id: data.id,
+  parentId: data.parent_id ?? null,
+  ownerId: data.owner_id ?? null,
+  name: data.name ?? '',
+  archived: data.thread_metadata?.archived === true
+});
+
+/**
+ * A thread as the core's `thread` event.
+ *
+ * @param {{ id: string, parentId: string|null, ownerId: string|null, name: string, archived: boolean|null }} thread
+ * @param {Object|null} starter - The discord.js message the thread was started on, or null for none
+ * @returns {Object}
+ */
+const threadEvent = (thread, starter) => ({
+  type: 'thread',
+  id: thread.id,
+  parentId: thread.parentId ?? null,
+  creatorId: thread.ownerId ?? null,
+  starter: starter ? { authorId: starter.author.id, isBot: starter.author.bot === true } : null,
+  name: thread.name ?? '',
+  archived: thread.archived === true
+});
+
 /** Discord's JSON error codes that never change for a message: Unknown Channel, Unknown Message, Missing Access. */
 const LASTING_FETCH_CODES = new Set([10003, 10008, 50001]);
 
@@ -43,4 +69,4 @@ const LASTING_FETCH_CODES = new Set([10003, 10008, 50001]);
  */
 const isLastingFetchError = (error) => LASTING_FETCH_CODES.has(error?.code);
 
-module.exports = { editEvent, imagesOfMessage, isLastingFetchError, messageEvent };
+module.exports = { editEvent, imagesOfMessage, isLastingFetchError, messageEvent, threadEvent, threadOfPacket };

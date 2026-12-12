@@ -29,6 +29,16 @@ const DiscordHelpLog = {
   },
 
   /**
+   * Put a channel message in a thread's conversation.
+   *
+   * @param {string} messageId
+   * @param {string} threadId
+   */
+  setThread: (messageId, threadId) => {
+    db.prepare('UPDATE discord_help_log SET thread_id = ? WHERE message_id = ?').run(threadId, messageId);
+  },
+
+  /**
    * Take an edit, unless the bot already replied to the message (Q38). New text, or readings dropped, drops
    * the check's verdict.
    *
@@ -177,20 +187,31 @@ const DiscordHelpLog = {
    * that replies to the user. `screen` is the check's verdict on a player message. `transcription` is the
    * message's image read, or null.
    *
+   * A thread's side holds the message the thread was started on, the question when that message is the bot's
+   * answer, and the channel messages that belong to it. A channel's side leaves the last out, and a message a
+   * thread was started on, unless the bot answered them in the channel.
+   *
    * @param {Object} query
-   * @param {string} query.channelId
+   * @param {string} query.channelId - The channel, or the thread
    * @param {string} query.playerId
    * @param {string|null} query.userId - The user's account id from the setting
-   * @param {string} query.before - ISO instant, exclusive
+   * @param {string|null} query.before - ISO instant, exclusive; null reads to the newest row
    * @returns {{ messageId: string, role: string, content: string|null, replyTo: string|null, toUser: number,
    *   createdAt: string, screen: string|null, transcription: { images: string[], notRead: number }|null }[]}
    */
   playerSide: ({ channelId, playerId, userId, before }) => withParsed(db.prepare(`
     WITH bot AS (
-      SELECT message_id, created_at FROM discord_replies WHERE channel_id = @channelId AND player_id = @playerId
+      SELECT message_id, created_at FROM discord_replies
+      WHERE player_id = @playerId AND (channel_id = @channelId OR message_id = @channelId)
     ), player AS (
-      SELECT message_id, content, reply_to, created_at, screen, transcription FROM discord_help_log
-      WHERE channel_id = @channelId AND author_id = @playerId
+      SELECT message_id, content, reply_to, created_at, screen, transcription FROM discord_help_log log
+      WHERE author_id = @playerId AND (
+        message_id IN (@channelId, (SELECT player_message_id FROM discord_replies WHERE message_id = @channelId))
+        OR thread_id = @channelId OR (channel_id = @channelId AND (
+          (thread_id IS NULL AND NOT EXISTS (SELECT 1 FROM discord_threads WHERE discord_threads.thread_id = log.message_id))
+          OR EXISTS (SELECT 1 FROM discord_replies WHERE player_message_id = log.message_id AND channel_id = @channelId)
+        ))
+      )
     ), user_side AS (
       SELECT message_id, content, reply_to, created_at, transcription FROM discord_help_log
       WHERE channel_id = @channelId AND author_id = @userId
@@ -205,7 +226,7 @@ const DiscordHelpLog = {
       SELECT message_id, 'user', content, reply_to, 0, created_at, NULL, transcription FROM user_side
       WHERE reply_to IN (SELECT message_id FROM player) OR reply_to IN (SELECT message_id FROM bot)
         OR instr(content, '<@' || @playerId || '>') > 0 OR instr(content, '<@!' || @playerId || '>') > 0
-    ) WHERE createdAt < @before ORDER BY createdAt
+    ) WHERE @before IS NULL OR createdAt < @before ORDER BY createdAt
   `).all({ channelId, playerId, userId, before })),
 
   /**

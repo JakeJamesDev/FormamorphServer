@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { createRequire } from 'module';
 
 const require = createRequire(import.meta.url);
-const { editEvent, isLastingFetchError, messageEvent } = require('../src/discordBot/events');
+const { editEvent, isLastingFetchError, messageEvent, threadEvent, threadOfPacket } = require('../src/discordBot/events');
 const { MAX_IMAGE_BYTES, MAX_IMAGE_SIDE } = require('../src/discordBot/images');
 
 const file = (name, extra = {}) => ({
@@ -90,6 +90,31 @@ describe('the gateway message mapping', () => {
     expect(editEvent(message)).toEqual({
       type: 'edit', id: message.id, content: 'new text', images: messageEvent(message).images, moreImages: 1
     });
+  });
+});
+
+describe('the thread mapping', () => {
+  const HELP = '123456789012345678';
+  const CREATOR = '423456789012345678';
+  /** A THREAD_CREATE or THREAD_UPDATE payload, as Discord's gateway sends it. */
+  const packet = (extra = {}) => ({
+    id: '900000000000000001', type: 11, guild_id: '1', parent_id: HELP, owner_id: CREATOR, name: 'Setup',
+    thread_metadata: { archived: false, auto_archive_duration: 4320, locked: false }, ...extra
+  });
+
+  it('carries the thread\'s channel, creator, name and archive state from a gateway payload', () => {
+    expect(threadEvent(threadOfPacket(packet()), null)).toEqual({
+      type: 'thread', id: '900000000000000001', parentId: HELP, creatorId: CREATOR, starter: null, name: 'Setup', archived: false
+    });
+    expect(threadEvent(threadOfPacket(packet({ thread_metadata: { archived: true } })), null).archived).toBe(true);
+  });
+
+  it('carries who wrote the message it was started on, and whether that is a bot', () => {
+    const thread = { id: '900000000000000001', parentId: HELP, ownerId: CREATOR, name: 'Setup', archived: null };
+    const bot = discordMessage([], { author: { id: '323456789012345678', bot: true } });
+
+    expect(threadEvent(thread, discordMessage([])).starter).toEqual({ authorId: '423456789012345678', isBot: false });
+    expect(threadEvent(thread, bot)).toMatchObject({ starter: { authorId: '323456789012345678', isBot: true }, archived: false });
   });
 });
 

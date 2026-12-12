@@ -108,6 +108,9 @@ const makeCore = (model = fakeModel(), onEmbed = () => {}) => {
   return { core, model, queries };
 };
 
+/** A server where the bot may not open threads, so its answers stay in the channel, under the channel's conversation rule. */
+const noThreads = async () => { throw new Error('Missing Permissions'); };
+
 const snowflake = () => `9${String(nextId++).padStart(17, '0')}`;
 
 /** A message `minutes` after the gateway went live, as the gateway maps it. */
@@ -137,7 +140,7 @@ const say = async (core, minutes, extra = {}) => {
     posted.push(id);
     return id;
   };
-  await perform(actions, { reply: post, send: post, react: async () => {} }, { botId: BOT, now: () => clock });
+  await perform(actions, { openThread: noThreads, reply: post, send: post, react: async () => {} }, { botId: BOT, now: () => clock, log: () => {} });
   return { event, actions, posted };
 };
 
@@ -255,7 +258,7 @@ describe('an edit that removes the images', () => {
     ({ core } = makeCore(model));
     clock = new Date(event.createdAt + 3000);
 
-    expect(await core.handle(event)).toHaveLength(1);
+    expect((await core.handle(event)).map(({ type }) => type)).toEqual(['openThread', 'reply']);
     expect(model.calls.filter((request) => request !== model.reads[0]).some((request) => userTurn(request).includes(READING))).toBe(false);
     expect(row(event.id)).toMatchObject({ screen: 'clean', transcription: { images: [], notRead: 0 } });
   });
@@ -302,7 +305,7 @@ describe('an edit that removes the images, before the verdict', () => {
     });
     ({ core } = makeCore(model));
     clock = new Date(event.createdAt + 3000);
-    const [action] = await core.handle(event);
+    const [, action] = await core.handle(event);
 
     expect(action.parts[0]).toBe('Answer 1');
     expect(row(event.id)).toMatchObject({ screen: 'clean', transcription: { images: [], notRead: 0 } });

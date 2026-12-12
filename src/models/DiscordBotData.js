@@ -44,14 +44,27 @@ const DiscordBotData = {
   },
 
   /**
+   * A thread deleted in Discord: every logged post in it, and its row. Channel messages that belonged to it stay.
+   *
+   * @param {string} threadId
+   */
+  forgetThread: (threadId) => db.transaction(() => {
+    const posts = db.prepare('SELECT message_id FROM discord_help_log WHERE channel_id = ?').all(threadId);
+    DiscordBotData.forgetMessages(posts.map((row) => row.message_id));
+    db.prepare('UPDATE discord_help_log SET thread_id = NULL WHERE thread_id = ?').run(threadId);
+    db.prepare('DELETE FROM discord_threads WHERE thread_id = ?').run(threadId);
+  })(),
+
+  /**
    * `/forget-me` (Q31, Q43, Q44): every row about one player. The user's replies stay, without the question,
    * the player's mention or a reply link to them; usage rows keep their cost with nothing that links them.
    *
    * @param {string} playerId
    * @param {string|null} userId - The user's account id from the setting
+   * @param {string} at - ISO instant, kept as `lastForget`
    * @returns {{ messages: number, replies: number }} The player's log rows and the bot's posts to them
    */
-  forgetPlayer: (playerId, userId) => db.transaction(() => {
+  forgetPlayer: (playerId, userId, at) => db.transaction(() => {
     db.prepare(`
       UPDATE discord_help_log SET
         content = replace(replace(content, '<@' || @playerId || '>', '@player'), '<@!' || @playerId || '>', '@player'),
@@ -69,10 +82,19 @@ const DiscordBotData = {
     db.prepare('DELETE FROM discord_replies WHERE player_id = ?').run(playerId);
     db.prepare('DELETE FROM discord_notes WHERE player_id = ?').run(playerId);
     db.prepare('DELETE FROM discord_limit_counts WHERE player_id = ?').run(playerId);
+    db.prepare('UPDATE discord_threads SET asker_id = NULL, title = NULL WHERE asker_id = ?').run(playerId);
     db.prepare('UPDATE discord_usage SET player_id = NULL, message_id = NULL WHERE player_id = ?').run(playerId);
+
+    db.prepare(`
+      INSERT INTO discord_last_forget (id, forgotten_at) VALUES (1, ?)
+      ON CONFLICT (id) DO UPDATE SET forgotten_at = excluded.forgotten_at
+    `).run(at);
 
     return { messages: own.length, replies: posts.length };
   })(),
+
+  /** @returns {string|null} ISO instant of the newest `/forget-me`, whoever ran it */
+  lastForget: () => db.prepare('SELECT forgotten_at FROM discord_last_forget').get()?.forgotten_at ?? null,
 
   /**
    * Delete rows older than retention (Q17, Q29). The user's own messages, and the player messages their pairs
@@ -85,8 +107,14 @@ const DiscordBotData = {
    */
   sweep: ({ before, userId }) => db.transaction(() => {
     const run = (sql, ...params) => db.prepare(sql).run(...params).changes;
-    // A bot pair goes when its answer's first post does, whenever the 👍 came.
+    // Before the log rows go, so a thread's last post still dates it.
     let deleted = run(`
+      DELETE FROM discord_threads WHERE created_at < @before AND NOT EXISTS (
+        SELECT 1 FROM discord_help_log l WHERE l.channel_id = discord_threads.thread_id AND l.created_at >= @before
+      )
+    `, { before });
+    // A bot pair goes when its answer's first post does, whenever the 👍 came.
+    deleted += run(`
       DELETE FROM discord_pairs WHERE kind = 'bot'
         AND answer_id IN (SELECT message_id FROM discord_replies WHERE created_at < ?)
     `, before);

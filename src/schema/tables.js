@@ -868,6 +868,7 @@ const apply = (database) => {
   // `screen` is the check's explicit-text verdict on a player message; null when no check read it.
   // `transcription` is the image read's JSON `{ images, notRead }`; null when no read stored one. Never the image.
   // `image_read_owed` is 1 while a pair-time read waits for the hourly recheck.
+  // `thread_id` names the thread a channel message belongs to when it is not the one the thread was started on.
   database.exec(`
     CREATE TABLE IF NOT EXISTS discord_help_log (
       message_id TEXT PRIMARY KEY,
@@ -878,7 +879,29 @@ const apply = (database) => {
       created_at TEXT NOT NULL,
       screen TEXT CHECK (screen IN ('clean', 'explicit', 'failed')),
       transcription TEXT,
-      image_read_owed INTEGER
+      image_read_owed INTEGER,
+      thread_id TEXT
+    )
+  `);
+
+  // Discord help bot: each thread in #help. A thread started on a message has that message's id.
+  // `asker_id` is the player the bot answers there, null for none. /forget-me clears it and the title.
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS discord_threads (
+      thread_id TEXT PRIMARY KEY,
+      asker_id TEXT,
+      title TEXT,
+      archived INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    )
+  `);
+
+  // Discord help bot: when anyone last ran /forget-me. One row, with no player in it. Missed history from before
+  // it is not read again, so a reconnect brings no erased message back.
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS discord_last_forget (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      forgotten_at TEXT NOT NULL
     )
   `);
 

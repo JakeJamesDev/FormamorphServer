@@ -5,7 +5,7 @@
  */
 
 const DISCORD_RULES = [
-  'You are answering in the #help channel of the Formamorph Discord server, as a Discord reply.',
+  "You are answering in the #help channel of the Formamorph Discord server. Your answer goes in a thread on the player's message, and they can keep asking there.",
   '',
   'Discord rules. These replace any rule above that disagrees with them:',
   '- Keep it short: a few sentences, or a short numbered list when the player asks how to do a task.',
@@ -65,8 +65,12 @@ const CHECK_SYSTEM = [
   '- "isSupportQuestion": true when the member asks for help, or reports a problem, with Formamorph or with setting it up. False for small talk, thanks, greetings, jokes, opinions, and chat about stories or worlds.',
   '- "answerable": true when the guide sections or a past answer cover the question, or when it is a general setup question that is not about Formamorph (what a local AI server is, how to install one). False only when you are sure the sections do not cover a question about Formamorph. When unsure, true.',
   '- "needsHuman": true when only a person can fix it: a bug, a crash, an account or payment problem, a lost save, or a request for staff.',
-  '- "explicit": true when the message holds pasted sexual or erotic story text, or asks for it.'
+  '- "explicit": true when the message holds pasted sexual or erotic story text, or asks for it.',
+  '- "title": a short name for the problem, at most 60 characters, such as "LM Studio refuses the connection". Never put a person\'s name, a link or a mention in it. Empty when the message is not a support question, or is explicit.'
 ].join('\n');
+
+/** The flags a verdict must hold; one with no usable title still counts. */
+const CHECK_FLAGS = Object.freeze(['isSupportQuestion', 'answerable', 'needsHuman', 'explicit']);
 
 /** The structured output the check model returns. */
 const CHECK_SCHEMA = Object.freeze({
@@ -75,9 +79,10 @@ const CHECK_SCHEMA = Object.freeze({
     isSupportQuestion: { type: 'boolean' },
     answerable: { type: 'boolean' },
     needsHuman: { type: 'boolean' },
-    explicit: { type: 'boolean' }
+    explicit: { type: 'boolean' },
+    title: { type: 'string' }
   },
-  required: ['isSupportQuestion', 'answerable', 'needsHuman', 'explicit'],
+  required: [...CHECK_FLAGS, 'title'],
   additionalProperties: false
 });
 
@@ -306,5 +311,5 @@ const imageReadContent = (images) => images.flatMap(({ url }, at) => [
 module.exports = {
   IMAGE_READ_SCHEMA, IMAGE_READ_SYSTEM, imageReadContent, readingBlocks, withReadings,
   NOTE_MAX_CHARS, NOTE_SCHEMA, NOTE_SYSTEM, noteContent, pastAnswerBlock,
-  ANSWER_SCHEMA, CHECK_SCHEMA, CHECK_SYSTEM, FIXED_REPLIES, answerSystemPrompt, checkContent, questionContent, quotePlayer
+  ANSWER_SCHEMA, CHECK_FLAGS, CHECK_SCHEMA, CHECK_SYSTEM, FIXED_REPLIES, answerSystemPrompt, checkContent, questionContent, quotePlayer
 };

@@ -5,6 +5,7 @@ const DiscordNote = require('../models/DiscordNote');
 const DiscordReaction = require('../models/DiscordReaction');
 const DiscordBotData = require('../models/DiscordBotData');
 const DiscordPair = require('../models/DiscordPair');
+const DiscordThread = require('../models/DiscordThread');
 const { conversationOf } = require('./conversations');
 const DiscordLimit = require('../models/DiscordLimit');
 const { MODEL_ROLES } = require('../config/discordBot');
@@ -12,9 +13,9 @@ const { ceilingPaused, liftCeiling } = require('./ceiling');
 const { LIMIT_EMOJI, overLimit } = require('./limits');
 const { hasReadings, isEmptyRow, keptReadings, readImages, withTranscription } = require('./images');
 const {
-  ANSWER_SCHEMA, CHECK_SCHEMA, CHECK_SYSTEM, FIXED_REPLIES, answerSystemPrompt, checkContent, questionContent
+  ANSWER_SCHEMA, CHECK_FLAGS, CHECK_SCHEMA, CHECK_SYSTEM, FIXED_REPLIES, answerSystemPrompt, checkContent, questionContent
 } = require('./persona');
-const { isTooShort, splitReply, stripWikiLinks } = require('./text');
+const { isTooShort, readMoreLine, splitReply, stripWikiLinks, threadName } = require('./text');
 const { GUIDE_HITS, guideIndexOf } = require('./guideSearch');
 const { GUIDE_TOOL_ROUNDS, READ_GUIDE_TOOL, createGuideTool, isGuideSection, sectionBlock } = require('./guideTools');
 const {
@@ -30,6 +31,8 @@ const FORGET_COMMAND = 'forget-me';
 const ANSWER_MAX_TOKENS = 1500;
 const CHECK_MAX_TOKENS = 200;
 
+/** A thread archives after 3 quiet days (Q13). */
+const AUTO_ARCHIVE_MINUTES = 4320;
 
 /** What the answer model may read of a conversation: the bot's posts, and player messages a check found clean. */
 const isScreenedClean = ({ role, screen }) => role !== 'player' || screen === 'clean';
@@ -57,12 +60,17 @@ const NO_EMBEDDER = Object.freeze({ model: null, embed: async () => null });
  * - `{ type: 'reconcile', channelId, seenIds, from, until }`: a history read after a fresh connect saw `seenIds`
  *   in a channel or thread from `from` (ISO, inclusive; null from its first row) to `until` (ISO, exclusive), so
  *   every other logged message of that span was deleted
+ * - `{ type: 'thread', id, parentId, creatorId, starter, name, archived }`: a thread was created, changed, or read
+ *   from Discord; `starter` is the message it was started on, `{ authorId, isBot }`, or null for none
+ * - `{ type: 'threadDelete', id }`
  * - `{ type: 'reaction', messageId, userId, userIsBot, emoji, added }`
  * - `{ type: 'reactionClear', messageId, emoji }`; `emoji` null clears every reaction
  * - `{ type: 'command', name, subcommand, userId, isAdmin }`
  *
  * Actions:
- * - `{ type: 'reply', channelId, messageId, playerId, parts, mentionUserId }`
+ * - `{ type: 'openThread', channelId, messageId, playerId, name }`: before the reply that goes in it
+ * - `{ type: 'reply', channelId, messageId, threadId, playerId, parts, mentionUserId }`; `channelId` is where the
+ *   message is, and `threadId` the thread that gets the reply to a channel message, or null
  * - `{ type: 'react', channelId, messageId, emoji }`
  * - `{ type: 'commandReply', content }`
  *
@@ -84,6 +92,7 @@ const createBotCore = ({
   let selfId = null;
   let liveSince = null;
   let fetchImages = null;
+  let fetchThread = null;
   const past = createPastAnswers({ embedder });
   const notes = createNoteKeeper({ settings, model, alert, now, log, schedule, cancel });
 
@@ -94,7 +103,7 @@ const createBotCore = ({
     const tail = [link, mentionUserId ? `<@${mentionUserId}>` : ''].filter(Boolean).join('\n');
 
     return [{
-      type: 'reply', channelId: event.channelId, messageId: event.id, playerId: event.authorId,
+      type: 'reply', channelId: event.channelId, messageId: event.id, threadId: null, playerId: event.authorId,
       parts: splitReply(reply, { tail }), mentionUserId
     }];
   };
@@ -134,7 +143,7 @@ const createBotCore = ({
     }
     record(event, 'check', modelId, result, config.prices[modelId]);
     const verdict = result.output;
-    if (!verdict || CHECK_SCHEMA.required.some((field) => typeof verdict[field] !== 'boolean')) {
+    if (!verdict || CHECK_FLAGS.some((field) => typeof verdict[field] !== 'boolean')) {
       log('Discord bot: the check returned no verdict.');
       return null;
     }
@@ -175,8 +184,7 @@ const createBotCore = ({
     const handoff = result.output?.handoff === true;
     const [sectionId] = typeof result.output?.sectionId === 'string' ? index.resolve(result.output.sectionId) : [];
     const section = sectionId ? index.get(sectionId) : null;
-    // Angle brackets keep Discord from showing an embed for the link.
-    const link = isGuideSection(section) ? `<${section.wikiUrl}>` : '';
+    const link = isGuideSection(section) ? readMoreLine(section) : '';
     if (!reply && !link) return handoff ? callUser(event, 'handoff', config.userId) : { actions: [] };
 
     return {
@@ -189,7 +197,7 @@ const createBotCore = ({
   const callUser = (event, kind, userId) => ({
     kind,
     actions: [{
-      type: 'reply', channelId: event.channelId, messageId: event.id, playerId: event.authorId,
+      type: 'reply', channelId: event.channelId, messageId: event.id, threadId: null, playerId: event.authorId,
       parts: [`${FIXED_REPLIES[kind]} <@${userId}>`], mentionUserId: userId
     }]
   });
@@ -418,15 +426,96 @@ const createBotCore = ({
     if (ceilingPaused(now(), config.dailyCeiling, alert) || !verdict) return { actions: [] };
     if (verdict.explicit) return callUser(event, 'decline', config.userId);
     if (!verdict.isSupportQuestion) return { actions: [] };
-    if (verdict.needsHuman || !verdict.answerable) return callUser(event, 'handoff', config.userId);
+    const routed = verdict.needsHuman || !verdict.answerable
+      ? callUser(event, 'handoff', config.userId)
+      : await answer(event, text, config, pack, found, earlier, transcription);
 
-    return answer(event, text, config, pack, found, earlier, transcription);
+    return { ...routed, title: verdict.title };
   };
 
-  const onMessage = async (event) => {
+  /** The routed actions where they go: a channel message's post goes in its thread, opened first when it has none (Q1). */
+  const placed = (event, joinedId, { actions, title }) => {
+    if (event.parentId !== null || actions.length === 0) return actions;
+    // A thread deleted while the models ran is no place for the post.
+    const threadId = joinedId !== null && DiscordThread.get(joinedId) ? joinedId : event.id;
+    const inThread = actions.map((action) => ({ ...action, threadId }));
+    if (DiscordThread.get(threadId)) return inThread;
+
+    return [
+      { type: 'openThread', channelId: event.channelId, messageId: event.id, playerId: event.authorId, name: threadName(title) },
+      ...inThread
+    ];
+  };
+
+  /**
+   * The player a thread belongs to, or null: the author of the message it was started on, or its creator. On a
+   * post of the bot's, the player that post was for; on another bot's message, the creator. Never the user.
+   */
+  const askerOf = ({ id, creatorId, starter }, userId) => {
+    const own = starter?.authorId === selfId ? DiscordReply.get(id)?.playerId : undefined;
+    const asker = own ?? (starter && !starter.isBot ? starter.authorId : creatorId);
+
+    return asker === userId || asker === selfId ? null : asker;
+  };
+
+  const onThread = (event) => {
+    const config = settings();
+    if (event.parentId === null || event.parentId !== config.channelId) return [];
+    // While disabled, only a thread stored before changes.
+    if (!config.enabled && !DiscordThread.get(event.id)) return [];
+    DiscordThread.save({
+      threadId: event.id, askerId: askerOf(event, config.userId), title: event.name, archived: event.archived, createdAt: now().toISOString()
+    });
+
+    return [];
+  };
+
+  /** The stored thread a message is in, learned from Discord when no event told of it. */
+  const threadOf = async ({ channelId }) => {
+    const known = DiscordThread.get(channelId);
+    if (known || !fetchThread) return known;
+    try {
+      onThread(await fetchThread(channelId));
+    } catch (error) {
+      log(`Discord bot: could not read a thread (${error.message}).`);
+    }
+
+    return DiscordThread.get(channelId);
+  };
+
+  /** The thread a channel message belongs to because it came before the bot's first post there, kept on its log row. */
+  const joinThread = (event) => {
+    const threadId = event.parentId === null ? DiscordThread.openAt(event.authorId, event.id) : null;
+    if (threadId !== null) DiscordHelpLog.setThread(event.id, threadId);
+
+    return threadId;
+  };
+
+  const turns = new Map();
+
+  /** Run a player's messages one at a time, in the order they came. */
+  const inTurn = (playerId, run) => {
+    const turn = (turns.get(playerId) ?? Promise.resolve()).then(run);
+    const ended = turn.catch(() => {}).then(() => {
+      if (turns.get(playerId) === ended) turns.delete(playerId);
+    });
+    turns.set(playerId, ended);
+
+    return turn;
+  };
+
+  /** Messages that wait for their player's turn, by id: an edit meanwhile updates them. */
+  const waiting = new Map();
+
+  const onMessage = async (event, post) => {
     const config = settings();
     if (!config.enabled || !inHelp(event, config.channelId)) return [];
     if (event.authorIsBot || event.authorId === selfId) return [];
+    // While the gateway is down, and anything a resume replays, was missed: never answered late.
+    const missed = event.missed === true || liveSince === null || event.createdAt < liveSince;
+    // Logged when it was posted, and erased since.
+    const lastForget = missed ? DiscordBotData.lastForget() : null;
+    if (lastForget !== null && event.createdAt <= Date.parse(lastForget)) return [];
     DiscordHelpLog.record({
       messageId: event.id,
       channelId: event.channelId,
@@ -459,13 +548,37 @@ const createBotCore = ({
       // The user's messages hold conversations and teach; the bot never answers them.
       return [];
     }
-    if (event.missed === true) return [];
-    // While the gateway is down, and anything a resume replays, was missed: never answered late.
-    if (liveSince === null || event.createdAt < liveSince) return [];
+    if (missed) {
+      // The player's message before it may still be on its way to a thread.
+      return inTurn(event.authorId, async () => {
+        joinThread(event);
+        return [];
+      });
+    }
+    waiting.set(event.id, event);
+
+    return inTurn(event.authorId, async () => {
+      const thread = event.parentId === null ? null : await threadOf(event);
+      const latest = waiting.get(event.id);
+      waiting.delete(event.id);
+      const actions = await answerMessage(latest, thread);
+      await post(actions);
+
+      return actions;
+    });
+  };
+
+  /** Answer one player message, in its turn. `thread` is the stored thread it is in, if any. */
+  const answerMessage = async (event, thread) => {
+    const config = settings();
+    // Switched off, or the message deleted, while it waited.
+    if (!config.enabled || !DiscordHelpLog.get(event.id)) return [];
+    if (event.parentId !== null && !thread?.askerId) return [];
+    const joinedId = joinThread(event);
     // A readable image passes the short-message bar (Q2).
     const textPasses = !isTooShort(event.content);
     if (!textPasses && !(event.images?.length > 0)) return [];
-    const conversation = conversationOf(event, config.userId);
+    const conversation = conversationOf(event, config.userId, thread?.askerId === event.authorId ? thread.threadId : joinedId);
     if (conversation?.held) return [];
     const pack = helpPack();
     if (!pack || config.paused) return [];
@@ -494,7 +607,7 @@ const createBotCore = ({
     }
     if (routed.actions.length > 0) notes.touch(event.authorId);
 
-    return routed.actions;
+    return placed(event, joinedId, routed);
   };
 
   const commandReply = (content) => [{ type: 'commandReply', content }];
@@ -523,7 +636,7 @@ const createBotCore = ({
     if (event.userId === userId) return commandReply("Your #help replies are the operator's, so they stay.");
     notes.forget(event.userId);
     try {
-      DiscordBotData.forgetPlayer(event.userId, userId);
+      DiscordBotData.forgetPlayer(event.userId, userId, now().toISOString());
     } catch (error) {
       log(`Discord bot: /${FORGET_COMMAND} failed (${error.message}).`);
       return commandReply('Something went wrong, and nothing was deleted. Please try again later.');
@@ -558,11 +671,13 @@ const createBotCore = ({
     /**
      * The gateway is live as of `at`, as the bot account `id`. `fetch` is `({ channelId, messageId })` → the
      * message's `{ images, moreImages }`, or null when Discord will never return it; it throws on an error that may pass.
+     * `fetchThread` is `(threadId)` → its `thread` event, and throws when Discord does not return it.
      */
-    connected: ({ id, at, fetch = null }) => {
+    connected: ({ id, at, fetch = null, fetchThread: readThread = null }) => {
       selfId = id;
       liveSince = at;
       fetchImages = fetch;
+      fetchThread = readThread;
     },
 
     /** The gateway dropped. A resume replays missed events before it reports, so nothing is answered until `connected`. */
@@ -584,16 +699,24 @@ const createBotCore = ({
 
     /**
      * @param {Object} event - A normalized event
-     * @returns {Promise<Object[]>} The actions to perform
+     * @param {Function} [post] - `(actions)` performs a message's actions. The player's next message waits for it,
+     *   so that message sees the thread and the posts it made
+     * @returns {Promise<Object[]>} The actions to perform, or the ones `post` performed
      */
-    handle: async (event) => {
-      if (event.type === 'message') return onMessage(event);
+    handle: async (event, post = async () => {}) => {
+      if (event.type === 'message') return onMessage(event, post);
+      if (event.type === 'thread') return onThread(event);
       if (event.type === 'command') return onCommand(event);
       if (event.type === 'reaction' || event.type === 'reactionClear') return onReaction(event);
       // Only logged messages change, whatever the setting says now.
       if (event.type === 'edit') {
         const attached = attachedOf(event);
         if (reading.has(event.id)) reading.set(event.id, attached);
+        if (waiting.has(event.id)) {
+          waiting.set(event.id, {
+            ...waiting.get(event.id), content: event.content, images: event.images ?? [], moreImages: event.moreImages ?? 0
+          });
+        }
         DiscordHelpLog.edit(event.id, event.content, (stored) => keptReadings(stored, attached));
         await past.reembed(event.id);
         // An edited pair question waits for a new check.
@@ -601,6 +724,7 @@ const createBotCore = ({
       }
       // A deleted message leaves its pairs too (Q38).
       if (event.type === 'delete') DiscordBotData.forgetMessages(event.ids);
+      if (event.type === 'threadDelete') DiscordBotData.forgetThread(event.id);
       if (event.type === 'reconcile') DiscordBotData.forgetMissing(event);
 
       return [];
@@ -611,20 +735,25 @@ const createBotCore = ({
 /**
  * Perform a core's actions through a Discord port.
  *
- * Every post may ping only the user the action names, and never the player it replies to.
+ * Every post may ping only the user the action names, and never the player it replies to. A reply that cannot
+ * go in its thread is posted in the channel, on the message.
  *
  * @param {Object[]} actions - From `handle`
  * @param {Object} port
  * @param {Function} port.reply - `({ channelId, messageId, content, allowedMentions })` → the posted message id
  * @param {Function} port.send - `({ channelId, content, allowedMentions })` → the posted message id
+ * @param {Function} [port.openThread] - `({ channelId, messageId, name, autoArchiveMinutes })` starts a thread on a
+ *   message, and returns when the message has one already
  * @param {Function} [port.react] - `({ channelId, messageId, emoji })` reacts to a message
  * @param {Function} [port.respond] - `({ content })` answers the slash command
  * @param {Object} [options]
  * @param {string} [options.botId] - The bot account, which the #help log names as the author of each post; a
  *   reply action needs it
  * @param {Function} [options.now] - Returns the current Date
+ * @param {Function} [options.log] - Receives error lines
  */
-const perform = async (actions, port, { botId, now = () => new Date() } = {}) => {
+const perform = async (actions, port, { botId, now = () => new Date(), log = console.error } = {}) => {
+  const unopened = new Set();
   for (const action of actions) {
     if (action.type === 'commandReply') {
       await port.respond({ content: action.content });
@@ -634,16 +763,38 @@ const perform = async (actions, port, { botId, now = () => new Date() } = {}) =>
       await port.react({ channelId: action.channelId, messageId: action.messageId, emoji: action.emoji });
       continue;
     }
+    if (action.type === 'openThread') {
+      const { channelId, messageId, playerId, name } = action;
+      try {
+        await port.openThread({ channelId, messageId, name, autoArchiveMinutes: AUTO_ARCHIVE_MINUTES });
+        DiscordThread.save({ threadId: messageId, askerId: playerId, title: name, archived: false, createdAt: now().toISOString() });
+      } catch (error) {
+        log(`Discord bot: could not open a thread, so the reply goes in the channel (${error.message}).`);
+        unopened.add(messageId);
+      }
+      continue;
+    }
     if (action.type !== 'reply') continue;
     const allowedMentions = { parse: [], users: action.mentionUserId ? [action.mentionUserId] : [], repliedUser: false };
+    let threadId = unopened.has(action.threadId) ? null : action.threadId;
     for (const [index, content] of action.parts.entries()) {
-      const posted = index === 0
+      let posted = null;
+      if (index === 0 && threadId !== null) {
+        try {
+          // Discord takes no reply reference across channels.
+          posted = await port.send({ channelId: threadId, content, allowedMentions });
+        } catch (error) {
+          log(`Discord bot: could not post in a thread, so the reply goes in the channel (${error.message}).`);
+          threadId = null;
+        }
+      }
+      posted ??= index === 0
         ? await port.reply({ channelId: action.channelId, messageId: action.messageId, content, allowedMentions })
-        : await port.send({ channelId: action.channelId, content, allowedMentions });
+        : await port.send({ channelId: threadId ?? action.channelId, content, allowedMentions });
       const createdAt = now().toISOString();
       DiscordReply.record({
         messageId: posted,
-        channelId: action.channelId,
+        channelId: threadId ?? action.channelId,
         playerMessageId: action.messageId,
         playerId: action.playerId,
         part: index + 1,
@@ -651,10 +802,10 @@ const perform = async (actions, port, { botId, now = () => new Date() } = {}) =>
       });
       DiscordHelpLog.record({
         messageId: posted,
-        channelId: action.channelId,
+        channelId: threadId ?? action.channelId,
         authorId: botId,
         content,
-        replyTo: index === 0 ? action.messageId : null,
+        replyTo: index === 0 && threadId === null ? action.messageId : null,
         createdAt
       });
     }

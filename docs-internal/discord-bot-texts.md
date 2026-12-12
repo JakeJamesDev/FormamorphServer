@@ -6,7 +6,7 @@ Copy-ready texts for the Discord help bot. Post them once the bot is live and th
 
 ```text
 🤖 **Morphie is an AI help bot.**
-Morphie answers questions here in #help from the Formamorph guide and from past answers. It can be wrong. When it isn't sure, it calls Jake in.
+Ask here in #help. Morphie answers in a thread on your message, from the Formamorph guide and from past answers. Keep writing in the thread if you need more help. It can be wrong. When it isn't sure, it calls Jake in.
 
 📝 **What it keeps:** the bot logs the messages in #help and keeps a short note about each person it helps. Both go after 180 days. Jake's replies, and the questions they answer, are kept with no end date to help with the same question later.
 

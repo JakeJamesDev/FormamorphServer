@@ -77,10 +77,24 @@ shares the checkout, the env file, the database and the `settings` table with th
 | ⏸️ Pause or resume | `/morphie pause`, `/morphie resume` in Discord, Administrator only. The pause is the setting's `paused`, so it survives a restart. |
 | 💸 Daily ceiling | When the UTC day's spend reaches `dailyCeiling`, the bot stops answering and the admins get one alert. It clears at 00:00 UTC; `/morphie resume` lifts it for the rest of the day. |
 | 🧾 Spend | One `discord_usage` row per answer, with the tokens of every tool round, and `cost_micros` at the setting's prices. |
-| 🔎 Guide search | Each question gets the top 5 guide sections by keywords and MiniLM vectors. Sonnet can read more, and the release notes, through its one read-only tool, `read_guide`, for up to 3 rounds. The answer ends with one wiki link, wrapped in `<>` so Discord shows no embed. |
+| 🔎 Guide search | Each question gets the top 5 guide sections by keywords and MiniLM vectors. Sonnet can read more, and the release notes, through its one read-only tool, `read_guide`, for up to 3 rounds. The answer ends with one named wiki link, `📖 Read more: [section heading](<url>)`. The bot writes that line, and the `<>` stops the embed. |
+| 🧵 Threads | Each post about a channel message goes in a public thread. It opens on the player's first message, and messages sent before the bot's first post there join it. The check names the thread after the problem. The player keeps asking in the thread, with no time limit. When a thread cannot open, the bot replies in the channel and logs `could not open a thread`. |
 | 🚦 Worth-answering check | Haiku reads each message first. Small talk gets silence. A question that needs a person, or that the guide misses, gets a fixed "not sure" reply that mentions `userId`; explicit story text gets a fixed decline with the same mention. Only the rest reaches Sonnet. |
 | ⏳ Player limits | `limits.perHour` and `limits.perDay` replies per player, per UTC clock hour and UTC day. Over a limit, the bot reacts ⏳ once per window and stays quiet. An image-only message gets one request for the error text per 10 minutes. |
-| 🔌 Reconnects | A message sent while the gateway was down, or replayed by a resume, is never answered. |
+| 🔌 Reconnects | A message sent while the gateway was down, or replayed by a resume, is logged and never answered. One from before the newest `/forget-me` is not logged, so no erased message comes back. |
+
+**Permissions in #help.** Morphie's role needs these on the channel:
+
+| Permission | Why |
+|---|---|
+| View Channel | She gets no messages without it. |
+| Read Message History | She reads missed messages after a reconnect, and the message a thread was started on. |
+| Create Public Threads | She opens a thread for each answer. |
+| Send Messages in Threads | She answers in the thread. |
+| Send Messages | She answers in the channel when a thread cannot open. |
+| Add Reactions | She reacts ⏳ when a player is over a limit. |
+
+She does not need Manage Messages or Manage Threads.
 
 **Create the unit (once).** Match the node path to the API's: `systemctl cat formamorph-api | grep ExecStart`.
 

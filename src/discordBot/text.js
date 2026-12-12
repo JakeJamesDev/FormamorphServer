@@ -103,4 +103,41 @@ const stripWikiLinks = (text, base) => {
     .replace(/[ \t]+$/gm, '');
 };
 
-module.exports = { isTooShort, splitReply, stripWikiLinks };
+/** The longest thread name the bot gives. */
+const THREAD_NAME_LIMIT = 60;
+
+/** The thread name when the check gave no usable title. */
+const FIXED_THREAD_NAME = 'Help from Morphie';
+
+const LINK = /\w+:\/\/|\bwww\.|\bdiscord\.gg\b/i;
+const NAMES_SOMEONE = /<(?:[@#]|a?:\w+:)|(?:^|\s)@\S/;
+
+/**
+ * A thread's name from the check's title: one line, cut at a word. A title with no words, a mention or a link
+ * gives the fixed name.
+ *
+ * @param {*} title
+ * @returns {string}
+ */
+const threadName = (title) => {
+  const line = typeof title === 'string' ? title.replace(/\s+/g, ' ').trim() : '';
+  if (!/[\p{L}\p{N}]/u.test(line) || LINK.test(line) || NAMES_SOMEONE.test(line)) return FIXED_THREAD_NAME;
+
+  // A cut inside an emoji leaves half of it.
+  return cutAt(line, THREAD_NAME_LIMIT).replace(/[\uD800-\uDBFF]$/, '');
+};
+
+/**
+ * The line that links a guide section by its heading. Square brackets in a heading would end the link text
+ * early, so they become round ones. Angle brackets keep Discord from showing an embed.
+ *
+ * @param {{ heading?: string, label?: string, wikiUrl: string }} section
+ * @returns {string}
+ */
+const readMoreLine = ({ heading, label, wikiUrl }) => {
+  const text = String(heading || label || 'the guide').replace(/\[/g, '(').replace(/\]/g, ')').replace(/[\\*_`~|]/g, '\\$&');
+
+  return `📖 Read more: [${text}](<${wikiUrl}>)`;
+};
+
+module.exports = { FIXED_THREAD_NAME, THREAD_NAME_LIMIT, isTooShort, readMoreLine, splitReply, stripWikiLinks, threadName };

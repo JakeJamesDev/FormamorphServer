@@ -5,6 +5,7 @@ const require = createRequire(import.meta.url);
 const Database = require('better-sqlite3');
 const step = require('../src/schema/steps/discordScreen');
 const transcriptionStep = require('../src/schema/steps/discordTranscription');
+const threadIdStep = require('../src/schema/steps/discordThreadId');
 const owedStep = require('../src/schema/steps/discordImageReadOwed');
 
 /** The #help log and reply counts as a live server holds them before the check's verdict had a column. */
@@ -57,6 +58,18 @@ describe('the discordImageReadOwed step', () => {
     expect(owedStep.apply(database)).toBe(true);
     expect(database.prepare('SELECT image_read_owed FROM discord_help_log').get()).toEqual({ image_read_owed: null });
     expect(owedStep.apply(database)).toBe(false);
+  });
+});
+
+describe('the discordThreadId step', () => {
+  it('adds an unset thread to each logged message, once', () => {
+    const database = new Database(':memory:');
+    database.exec(LEGACY_SQL);
+    database.prepare("INSERT INTO discord_help_log VALUES ('m', 'c', 'p', 'text', NULL, '2026-12-01')").run();
+
+    expect(threadIdStep.apply(database)).toBe(true);
+    expect(database.prepare('SELECT thread_id FROM discord_help_log').get()).toEqual({ thread_id: null });
+    expect(threadIdStep.apply(database)).toBe(false);
   });
 });
 
