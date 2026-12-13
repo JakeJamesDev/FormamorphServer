@@ -256,7 +256,13 @@ const createBotCore = ({
     const [sectionId] = typeof result.output?.sectionId === 'string' ? index.resolve(result.output.sectionId) : [];
     const section = sectionId ? index.get(sectionId) : null;
     const link = isGuideSection(section) ? readMoreLine(section) : '';
-    if (!reply && !link) return handoff ? callUser(event, 'handoff', { userId, pingPlayer }) : { actions: [] };
+    if (!reply && !link) {
+      if (!handoff) {
+        const problem = result.output ? 'an empty reply' : 'nothing usable';
+        log(`Discord bot: the answer call returned ${problem} (${result.stopReason ?? 'no stop reason'}).`);
+      }
+      return callUser(event, 'handoff', { userId, pingPlayer });
+    }
     const kind = handoff ? 'handoff' : 'answer';
     const actions = replyAction(event, kind, reply, { link, mentionUserId: handoff ? userId : null, pingPlayer });
     const sources = { ...tools.answersUsed(result.output.pastAnswerIds), sectionId: link ? section.id : null };

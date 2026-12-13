@@ -85,7 +85,7 @@ const fakeModel = (
 const CONNECTED_AT = Date.parse('2026-12-10T12:00:00.000Z');
 let clock;
 
-const makeCore = ({ model = fakeModel(), pack = PACK, alerts = [] } = {}) => {
+const makeCore = ({ model = fakeModel(), pack = PACK, alerts = [], logs = [] } = {}) => {
   const core = createBotCore({
     settings: () => Setting.get(DISCORD_BOT),
     writeSettings: (value) => Setting.set(DISCORD_BOT, value),
@@ -93,10 +93,10 @@ const makeCore = ({ model = fakeModel(), pack = PACK, alerts = [] } = {}) => {
     model,
     alert: async (alert) => { alerts.push(alert); },
     now: () => clock,
-    log: () => {}
+    log: (line) => { logs.push(line); }
   });
   core.connected({ id: BOT, at: CONNECTED_AT });
-  return { core, model, alerts };
+  return { core, model, alerts, logs };
 };
 
 let nextId = 1;
@@ -202,14 +202,10 @@ describe('which messages the core answers', () => {
     expect(model.answers).toHaveLength(1);
   });
 
-  it('stays silent when the answer call fails or its output does not parse', async () => {
+  it('stays silent when the answer call fails', async () => {
     const failing = makeCore({ model: fakeModel(() => new Error('overloaded')) });
     expect(await failing.core.handle(message())).toEqual([]);
     expect(usageRows().map((row) => row.kind)).toEqual(['check']);
-
-    const garbled = makeCore({ model: fakeModel(() => ({ output: null })) });
-    expect(await garbled.core.handle(message())).toEqual([]);
-    expect(usageRows().map((row) => row.kind)).toEqual(['check', 'check', 'answer']);
   });
 });
 
@@ -267,6 +263,19 @@ describe('a handoff', () => {
     const { core } = makeCore({ model: fakeModel(() => ({ output: { reply: '  ', handoff: true, sectionId: null } })) });
 
     expect(repliesIn(await core.handle(message()))[0]).toMatchObject({ parts: [`${FIXED_REPLIES.handoff} <@${USER}>`], mentionUserId: USER });
+  });
+
+  it.each([
+    ['does not parse', { output: null, stopReason: 'end_turn' }, 'nothing usable (end_turn)'],
+    ['is a refusal', { output: null, stopReason: 'refusal' }, 'nothing usable (refusal)'],
+    ['has no reply', { output: { reply: ' ', handoff: false, sectionId: null }, stopReason: 'end_turn' }, 'an empty reply (end_turn)']
+  ])('is posted, and the reason logged, when the output %s', async (_, result, reason) => {
+    const { core, logs } = makeCore({ model: fakeModel(() => result) });
+    const [reply] = repliesIn(await core.handle(message()));
+
+    expect(reply).toMatchObject({ kind: 'handoff', parts: [`${FIXED_REPLIES.handoff} <@${USER}>`], mentionUserId: USER });
+    expect(logs).toEqual([`Discord bot: the answer call returned ${reason}.`]);
+    expect(usageRows().map((row) => row.kind)).toEqual(['check', 'answer']);
   });
 
   it('pings nobody on a plain answer, whatever the model wrote', async () => {
