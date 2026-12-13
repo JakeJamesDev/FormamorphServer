@@ -88,7 +88,7 @@ const PROMPT_TYPE_HEADER = 'X-Formamorph-Prompt-Type';
 
 /** Every prompt type a usage row can record. */
 const PROMPT_TYPES = Object.freeze([
-  'narration', 'narratedMove',
+  'narration', 'moveCheck', 'narratedMove',
   'thinking', 'director', 'character', 'storyboard',
   'choices',
   'statUpdates', 'locationChange', 'entityLocation', 'discoverEntity', 'timePassed', 'openingTime', 'weather', 'sceneTags',
