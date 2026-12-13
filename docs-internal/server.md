@@ -1743,6 +1743,14 @@ The scheduled task in the Claude desktop app, weekly on Monday at 06:00 local, b
 
 ## Deploy log
 
+- **2026-12-12** — deployed `1feedad`: Morphie answers in threads (Discord Bot Threads, tickets 01–08 plus the
+  close-review fixes). Tests: 5623 pass, 52 s wall. New tables and columns only, so a rollback needs no restore; backup
+  `backups/pre-deploy-7d1aeed-2026-12-13T00-41-44.270Z.db` (integrity ok). No new env key. The bot was stopped
+  first, and started only after the Privacy Policy was published with no re-accept: the dry run's `-` lines all
+  matched the git diff, the write printed `published acceptance_version=9`, and the public route serves the
+  12 December date line. Both units active, `NRestarts=0`, `/api/events/active` 200. Morphie reconnected, read
+  #help history and registered `/ignore-me`. `staffChannelId` was not set at the deploy.
+
 - **2026-12-11** — deployed `7d1aeed`: the Discord bot reads images in #help (Discord Bot Images, tickets
   01–03 plus two follow-ups). Tests: 5140 pass, 60 s wall. Two additive help-log columns (`transcription`,
   `image_read_owed`); backup `backups/pre-deploy-7d69a9b-2026-12-11T11-05-41.306Z.db` (integrity ok). Both

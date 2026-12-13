@@ -1,7 +1,7 @@
 # Spec: Discord Bot Threads
 
 Status: done
-Status note: Closed 2026-12-12. Tickets 01–08; last landing 65b30b1. The prompts were tried on the real models with made-up threads (07c2980). Review: spec text corrected; its gaps are fixed in 48a8934 and fda88ef. Gates green on 2026-12-12: 5,623 tests in 52 s. Not deployed.
+Status note: Closed 2026-12-12. Tickets 01–08; last landing 65b30b1. The prompts were tried on the real models with made-up threads (07c2980). Review: spec text corrected; its gaps are fixed in 48a8934 and fda88ef. Gates green on 2026-12-12: 5,623 tests in 52 s. Deployed 2026-12-12 as 1feedad.
 Spec session: discord-bot-threads — spec
 
 Server work, plus the privacy page mirror on the landing site. Follows the closed Discord Help Bot and Discord Bot Images specs (`discord-help-bot` and `discord-bot-images` in the formamorph repo) and uses their words (check, screen, pair, past answer, note, hand-off, operator). Q-numbers here are this spec's own. "HB-Q" names a ruling of the Discord Help Bot spec.
