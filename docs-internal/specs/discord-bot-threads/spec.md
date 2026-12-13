@@ -1,6 +1,7 @@
 # Spec: Discord Bot Threads
 
-Status: ready-for-agent
+Status: done
+Status note: Closed 2026-12-12. Tickets 01–08; last landing 65b30b1. The prompts were tried on the real models with made-up threads (07c2980). Review: spec text corrected; its gaps are fixed in 48a8934 and fda88ef. Gates green on 2026-12-12: 5,623 tests in 52 s. Not deployed.
 Spec session: discord-bot-threads — spec
 
 Server work, plus the privacy page mirror on the landing site. Follows the closed Discord Help Bot and Discord Bot Images specs (`discord-help-bot` and `discord-bot-images` in the formamorph repo) and uses their words (check, screen, pair, past answer, note, hand-off, operator). Q-numbers here are this spec's own. "HB-Q" names a ruling of the Discord Help Bot spec.
@@ -172,7 +173,7 @@ These change the Discord Help Bot spec: HB-Q6 (inline replies), HB-Q13 and HB-Q4
 - Each button's id holds only its action. The message it sits on says the rest, so buttons work after a restart.
 - A press is a new core event with the message, the member and the action. It must be acknowledged within Discord's 3 seconds, so the button row updates first and any model call runs after.
 - Pressing your own rating again takes it back. Pressing the other one moves it. A rating is stored per answer, not per message part. An answer in several parts carries its buttons on the last part.
-- Mark solved is a toggle for the asker and the operator. A second press reopens the thread.
+- Mark solved is a toggle for the asker and the operator. A second press reopens the thread. The button has two ids, `solve` and `reopen`, so a press on an outdated button does what its words say.
 - When she posts again in a thread, Mark solved moves to the new post.
 - An edit event for one of her own posts is ignored, so a button update never touches the logged answer.
 - The button row, from the prototype (`style` 2 is gray, 3 is green):
@@ -181,7 +182,7 @@ These change the Discord Help Bot spec: HB-Q6 (inline replies), HB-Q13 and HB-Q4
   row(
     button('up', '👍', up > 0 ? String(up) : ''),
     button('down', '👎', down > 0 ? String(down) : ''),
-    button('solved', '✅', solved ? 'Solved' : 'Mark solved', solved ? 3 : 2)
+    button(solved ? 'reopen' : 'solve', '✅', solved ? 'Solved' : 'Mark solved', solved ? 3 : 2)
   )
   ```
 
@@ -189,7 +190,7 @@ These change the Discord Help Bot spec: HB-Q6 (inline replies), HB-Q13 and HB-Q4
 
 - **Judging.** The bot's hourly run takes each thread whose last post is at least 24 hours old and has posts that no judgment covered. It judges a thread that the operator posted in, or that has a 👍 from the asker or the operator on one of its answers (Q11). A 👍 that arrives after the last judgment makes the thread due again.
 - **Forcing.** Mark solved by the asker or the operator, or the operator's ✅ on the question or any post in the thread, sets her ✅ at once and skips the judgment of solved.
-- **The summary call.** The check model gets the question and the newest 100 posts, labeled and numbered. It returns `{ solved, question, answer, sources }`, where `sources` are the numbers of the posts it used. The operator's word is final in it. The text holds no member names. Usage is recorded as kind `note`, so the kind list does not change.
+- **The summary call.** The check model gets the question and the newest 100 posts, labeled and numbered. It returns `{ solved, stillBroken, question, answer, sources }`, where `stillBroken` says that a later post reports the problem again, and `sources` are the numbers of the posts it used. The operator's word is final in it. The text holds no member names. Usage is recorded as kind `note`, so the kind list does not change.
 - **States.** A saved answer is one of three. Only the first is searchable.
 
   | State | How it gets there |
@@ -253,7 +254,7 @@ These change the Discord Help Bot spec: HB-Q6 (inline replies), HB-Q13 and HB-Q4
 - New tables: ignored players, threads (asker, title, hand-off mark, solved state, archive state, how far it was judged), saved answers (thread, texts, vectors, state, whether the operator decided it, staff post id, whether an operator post was used), their sources (message id, channel id and author id), what each answer used, and staff posts still to delete.
 - The #help log gains a nullable thread id for a channel message that belongs to a thread. The existing reactions table stores ratings, one per member and answer.
 - It is a schema change, so the API and the bot deploy together.
-- **Deletion (Q18)** deletes the stored text, its vectors and its sources in the same transaction as the post's own rows. It needs no model, so it also works while the bot is paused or over the ceiling. The thread can be saved again only after a new operator post or a forced solve. If the operator had rejected the answer, the thread keeps that decision, and the asker's forced solve saves nothing.
+- **Deletion (Q18)** deletes the stored text, its vectors and its sources in the same transaction as the post's own rows. It needs no model, so it also works while the bot is paused or over the ceiling. The thread can be saved again only after a new operator post or a forced solve. An operator post that came before the deletion, and that no judgment or rejection covered yet, counts as a new one. Deleting the question alone leaves its thread open, and everything goes on there. If the operator had rejected the answer, the thread keeps that decision, and the asker's forced solve saves nothing.
 - **Edits (Q18)** clear the stored text in the same way and show "Being rewritten" on the staff post. The hourly run writes the new text.
   - The log takes every edit of a message that belongs to a thread or is a source, also when she already answered it. This replaces HB-Q38 there. A bot pair on such a question goes when its text changes.
   - After a player's edit an answer in use or an approved one is a draft with no decision, and a rejected one stays rejected. That draft goes back in use only when the operator presses ✅ or posts again in the thread.
