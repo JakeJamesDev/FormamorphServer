@@ -548,6 +548,19 @@ describe('an edited source', () => {
     expect(staffPost(bot).content).not.toContain(SOLVED.answer);
   });
 
+  it('gets no new staff post with no channel set when the old one was deleted by hand, and one once a channel is set', async () => {
+    const { bot, id } = await thread({ summary: rewrites });
+    bot.discord.messages.delete(staffPost(bot).id);
+    configure({ staffChannelId: null });
+    await edit(bot, 2 * DAY, id, EDITED);
+    await hour(bot, 2 * DAY + 60);
+    expect(staffPosts(bot)).toEqual([]);
+
+    configure();
+    await hour(bot, 2 * DAY + 120);
+    expect(linesOf(bot)).toContain(REWRITTEN.answer);
+  });
+
   it('takes its old text out of a staff post that a failed edit left, an hour later', async () => {
     const { bot, id } = await thread({ summary: () => SOLVED });
     configure({ paused: true });

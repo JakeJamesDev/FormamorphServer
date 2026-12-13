@@ -86,7 +86,7 @@ const createStaffChannel = ({ settings, inTurn, guildId, solvedThreads }) => {
       if (place.shown !== shown || place.mustClear) {
         actions.push({
           type: 'staffPost', threadId, channelId: place.channelId, messageId: place.messageId, content, components, shown,
-          writtenAt: saved.updatedAt, isCleared: place.mustClear === 1
+          writtenAt: saved.updatedAt, isCleared: place.mustClear === 1, isEditOnly: !isPosting
         });
       }
     }
@@ -143,7 +143,7 @@ const createStaffChannel = ({ settings, inTurn, guildId, solvedThreads }) => {
 };
 
 /** Send or edit a saved answer's post. One that fails keeps the row it had, so the next sync tries again. */
-const placeStaffPost = async ({ threadId, channelId, messageId, content, components, shown, writtenAt, isCleared }, port, log) => {
+const placeStaffPost = async ({ threadId, channelId, messageId, content, components, shown, writtenAt, isCleared, isEditOnly }, port, log) => {
   const body = { channelId, content, components, allowedMentions: { parse: [], users: [], repliedUser: false } };
   const save = (id) => DiscordStaffPost.save({ messageId: id, threadId, channelId, shown, writtenAt, isCleared });
   try {
@@ -156,6 +156,7 @@ const placeStaffPost = async ({ threadId, channelId, messageId, content, compone
         if (!isUnknownMessage(error)) throw error;
         // Deleted by hand.
         DiscordStaffPost.remove(messageId);
+        if (isEditOnly) return;
       }
     }
     save(await port.send(body));

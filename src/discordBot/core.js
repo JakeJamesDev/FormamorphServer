@@ -93,8 +93,9 @@ const NO_EMBEDDER = Object.freeze({ model: null, embed: async () => null });
  * - `{ type: 'mark', threadId, channelId, messageId, firstPostId }`: the bot's ✅ on a solved thread's question, or on the
  *   thread's first post when the question is no message in #help; `firstPostId` is null when nothing can go there
  * - `{ type: 'unmark', threadId, channelId, messageId }`: remove that ✅
- * - `{ type: 'staffPost', threadId, channelId, messageId, content, components, shown, writtenAt }`: a saved answer's post in
- *   the staff channel, new when `messageId` is null. `shown` and `writtenAt` are stored once it is up
+ * - `{ type: 'staffPost', threadId, channelId, messageId, content, components, shown, writtenAt, isCleared, isEditOnly }`: a
+ *   saved answer's post in the staff channel, new when `messageId` is null. `shown` and `writtenAt` are stored once it is up.
+ *   `isCleared` marks one whose old text had to go. With `isEditOnly`, a post that is gone from Discord gets no new one
  * - `{ type: 'deleteStaffPost', channelId, messageId }`
  * - `{ type: 'react', channelId, messageId, emoji }`
  * - `{ type: 'commandReply', content }`: a private reply to who ran the command or pressed the button
@@ -220,7 +221,7 @@ const createBotCore = ({
 
   /** The answer to the text the check passed, never to a later edit of it. */
   const answer = async (event, text, config, pack, { index, embed, hits, pastHits }, earlier, transcription, { from, userId, pingPlayer }) => {
-    // Only a player message the check read as clean reaches the answer model (Q45).
+    // Only a player message the check read as clean reaches the answer model (HB-Q45).
     const seen = await screened(earlier, config);
     if (ceilingPaused(now(), config.dailyCeiling, alert)) return { actions: [] };
     if (storedText(event) === null) return { actions: [] };
@@ -880,7 +881,7 @@ const createBotCore = ({
     return [...update, ...(action === 'down' ? await callAfterMiss(press, reply, post) : [])];
   };
 
-  /** `/forget-me`: every row about the member who runs it, except an `/ignore-me` setting (Q31, Q35, Q43, Q44). */
+  /** `/forget-me`: every row about the member who runs it, except an `/ignore-me` setting (Q35, HB-Q31, HB-Q43, HB-Q44). */
   const forgetMe = (event) => {
     const { userId } = settings();
     if (event.userId === userId) return commandReply("Your #help replies are the operator's, so they stay.");

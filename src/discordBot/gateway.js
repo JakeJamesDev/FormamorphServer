@@ -166,7 +166,7 @@ const reconcileChannel = async ({ client, core, post, log, id, known, span }) =>
 };
 
 /**
- * After a fresh connect: log what was missed, drop logged messages deleted meanwhile (Q45), take the edits made meanwhile,
+ * After a fresh connect: log what was missed, drop logged messages deleted meanwhile (HB-Q45), take the edits made meanwhile,
  * reopen a thread whose ✅ went meanwhile, refresh the threads, and look for the sources of saved answers the log lost.
  * `spans` is what the log held before the connect: a message that came since is no end of what was missed.
  *

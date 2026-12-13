@@ -129,7 +129,7 @@ const DiscordBotData = {
   })(),
 
   /**
-   * `/forget-me` (Q31, Q43, Q44): every row about one player, except an `/ignore-me` setting, and the saved answers of
+   * `/forget-me` (HB-Q31, HB-Q43, HB-Q44): every row about one player, except an `/ignore-me` setting, and the saved answers of
    * their threads and those written from their messages (Q18). What others posted stays, without the player's mention, and
    * the user's replies without the question or a reply link to them; usage rows keep their cost with nothing that links them.
    *
