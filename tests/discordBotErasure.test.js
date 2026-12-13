@@ -3,7 +3,7 @@ import { createRequire } from 'module';
 import { db } from './context.js';
 import {
   ANNA, BEN, BOT, CONNECTED_AT, DAY, HELP, MINUTE, OTHER_STAFF, QUESTION, REJECTED, REWRITTEN, SOLVED, STAFF, UNDECIDED, UNSOLVED, USER, VERDICT, approve, at,
-  buttonsOf, configure, draft, hour, isFound, linesOf, makeBot, press, refusal, reject, reset, savedOf, say, saysIn, staffPost, staffPosts, stateOf
+  buttonsOf, configure, draft, hour, isFound, linesOf, makeBot, press, refusal, reject, reset, savedOf, say, saysIn, staffPost, staffPosts, stateOf, isSolved
 } from './discordStaffFixture.js';
 
 const require = createRequire(import.meta.url);
@@ -153,6 +153,58 @@ describe('a deleted source', () => {
     await press(bot, answer.id, USER, 'reopen');
     await press(bot, answer.id, USER, 'solve');
     expect([savedOf(id).answer, bot.summaries]).toEqual([REWRITTEN.answer, 2]);
+  });
+
+  it.each([['a rejection', true], ['a judgment', false]])("after %s keeps the user's newer post, which then gives the new answer", async (_, isRejected) => {
+    const { bot, id, answer, member } = await thread({ summary: rewrites });
+    if (isRejected) await reject(bot);
+    await saysIn(bot, 2 * DAY, id, USER, 'Correction: update LM Studio.');
+    await remove(bot, member);
+    expectGone(bot, id);
+    await hour(bot, 3 * DAY + 5);
+
+    expect([stateOf(id), savedOf(id).answer, isSolved(id)]).toEqual(['in_use', REWRITTEN.answer, true]);
+    expect(bot.summaryTexts.at(-1)).toContain('Correction: update LM Studio.');
+    await press(bot, answer.id, ANNA, 'solve');
+    expect(bot.summaries).toBe(2);
+  });
+
+  it("after a rejection saves nothing from a post of the user that the ❌ came after", async () => {
+    const { bot, id, answer, member } = await thread({ summary: rewrites });
+    await saysIn(bot, 2 * DAY, id, USER, 'Also restart it.');
+    await reject(bot);
+    await remove(bot, member);
+    await hour(bot, 3 * DAY + 5);
+    await press(bot, answer.id, ANNA, 'solve');
+
+    expect([savedOf(id), bot.summaries]).toEqual([undefined, 1]);
+  });
+
+  it("after a rejection stands when the user's newer post is the one deleted", async () => {
+    const { bot, id, answer, member } = await thread({ summary: rewrites });
+    await reject(bot);
+    const { id: correction } = await saysIn(bot, 2 * DAY, id, USER, 'Correction: update LM Studio.');
+    await remove(bot, member, correction);
+    await hour(bot, 3 * DAY + 5);
+    await press(bot, answer.id, ANNA, 'solve');
+
+    expect([savedOf(id), bot.summaries]).toEqual([undefined, 1]);
+  });
+
+  it('that is the question leaves its thread open: she answers there, and the fix of the user is saved', async () => {
+    const bot = makeBot();
+    const { id } = await say(bot, 1);
+    await remove(bot, id);
+    await saysIn(bot, 2, id, ANNA, 'It still refuses the connection, what now?');
+    expect(bot.answers).toHaveLength(2);
+    await saysIn(bot, 3, id, USER, FIX);
+    await hour(bot, 60);
+    await saysIn(bot, 61, id, ANNA, 'It refuses after a restart too, what now?');
+    expect(bot.answers).toHaveLength(2);
+
+    await hour(bot, 62 + DAY);
+    expect(stateOf(id)).toBe('in_use');
+    expect(bot.summaryTexts[0]).toContain(FIX);
   });
 
   it('takes a summary along that waited for its hour', async () => {

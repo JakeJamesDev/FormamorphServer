@@ -2,7 +2,8 @@ const db = require('../config/db');
 const DiscordPair = require('./DiscordPair');
 const DiscordHelpLog = require('./DiscordHelpLog');
 const DiscordSavedAnswer = require('./DiscordSavedAnswer');
-const { newestOf } = require('../discordBot/conversations');
+const DiscordThread = require('./DiscordThread');
+const { isAfter, newestOf } = require('../discordBot/conversations');
 const { ERASED_MENTION } = require('../discordBot/text');
 
 /**
@@ -20,6 +21,17 @@ const savedThreads = (condition, ...params) => db.prepare(`SELECT s.thread_id FR
   .all(...params).map((row) => row.thread_id);
 
 /**
+ * The newest post of a thread that an erasure of its saved answer covers: the one its last judgment or rejection covered, so
+ * a later post of the user still counts as a new one.
+ */
+const coveredBy = (threadId, userId) => {
+  const { judgedId, rejectedId } = DiscordThread.get(threadId) ?? {};
+  const readId = rejectedId && isAfter(rejectedId, judgedId) ? rejectedId : judgedId;
+
+  return readId ?? newestOf(DiscordHelpLog.threadSide(threadId, userId));
+};
+
+/**
  * Delete saved answers with their vectors, their sources, and the record of which answers used them. Each thread stays
  * without one until a new post of the user or a forced solve. A rejection and a player's edit stay with it (Q18).
  */
@@ -27,11 +39,11 @@ const eraseSaved = (threadIds, userId) => {
   for (const threadId of threadIds) {
     const { state, editedId } = DiscordSavedAnswer.get(threadId);
     db.prepare(`
-      UPDATE discord_threads SET erased_id = @newestId, edited_id = @editedId, written_id = NULL, summary_owed = 0, summary_tried_at = NULL, summary_tries = 0,
-        screen_tries = 0, rejected_id = CASE WHEN @isRejected THEN @newestId ELSE rejected_id END
+      UPDATE discord_threads SET erased_id = @coveredId, edited_id = @editedId, written_id = NULL, summary_owed = 0, summary_tried_at = NULL, summary_tries = 0,
+        screen_tries = 0, rejected_id = CASE WHEN @isRejected THEN @coveredId ELSE rejected_id END
       WHERE thread_id = @threadId
     `).run({
-      threadId, editedId, newestId: newestOf(DiscordHelpLog.threadSide(threadId, userId)), isRejected: state === 'rejected' ? 1 : 0
+      threadId, editedId, coveredId: coveredBy(threadId, userId), isRejected: state === 'rejected' ? 1 : 0
     });
     db.prepare("DELETE FROM discord_answer_sources WHERE kind = 'saved' AND source_id = ?").run(threadId);
     db.prepare('DELETE FROM discord_saved_answer_posts WHERE thread_id = ?').run(threadId);

@@ -703,7 +703,7 @@ const createBotCore = ({
   const onMessage = async (event, post) => {
     const config = settings();
     if (!config.enabled || !inHelp(event, config.channelId)) return [];
-    if (event.authorIsBot || event.authorId === selfId || gone.has(event.id) || gone.has(event.channelId)) return [];
+    if (event.authorIsBot || event.authorId === selfId || gone.has(event.id) || goneThreads.has(event.channelId)) return [];
     // While the gateway is down, and anything a resume replays, was missed: never answered late.
     const missed = event.missed === true || liveSince === null || event.createdAt < liveSince;
     // Logged when it was posted, and erased since.
@@ -969,8 +969,12 @@ const createBotCore = ({
     await screenPastAnswers();
   };
 
-  /** What went since the last hourly run: messages and threads. History read before that can still tell of them. */
+  /**
+   * What went since the last hourly run. History read before that can still tell of it. Threads are apart, because a
+   * thread has the id of its question and outlives it.
+   */
   const gone = new Set();
+  const goneThreads = new Set();
 
   /** Messages deleted in Discord leave every pair and saved answer too (Q18, HB-Q38). */
   const onDelete = (messageIds, post) => {
@@ -1018,7 +1022,7 @@ const createBotCore = ({
     if (event.type === 'delete') return onDelete(event.ids, post);
     if (event.type === 'edit') await onEdit(event);
     if (event.type === 'threadDelete') {
-      gone.add(event.id);
+      goneThreads.add(event.id);
       saved.onErased(DiscordBotData.forgetThread(event.id, settings().userId));
     }
     if (event.type === 'sources') {
@@ -1026,7 +1030,10 @@ const createBotCore = ({
       await checkSources(post);
     }
     // Offline, the log may lack the newest posts.
-    if (event.type === 'hour') gone.clear();
+    if (event.type === 'hour') {
+      gone.clear();
+      goneThreads.clear();
+    }
     if (event.type === 'hour' && liveSince !== null) {
       await checkSources(post);
       saved.expire();
