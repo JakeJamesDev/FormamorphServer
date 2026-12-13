@@ -31,9 +31,7 @@ const main = async () => {
   console.log(helpPack.ready()
     ? `Help pack: ${helpPack.current().tag} from disk.`
     : 'Help pack: none yet.');
-  const stopSync = startHelpPackSync(helpPack);
-  const embedder = createQueryEmbedder({ dir: DISCORD_BOT_DIR });
-  if (await embedder.load()) console.log(`Query model: ${embedder.model} loaded.`);
+  let stopSync = () => {};
   let disconnect = () => {};
   let stopNotes = () => {};
   let stopScreen = () => {};
@@ -59,14 +57,17 @@ const main = async () => {
     },
     helpPack: () => helpPack.current()?.pack ?? null,
     model: createAnthropicModel({ apiKey: process.env.ANTHROPIC_API_KEY }),
-    embedder,
+    embedder: createQueryEmbedder({ dir: DISCORD_BOT_DIR }),
     alert: alertAdmins
   });
   // Conversations that ended while the bot was down get their note now; open ones when they go quiet.
   core.restoreNotes();
   stopNotes = core.stop;
-  const embedded = await core.refreshPastAnswers();
-  if (embedded > 0) console.log(`Past answers: ${embedded} embedded.`);
+  const packModel = () => (helpPack.ready() ? String(helpPack.current().pack.model) : null);
+  await core.openModel(packModel());
+  const followModel = () => core.followModel(packModel())
+    .catch((error) => console.error(`Discord bot: the query model change failed (${error.message}).`));
+  stopSync = startHelpPackSync(helpPack, { onSync: followModel });
   const screen = () => core.screenPastAnswers()
     .catch((error) => console.error(`Discord bot: past-answer checks failed (${error.message}).`));
   void screen();

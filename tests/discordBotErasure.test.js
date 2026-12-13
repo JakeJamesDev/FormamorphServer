@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { createRequire } from 'module';
 import { db } from './context.js';
+import { servingEmbedder } from './discordEmbedder.js';
 import {
   ANNA, BEN, BOT, CONNECTED_AT, DAY, HELP, MINUTE, OTHER_STAFF, QUESTION, REJECTED, REWRITTEN, SOLVED, STAFF, UNDECIDED, UNSOLVED, USER, VERDICT, approve, at,
   buttonsOf, configure, draft, hour, isFound, linesOf, makeBot, press, refusal, reject, reset, savedOf, say, saysIn, staffPost, staffPosts, stateOf, isSolved
@@ -648,15 +649,15 @@ describe('an edited source', () => {
   it('while its answer is embedded again gets no vectors of the old text', async () => {
     const { bot, id } = await thread();
     let embeds = 0;
-    const embedder = {
+    const embedder = servingEmbedder({
       model: 'newer',
       embed: async () => {
         embeds += 1;
         if (embeds === 1) await edit(bot, 2 * DAY, id, EDITED);
         return new Float32Array([1, 0]);
       }
-    };
-    await createPastAnswers({ embedder }).reembedStale();
+    });
+    await createPastAnswers({ embedder }).changeTo(embedder.current());
 
     expect(embeds).toBeGreaterThan(0);
     expect(textsOf(id)).toEqual(NO_TEXT);

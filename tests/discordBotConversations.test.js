@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { createRequire } from 'module';
 import { db } from './context.js';
+import { servingEmbedder } from './discordEmbedder.js';
 
 const require = createRequire(import.meta.url);
 const Setting = require('../src/models/Setting');
@@ -50,7 +51,7 @@ let nextId;
 /** A query embedder for a pack with no vectors, which remembers each search query. */
 const fakeEmbedder = (onEmbed = () => {}) => {
   const queries = [];
-  return { queries, model: PACK.model, embed: async (query) => { queries.push(query); onEmbed(); return null; } };
+  return { queries, ...servingEmbedder({ model: PACK.model, embed: async (query) => { queries.push(query); onEmbed(); return null; } }) };
 };
 
 const makeCore = (model = fakeModel(), embedder = fakeEmbedder()) => {

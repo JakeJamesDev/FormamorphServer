@@ -25,7 +25,9 @@ const { isTooShort, readMoreLine, splitReply, stripWikiLinks, threadName } = req
 const { GUIDE_HITS, guideIndexOf } = require('./guideSearch');
 const { GUIDE_TOOL_ROUNDS, READ_GUIDE_TOOL, createGuideTool, isGuideSection, sectionBlock } = require('./guideTools');
 const { SEARCH_PAST_ANSWERS, SEARCH_PAST_ANSWERS_TOOL, createPastAnswers, createPastTool } = require('./pastAnswers');
+const { createModelChange } = require('./modelChange');
 const { createNoteKeeper } = require('./notes');
+const { createQueryEmbedder } = require('./queryEmbedder');
 const { createSavedAnswers } = require('./savedAnswers');
 const { buttonsOf, createSolvedThreads, editButtons, moveSolvedButton, placeMark, removeMark } = require('./solved');
 const { createStaffChannel, deleteStaffPost, placeStaffPost } = require('./staffChannel');
@@ -49,8 +51,8 @@ const attachedOf = (event) => ({
   total: (event.images?.length ?? 0) + (event.moreImages ?? 0)
 });
 
-/** No query model: guide search runs on keywords. */
-const NO_EMBEDDER = Object.freeze({ model: null, embed: async () => null });
+/** An embedder with no model: keyword search only. */
+const NO_EMBEDDER = createQueryEmbedder({ models: {} });
 
 /**
  * The bot core: a normalized Discord event in, a list of actions out. It holds no Discord or SDK objects.
@@ -105,10 +107,10 @@ const NO_EMBEDDER = Object.freeze({ model: null, embed: async () => null });
  * @param {Function} deps.writeSettings - Stores a new `discord_bot` value
  * @param {Function} deps.helpPack - Returns the loaded pack, or null before the first sync
  * @param {{ complete: Function }} deps.model - The model adapter
- * @param {{ model: string, embed: Function }} [deps.embedder] - The query embedder, loaded at start
+ * @param {ReturnType<import('./queryEmbedder').createQueryEmbedder>} [deps.embedder]
  * @param {Function} deps.alert - Sends an admin alert
  * @param {Function} [deps.now] - Returns the current Date
- * @param {Function} [deps.log] - Receives error lines
+ * @param {Function} [deps.log] - Receives error lines, and what a change of the query model did
  * @param {Function} [deps.schedule] - `(fn, ms)` → a handle, for the note timers
  * @param {Function} [deps.cancel] - Clears a handle
  */
@@ -123,6 +125,7 @@ const createBotCore = ({
   let selfRoleId = () => null;
   let guildId = () => null;
   const past = createPastAnswers({ embedder });
+  const modelChange = createModelChange({ embedder, past, log });
 
   const inHelp = (event, channelId) => channelId !== null
     && (event.channelId === channelId || event.parentId === channelId);
@@ -280,7 +283,7 @@ const createBotCore = ({
   /** One answer's tools: each call goes to the tool it names, and `answersUsed` reads the past answers the model says it used. */
   const toolsFor = ({ index, embed, hits, pastHits }) => {
     const guide = createGuideTool({ index, embed, held: hits });
-    const pastTool = createPastTool({ past, embed: (text) => embedder.embed(text), held: pastHits });
+    const pastTool = createPastTool({ past, embed, held: pastHits });
 
     return {
       run: (name, input) => (name === SEARCH_PAST_ANSWERS ? pastTool.run(name, input) : guide.run(name, input)),
@@ -291,23 +294,16 @@ const createBotCore = ({
   /** The guide index, the query embedder, and the top guide hits and past answers for a message and the player's earlier messages. */
   const search = async (event, pack, earlier, transcription) => {
     const index = guideIndexOf(pack);
-    // Vectors of another model are not comparable with the query's.
-    const sameModel = embedder.model === index.model;
-    const embed = async (text) => (sameModel ? embedder.embed(text) : null);
     const query = [
       ...earlier.filter(isPlayers).map((row) => withTranscription(row.content, row.transcription)),
       withTranscription(named(event.content), transcription)
     ].join('\n');
-    // Past answers carry the embedder's own vectors, so the query is embedded whatever the pack's model.
-    const vector = await Promise.resolve().then(() => embedder.embed(query)).catch((error) => {
-      log(`Discord bot: a query embed failed (${error.message}).`);
-      return null;
-    });
+    const vector = await embedder.query(query);
 
     return {
       index,
-      embed,
-      hits: index.search(query, { vector: sameModel ? vector : null, limit: GUIDE_HITS }),
+      embed: embedder.query,
+      hits: index.search(query, { vector, limit: GUIDE_HITS }),
       pastHits: past.search(vector)
     };
   };
@@ -1082,8 +1078,11 @@ const createBotCore = ({
     /** Rebuild the note timers from stored rows, at start. */
     restoreNotes: () => notes.restore(),
 
-    /** Embed the past answers the query model has no vectors for. Resolves to how many it embedded. */
-    refreshPastAnswers: () => past.reembedStale(),
+    /** `(model)` loads a first query model at start, for the stored pack's model. */
+    openModel: modelChange.open,
+
+    /** `(model)` keeps the query model and the past answers' vectors on the loaded pack's model. Call it after each sync. */
+    followModel: modelChange.follow,
 
     /** At start and hourly: read the images past answers owe, then check the questions no check read yet. */
     screenPastAnswers: () => screenPastAnswers({ owedReads: true }),

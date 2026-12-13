@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { createRequire } from 'module';
 import { db } from './context.js';
+import { servingEmbedder } from './discordEmbedder.js';
 
 const require = createRequire(import.meta.url);
 const Setting = require('../src/models/Setting');
@@ -116,7 +117,7 @@ const makeCore = (model = fakeModel()) => {
     writeSettings: (value) => Setting.set(DISCORD_BOT, value),
     helpPack: () => PACK,
     model,
-    embedder: { model: MODEL, embed: async (text) => bagOfWords(text) },
+    embedder: servingEmbedder({ model: MODEL, embed: async (text) => bagOfWords(text) }),
     alert: async () => {},
     now: () => clock,
     log: () => {},

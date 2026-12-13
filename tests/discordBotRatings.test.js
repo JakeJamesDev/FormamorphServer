@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { createRequire } from 'module';
 import { db } from './context.js';
+import { servingEmbedder } from './discordEmbedder.js';
 
 const require = createRequire(import.meta.url);
 const DiscordNote = require('../src/models/DiscordNote');
@@ -81,7 +82,7 @@ const makeBot = ({ verdict = () => ({}), answer = () => ({}), embed = async () =
         return { usage, output: { reply: `Answer ${answers.length}`, handoff: false, sectionId: null, pastAnswerIds: [], ...output } };
       }
     },
-    embedder: { model: MODEL, embed },
+    embedder: servingEmbedder({ model: MODEL, embed }),
     alert: async () => {},
     now: () => clock,
     log: (line) => logs.push(line),

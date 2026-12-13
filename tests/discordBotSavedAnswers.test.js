@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { createRequire } from 'module';
 import { db } from './context.js';
+import { servingEmbedder } from './discordEmbedder.js';
 
 const require = createRequire(import.meta.url);
 const Setting = require('../src/models/Setting');
@@ -117,7 +118,7 @@ const makeBot = ({
         return { usage: USAGE, output: { reply: `Answer ${bot.answers.length}`, handoff: false, sectionId: null, pastAnswerIds: [], ...(await answer(request)) } };
       }
     },
-    embedder: { model: MODEL, embed: embed ?? (async (text) => new Float32Array(/font/i.test(text) ? [0, 1] : [1, 0])) },
+    embedder: servingEmbedder({ model: MODEL, embed: embed ?? (async (text) => new Float32Array(/font/i.test(text) ? [0, 1] : [1, 0])) }),
     alert: async () => {},
     now: () => clock,
     log,
@@ -1260,7 +1261,8 @@ describe('the search', () => {
     expect(await benAsks(bot, 2 * DAY)).not.toContain('<past_answer');
 
     const restarted = makeBot({ discord: bot.discord, embed });
-    expect(await restarted.core.refreshPastAnswers()).toBe(1);
+    await restarted.core.followModel(MODEL);
+    expect(savedOf(id).vector_model).toBe(MODEL);
     expect(await benAsks(restarted, 2 * DAY + 60)).toContain(SAVED_BLOCK);
   });
 

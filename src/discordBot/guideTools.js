@@ -40,7 +40,7 @@ const NO_ARGUMENTS = 'Pass `sections` with ids, or `search` with words.';
  *
  * @param {Object} options
  * @param {ReturnType<import('./guideSearch').createGuideIndex>} options.index
- * @param {Function} options.embed - Returns a query vector, or null
+ * @param {Function} options.embed - Returns a QueryVector, or null
  * @param {Object[]} [options.held] - Entries the request already holds
  * @param {number} [options.budget]
  * @returns {{ run: Function }}

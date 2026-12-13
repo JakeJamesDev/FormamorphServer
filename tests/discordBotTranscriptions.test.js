@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { createRequire } from 'module';
 import { db } from './context.js';
+import { servingEmbedder } from './discordEmbedder.js';
 
 const require = createRequire(import.meta.url);
 const Setting = require('../src/models/Setting');
@@ -97,7 +98,7 @@ const makeCore = (model = fakeModel(), onEmbed = () => {}) => {
     writeSettings: (value) => Setting.set(DISCORD_BOT, value),
     helpPack: () => PACK,
     model,
-    embedder: { model: null, embed: async (query) => { queries.push(query); await onEmbed(); return null; } },
+    embedder: servingEmbedder({ model: 'test', embed: async (query) => { queries.push(query); await onEmbed(); return null; } }),
     alert: async () => {},
     now: () => clock,
     log: () => {},

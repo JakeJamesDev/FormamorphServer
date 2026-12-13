@@ -148,12 +148,15 @@ const createHelpPackSync = ({ store, fetchImpl = fetch, token = () => null, log 
  * Sync now, then every hour.
  *
  * @param {ReturnType<typeof createHelpPackSync>} helpPack
- * @param {number} [intervalMs]
+ * @param {Object} [options]
+ * @param {Function} [options.onSync] - Called after each sync, whatever its outcome
+ * @param {number} [options.intervalMs]
  * @returns {Function} Stops the hourly sync
  */
-const startHelpPackSync = (helpPack, intervalMs = SYNC_INTERVAL_MS) => {
-  void helpPack.sync();
-  const timer = setInterval(() => { void helpPack.sync(); }, intervalMs);
+const startHelpPackSync = (helpPack, { onSync = () => {}, intervalMs = SYNC_INTERVAL_MS } = {}) => {
+  const sync = () => { void helpPack.sync().then(onSync); };
+  sync();
+  const timer = setInterval(sync, intervalMs);
 
   return () => clearInterval(timer);
 };

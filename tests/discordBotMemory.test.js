@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { createRequire } from 'module';
 import { db } from './context.js';
+import { servingEmbedder } from './discordEmbedder.js';
 
 const require = createRequire(import.meta.url);
 const Setting = require('../src/models/Setting');
@@ -60,7 +61,7 @@ const bagOfWords = (text) => {
   return length > 0 ? vector.map((value) => value / length) : null;
 };
 
-const fakeEmbedder = () => ({ model: MODEL, embed: async (text) => bagOfWords(text) });
+const fakeEmbedder = (embed = async (text) => bagOfWords(text)) => servingEmbedder({ model: MODEL, embed });
 
 /**
  * A model that lets every check through, answers `Answer <n>`, and writes `Note <n>`, remembering each request.
@@ -460,12 +461,13 @@ describe('past answers', () => {
   });
 
   it('stored while the query model was down are embedded at start, and found after', async () => {
-    const first = makeCore(fakeModel(), { model: MODEL, embed: async () => null });
+    const first = makeCore(fakeModel(), fakeEmbedder(async () => null));
     await userAnswers(first.core);
     expect(rows('discord_pairs')[0].vector_model).toBeNull();
 
     const { core, model } = makeCore();
-    expect(await core.refreshPastAnswers()).toBe(1);
+    await core.followModel(MODEL);
+    expect(rows('discord_pairs')[0].vector_model).toBe(MODEL);
     await say(core, 30, { authorId: BEN, content: 'LM Studio connection refused, how do I connect it?' });
 
     expect(userTurn(model.answers[0])).toContain('<past_answer id="1" from="operator">');
@@ -670,7 +672,7 @@ describe('a deleted player message (Q38)', () => {
       if (id) await core.handle({ type: 'delete', ids: [id] });
       return bagOfWords(text);
     };
-    ({ core } = makeCore(fakeModel(), { model: MODEL, embed }));
+    ({ core } = makeCore(fakeModel(), fakeEmbedder(embed)));
     const anna = await say(core, 1);
     asked = anna.event.id;
     const user = await say(core, 2, { authorId: USER, content: 'Turn on CORS in LM Studio.', replyTo: anna.event.id });

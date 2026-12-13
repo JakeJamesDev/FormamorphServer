@@ -59,15 +59,15 @@ shares the checkout, the env file, the database and the `settings` table with th
 | Env keys | `DISCORD_BOT_TOKEN`, `ANTHROPIC_API_KEY` in the shared `.env` |
 | Setting | `discord_bot`, admin-only to read and write. Off by default |
 | Help pack | Last good copy at `/srv/formamorph/data/discord-bot/help-pack.json` (`DISCORD_BOT_DIR` moves it) |
-| Query model | MiniLM (`Xenova/all-MiniLM-L6-v2`, about 23 MB), cached in `/srv/formamorph/data/discord-bot/models/` |
+| Query model | The one the help pack names: MiniLM (`Xenova/all-MiniLM-L6-v2`) or LEAF (`JakeJamesDev/mdbr-leaf-mt-ONNX-Formamorph`, at a pinned revision). About 23 MB each, cached in `/srv/formamorph/data/discord-bot/models/` |
 
 **At start, in order:**
 
 1. A missing or blank env key stops it, naming each key: `Discord bot: refusing to start, ... not set.`
 2. It waits until the API has migrated the database: `Waiting for the API to migrate the database: schema N, need M.` The bot never migrates.
 3. It loads the stored help pack, or logs `Help pack: none yet` and answers nothing until a sync succeeds.
-4. It reads the newest stable `v*` tag of `JakeJamesDev/formamorph` now and every hour. A new tag loads that tag's `src/lib/formaquestion/helpPack.json`. A failed sync keeps the last pack.
-5. It loads the query model, downloading it on the first start: `Query model: ... loaded.` When the load fails, it logs why and searches the guide by keywords only until the next start.
+4. It loads the query model that the stored past answers have, else the pack's, downloading it on the first start: `Query model: ... loaded.` With no pack stored, it loads none until the first pack arrives.
+5. It reads the newest stable `v*` tag of `JakeJamesDev/formamorph` now and every hour. A new tag loads that tag's `src/lib/formaquestion/helpPack.json`. A failed sync keeps the last pack. After each sync, the query model [follows the pack](#query-model).
 6. It connects to Discord and registers `/morphie`, `/forget-me` and `/ignore-me` to the guild of the setting's `channelId`. With no `channelId` set, it logs that and registers nothing.
 
 **While it runs:**
@@ -77,18 +77,45 @@ shares the checkout, the env file, the database and the `settings` table with th
 | ⏸️ Pause or resume | `/morphie pause`, `/morphie resume` in Discord, Administrator only. The pause is the setting's `paused`, so it survives a restart. |
 | 💸 Daily ceiling | When the UTC day's spend reaches `dailyCeiling`, the bot stops answering and the admins get one alert. It clears at 00:00 UTC; `/morphie resume` lifts it for the rest of the day. |
 | 🧾 Spend | One `discord_usage` row per answer, with the tokens of every tool round, and `cost_micros` at the setting's prices. |
-| 🔎 Guide search | Each question gets the top 5 guide sections by keywords and MiniLM vectors. Sonnet can read more, and the release notes, through its one read-only tool, `read_guide`, for up to 3 rounds. The answer ends with one named wiki link, `📖 Read more: [section heading](<url>)`. The bot writes that line, and the `<>` stops the embed. |
+| 🔎 Guide search | Each question gets the top 5 guide sections by keywords and by vectors of the query model. Sonnet can read more, and the release notes, through its one read-only tool, `read_guide`, for up to 3 rounds. The answer ends with one named wiki link, `📖 Read more: [section heading](<url>)`. The bot writes that line, and the `<>` stops the embed. |
 | 🧵 Threads | Each post about a channel message goes in a public thread. It opens on the player's first message, and messages sent before the bot's first post there join it. The check names the thread after the problem. The player keeps asking in the thread, with no time limit. When a thread cannot open, the bot replies in the channel and logs `could not open a thread`. |
 | 🙋 Who it answers in a thread | The asker. Anyone else, the user included, gets one answer when they mention the bot or Reply to one of its posts. From the user's first post there, or their Reply to the question in the channel, it stays out until such a call. One thread pings the user once, unless someone calls. |
 | 👍 Ratings | Each answer carries 👍 and 👎 buttons with counts, on its last part. A second press takes a rating back, and the other button moves it. The asker's 👎 posts one fixed line that pings the user, if they are not in the thread and it had no hand-off. While paused or over the ceiling, the rating counts and no line goes out. Emoji reactions are not ratings. `discord_answer_sources` holds the past answers and the guide section each answer used. |
 | ✅ Solved threads | The bot's newest post in a thread carries **Mark solved**, a hand-off and a decline included. The asker and the user can press it, and a second press reopens the thread. Anyone else gets a private note. The bot puts its ✅ on the question in #help. A thread with no message there gets it on its first post, or nowhere when the thread is archived. The user's ✅ on the question or on any post in the thread also marks it solved. Removing the bot's ✅ reopens it. All of this works while the bot is paused, because it needs no model. The saved answer that follows waits. |
 | 💾 Saved answers | Haiku reads a thread, its question and the newest 100 posts, and writes one question and one answer (`discord_saved_answers`). **Mark solved**, or the user's ✅, writes it at once. The hourly run judges the rest: threads with a post of the user or a 👍 from the asker or the user, 24 hours after the last post. Solved gives the ✅ and the answer, and unsolved removes the ✅. A 👍 never gives the ✅. It gives a draft, unless a later post says that the problem is still there. New posts make a thread due again after the next quiet day. [What each state means](#saved-answers). |
 | 🧑‍⚖️ Staff channel | Each saved answer is one post in the private channel of the setting's `staffChannelId`, where the user presses ✅ or ❌. [How it works](#staff-channel). |
-| 🗂️ Past answers | Each question gets the nearest past answers by MiniLM vectors, below the guide, and Sonnet can search more with `search_past_answers`. They are the saved answers in use, and pairs of a question and its answer. Since saved answers exist, a pair forms only outside a thread. The older pairs stay. |
+| 🗂️ Past answers | Each question gets the nearest past answers by vectors of the query model, below the guide, and Sonnet can search more with `search_past_answers`. They are the saved answers in use, and pairs of a question and its answer. Since saved answers exist, a pair forms only outside a thread. The older pairs stay. |
 | 🔕 Ignored players | Any member runs `/ignore-me` to stop the bot's replies to them, and again to turn them back on. Their posts are logged, with no check, image read or limit slot. A mention of the bot or a Reply to one of its posts still gets one answer. In the channel, that answer also reads what they posted just before. The bot keeps no note about them. `/forget-me` keeps the setting. |
 | 🚦 Worth-answering check | Haiku reads each message first. Small talk gets silence. A question that needs a person, or that the guide misses, gets a fixed "not sure" reply that mentions `userId`; explicit story text gets a fixed decline with the same mention. Only the rest reaches Sonnet. When Sonnet returns no usable answer, the player gets the "not sure" reply and the log shows `the answer call returned` with the stop reason. A failed call stays silent and logs `the answer call failed`. |
 | ⏳ Player limits | `limits.perHour` and `limits.perDay` replies per player, per UTC clock hour and UTC day. Over a limit, the bot reacts ⏳ once per window and stays quiet. An image-only message gets one request for the error text per 10 minutes. |
 | 🔌 Reconnects | A message sent while the gateway was down, or replayed by a resume, is logged and never answered. One from before the newest `/forget-me` is not logged, so no erased message comes back. After a fresh connect, the bot also takes the deletes and edits it missed. It fetches each source of a saved answer whose log row is gone. A channel it could not read is read again by the hourly run, and the log names it. |
+
+<a id="query-model"></a>
+
+**When a help pack names another query model:**
+
+> ⚠️ **Deploy order:** the server with both models deploys before the first app release that has LEAF. An older
+> server finds no guide section by meaning with a LEAF pack.
+
+1. The bot loads the new model and embeds every past answer again. No restart is needed.
+2. Until all of them are done, it searches the guide by keywords, and the old model still finds past answers.
+3. Then everything changes over in one step: `Past answers: N embedded with ...`.
+
+| Case | What the bot does |
+|---|---|
+| 📥 The model does not load | Logs `the query model ... did not load` and tries again after each hourly sync. The old model still finds past answers. |
+| ❓ The pack names a model the bot does not know | Logs it once and searches the guide by keywords. Past answers work as before. |
+| ↩️ The newest tag goes back to an older pack | Changes back the same way. |
+| 🕐 A past answer is stored at the moment of the change | The next hourly sync embeds it again. Until then, no search finds it. |
+
+The least similarity a result needs, by model:
+
+| Model | Guide section | Past answer |
+|---|---|---|
+| MiniLM | 0.37 | 0.37 |
+| LEAF | 0.70 | 0.70 |
+
+LEAF's past-answer minimum comes from a small sample: 8 past answers, measured on 2026-12-13.
 
 <a id="saved-answers"></a>
 

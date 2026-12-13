@@ -1,3 +1,4 @@
+const DiscordBotData = require('../models/DiscordBotData');
 const DiscordHelpLog = require('../models/DiscordHelpLog');
 const DiscordLimit = require('../models/DiscordLimit');
 const DiscordPair = require('../models/DiscordPair');
@@ -7,7 +8,7 @@ const DiscordSavedAnswer = require('../models/DiscordSavedAnswer');
 const DiscordThread = require('../models/DiscordThread');
 const { RATINGS } = require('./buttons');
 const { CONVERSATION_GAP_MS, runsOf } = require('./conversations');
-const { VECTOR_FLOOR, dot } = require('./guideSearch');
+const { dot } = require('./guideSearch');
 const { isEmptyRow, withTranscription } = require('./images');
 const { pastAnswerBlock } = require('./persona');
 
@@ -44,18 +45,39 @@ const savedInUse = () => DiscordSavedAnswer.inUse().map((saved) => ({
 
 /**
  * @param {Object} options
- * @param {{ model: string|null, embed: Function }} options.embedder - The query embedder
+ * @param {ReturnType<import('./queryEmbedder').createQueryEmbedder>} options.embedder
  * @returns {Object}
  */
 const createPastAnswers = ({ embedder }) => {
   /** A message's text for embedding: typed text with its image readings; empty when it holds nothing. */
   const textOf = (row) => (row && !isEmptyRow(row) ? withTranscription(row.content, row.transcription) : '');
 
-  const vectors = async (question, answer) => {
-    const [questionVector, answerVector] = [question ? await embedder.embed(question) : null, answer ? await embedder.embed(answer) : null];
+  /**
+   * Both sides' vectors and the model's name, from one model: the one that serves can change between two embeds. All are
+   * null when a side could not be embedded, so a later sync embeds it again.
+   */
+  const vectorsBy = async (model, question, answer) => {
+    const [questionVector, answerVector] = [
+      question && model ? await model.embedDocument(question) : null, answer && model ? await model.embedDocument(answer) : null
+    ];
 
-    return { vectorModel: answerVector ? embedder.model : null, questionVector, answerVector };
+    const isWhole = answerVector && (questionVector || !question);
+
+    return isWhole ? { vectorModel: model.name, questionVector, answerVector } : { vectorModel: null, questionVector: null, answerVector: null };
   };
+
+  const vectors = (question, answer) => vectorsBy(embedder.current(), question, answer);
+
+  /** The past answers with text and without vectors of a model. `key` names one with its text, so an edit gives it a new one. */
+  const withoutVectorsOf = (model) => [
+    ...DiscordPair.all().filter(({ vectorModel }) => vectorModel !== model).map((pair) => ({
+      pairId: pair.id,
+      question: pair.question === null ? '' : withTranscription(pair.question, pair.questionTranscription),
+      answer: withTranscription(pair.answer, pair.answerTranscription)
+    })),
+    ...DiscordSavedAnswer.notEmbedded(model).map((saved) => ({ saved, question: saved.question, answer: saved.answer }))
+    // A saved answer an edit cleared, or a pair whose image reading is blank.
+  ].filter(({ answer }) => answer !== '').map((past) => ({ ...past, key: JSON.stringify([past.pairId ?? null, past.saved?.id ?? null, past.question, past.answer]) }));
 
   /** A player message may be a question: not the user's, not the bot's, and not found explicit (Q16). */
   const isQuestion = (row, userId, selfId) => Boolean(row) && row.authorId !== userId && row.authorId !== selfId
@@ -174,37 +196,43 @@ const createPastAnswers = ({ embedder }) => {
       }
     },
 
+    /** The model most stored past answers have vectors of, among those the bot knows; null for none. */
+    storedModel: () => DiscordBotData.vectorModels().find((model) => embedder.knows(model)) ?? null,
+
     /**
-     * Embed every pair and saved answer stored while the query model was down, or under another model.
+     * Embed every past answer that has no vectors of a model, then store them and let the model serve, in one step. Until
+     * then the model that serves finds the stored ones. One that cannot be embedded stops a change of model.
      *
+     * @param {import('./queryEmbedder').LoadedModel} model
+     * @param {Function} [isWanted] - Whether to go on; nothing is stored once it returns false
      * @returns {Promise<number>} How many it embedded
      */
-    reembedStale: async () => {
-      let done = 0;
-      for (const pair of DiscordPair.all().filter(({ vectorModel }) => vectorModel !== embedder.model)) {
-        const fresh = await vectors(
-          pair.question === null ? '' : withTranscription(pair.question, pair.questionTranscription),
-          withTranscription(pair.answer, pair.answerTranscription)
-        );
-        if (!fresh.vectorModel) continue;
-        DiscordPair.setVectors(pair.id, fresh);
-        done += 1;
-      }
-      for (const saved of DiscordSavedAnswer.notEmbedded(embedder.model)) {
-        const fresh = await vectors(saved.question, saved.answer);
-        if (!fresh.vectorModel) continue;
-        DiscordSavedAnswer.setVectors(saved, fresh);
-        done += 1;
-      }
+    changeTo: async (model, isWanted = () => true) => {
+      const fresh = new Map();
+      for (;;) {
+        // Read again after each round: a past answer can be new or edited meanwhile.
+        const waiting = withoutVectorsOf(model.name);
+        const missing = waiting.filter(({ key }) => !fresh.has(key));
+        if (missing.length === 0) {
+          const embedded = waiting.map((past) => ({ ...past, vectors: fresh.get(past.key) })).filter((past) => past.vectors.vectorModel);
+          DiscordBotData.setPastVectors(embedded);
+          embedder.serve(model);
 
-      return done;
+          return embedded.length;
+        }
+        for (const { key, question, answer } of missing) {
+          const result = await vectorsBy(model, question, answer);
+          if (!isWanted() || (!result.vectorModel && embedder.current() !== model)) return 0;
+          fresh.set(key, result);
+        }
+      }
     },
 
     /**
      * The pairs and the saved answers in use nearest a query vector, best first. Each matches by its question or its
      * answer. A pair whose question waits for its check is left out.
      *
-     * @param {Float32Array|null} vector
+     * @param {import('./queryEmbedder').QueryVector|null} vector
      * @param {Object} [options]
      * @param {number} [options.limit]
      * @param {Set<number|string>|Map<number|string, Object>} [options.skip] - Ids to leave out
@@ -212,12 +240,12 @@ const createPastAnswers = ({ embedder }) => {
      */
     search: (vector, { limit = PAST_HITS, skip = new Set() } = {}) => {
       if (!vector) return [];
-      const score = (other) => (other?.length === vector.length ? dot(vector, other) : -1);
+      const score = (other) => (other?.length === vector.values.length ? dot(vector.values, other) : -1);
 
       return [...DiscordPair.all(), ...savedInUse()]
-        .filter((pair) => pair.screened && pair.vectorModel === embedder.model && !skip.has(pair.id))
+        .filter((pair) => pair.screened && pair.vectorModel === vector.model && !skip.has(pair.id))
         .map((pair) => ({ pair, score: Math.max(score(pair.questionVector), score(pair.answerVector)) }))
-        .filter(({ score: each }) => each >= VECTOR_FLOOR)
+        .filter(({ score: each }) => each >= vector.pastFloor)
         .sort((a, b) => b.score - a.score)
         .slice(0, limit)
         .map(({ pair }) => pair);
@@ -230,7 +258,7 @@ const createPastAnswers = ({ embedder }) => {
  *
  * @param {Object} options
  * @param {ReturnType<typeof createPastAnswers>} options.past
- * @param {Function} options.embed - Returns a query vector, or null
+ * @param {Function} options.embed - Returns a QueryVector, or null
  * @param {Object[]} [options.held] - Past answers the request already holds
  * @returns {{ run: Function, used: Function }}
  */

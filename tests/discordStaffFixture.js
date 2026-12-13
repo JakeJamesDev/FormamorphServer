@@ -1,6 +1,7 @@
 import { expect } from 'vitest';
 import { createRequire } from 'module';
 import { db } from './context.js';
+import { servingEmbedder } from './discordEmbedder.js';
 
 const require = createRequire(import.meta.url);
 const Setting = require('../src/models/Setting');
@@ -128,7 +129,7 @@ const makeBot = ({ discord = makeDiscord(), summary = () => SOLVED, verdict = ()
         return { usage: USAGE, output: { reply: 'Start the server.', handoff: false, sectionId: null, pastAnswerIds } };
       }
     },
-    embedder: { model: 'test', embed: async () => new Float32Array([1, 0]) },
+    embedder: servingEmbedder({ model: 'test', embed: async () => new Float32Array([1, 0]) }),
     alert: async () => {},
     now: () => clock,
     log,

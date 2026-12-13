@@ -87,6 +87,30 @@ describe('help pack sync', () => {
     expect(sync.current().pack.appVersion).toBe('3.10.0');
   });
 
+  it('goes back to an older tag when the newest one is taken away', async () => {
+    const github = fakeGitHub({ tags: ['v3.9.0', 'v3.10.0'], packs: { 'v3.9.0': pack('3.9.0'), 'v3.10.0': pack('3.10.0') } });
+    const { sync } = syncWith(github);
+    await sync.sync();
+    github.tags.pop();
+
+    expect(await sync.sync()).toEqual({ outcome: 'loaded', tag: 'v3.9.0' });
+    expect(sync.current().pack.appVersion).toBe('3.9.0');
+  });
+
+  it('announces each sync once its pack is the current one, a failed sync too', async () => {
+    const github = fakeGitHub({ tags: ['v3.9.0'], packs: { 'v3.9.0': pack('3.9.0') } });
+    const { sync } = syncWith(github);
+    const seen = [];
+    const stop = startHelpPackSync(sync, { onSync: () => seen.push(sync.current()?.tag), intervalMs: 5 });
+    await vi.waitFor(() => expect(seen.length).toBeGreaterThan(1));
+    github.failing = true;
+    const before = seen.length;
+    await vi.waitFor(() => expect(seen.length).toBeGreaterThan(before + 1));
+    stop();
+
+    expect(new Set(seen)).toEqual(new Set(['v3.9.0']));
+  });
+
   it('keeps the last pack when the tag list or the pack fails, and retries the tag next time', async () => {
     const github = fakeGitHub({ tags: ['v3.9.0'], packs: { 'v3.9.0': pack('3.9.0') } });
     const { sync, lines } = syncWith(github);
@@ -184,10 +208,12 @@ describe('help pack sync', () => {
     vi.useFakeTimers();
     try {
       const helpPack = { sync: vi.fn(async () => ({ outcome: 'unchanged' })) };
-      const stop = startHelpPackSync(helpPack, 1000);
+      const onSync = vi.fn();
+      const stop = startHelpPackSync(helpPack, { onSync, intervalMs: 1000 });
       expect(helpPack.sync).toHaveBeenCalledTimes(1);
       await vi.advanceTimersByTimeAsync(2500);
       expect(helpPack.sync).toHaveBeenCalledTimes(3);
+      expect(onSync).toHaveBeenCalledTimes(3);
       stop();
       await vi.advanceTimersByTimeAsync(5000);
       expect(helpPack.sync).toHaveBeenCalledTimes(3);

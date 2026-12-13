@@ -7,7 +7,8 @@ const { isAfter, newestOf } = require('../discordBot/conversations');
 const { ERASED_MENTION } = require('../discordBot/text');
 
 /**
- * Erasure and retention over every Discord help bot table, so a new table has one place to join.
+ * What spans the Discord help bot tables: erasure and retention over every one, so a new table has one place to join, and
+ * the vectors of both kinds of past answer.
  */
 
 /** Player messages a user pair answers, and the user's answers: kept past retention. */
@@ -55,6 +56,25 @@ const eraseSaved = (threadIds, userId) => {
 
 /** Every method that can delete a saved answer returns the threads of those it deleted; their staff posts still stand. */
 const DiscordBotData = {
+  /**
+   * Store new vectors of past answers, all or none.
+   *
+   * @param {{ pairId?: number, saved?: Object, vectors: Object }[]} past - Each a pair by id, or a saved answer as it was embedded
+   */
+  setPastVectors: (past) => db.transaction(() => {
+    for (const { pairId, saved, vectors } of past) {
+      if (saved) DiscordSavedAnswer.setVectors(saved, vectors);
+      else DiscordPair.setVectors(pairId, vectors);
+    }
+  })(),
+
+  /** @returns {string[]} The models of the stored past answers' vectors, the most common first */
+  vectorModels: () => db.prepare(`
+    SELECT vector_model AS model FROM (
+      SELECT vector_model FROM discord_pairs UNION ALL SELECT vector_model FROM discord_saved_answers
+    ) WHERE vector_model IS NOT NULL GROUP BY vector_model ORDER BY COUNT(*) DESC, vector_model
+  `).all().map((row) => row.model),
+
   /**
    * Messages deleted in Discord: their log rows, their ratings, what they used as answers and which answers used
    * them, the pairs built on them (HB-Q38), and the saved answers written from them (Q18).

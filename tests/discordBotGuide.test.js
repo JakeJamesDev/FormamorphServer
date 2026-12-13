@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { createRequire } from 'module';
 import { db } from './context.js';
+import { servingEmbedder } from './discordEmbedder.js';
 
 const require = createRequire(import.meta.url);
 const Setting = require('../src/models/Setting');
@@ -10,7 +11,7 @@ const { createAnthropicModel } = require('../src/discordBot/anthropicModel');
 const { releaseNoteEntries, createGuideIndex, decodeVector } = require('../src/discordBot/guideSearch');
 const { READ_GUIDE_TOOL, createGuideTool } = require('../src/discordBot/guideTools');
 const { SEARCH_PAST_ANSWERS_TOOL } = require('../src/discordBot/pastAnswers');
-const { QUERY_MODEL, createQueryEmbedder } = require('../src/discordBot/queryEmbedder');
+const { MINILM, MODELS, createQueryEmbedder } = require('../src/discordBot/queryEmbedder');
 const { stripWikiLinks } = require('../src/discordBot/text');
 
 // A slice of the 3.11.0 help pack: real sections, vectors and releases. `queries` holds MiniLM vectors of four
@@ -23,7 +24,7 @@ const IMPORT = 'how do I import a world someone sent me';
 const NARRATOR = "the narrator keeps writing my character's actions for me";
 const SAVE = 'my save file disappeared, how do I get it back';
 
-const vectorOf = (query) => decodeVector(QUERY_VECTORS[query]);
+const vectorOf = (query) => ({ ...MODELS[MINILM], model: MINILM, values: decodeVector(QUERY_VECTORS[query]) });
 
 const HELP = '123456789012345678';
 const USER = '223456789012345678';
@@ -40,7 +41,7 @@ const CONNECTED_AT = Date.parse('2026-12-10T12:00:00.000Z');
 const WIKI = 'https://github.com/JakeJamesDev/formamorph/wiki/';
 
 /** An embedder that knows the fixture's query vectors. */
-const fixtureEmbedder = () => ({ model: QUERY_MODEL, embed: async (text) => (QUERY_VECTORS[text] ? vectorOf(text) : null) });
+const fixtureEmbedder = (model = MINILM) => servingEmbedder({ model, traits: MODELS[MINILM], embed: async (text) => (QUERY_VECTORS[text] ? vectorOf(text).values : null) });
 
 /** A model whose check lets every message through; `calls` holds the answer calls. */
 const fakeModel = (output) => {
@@ -199,27 +200,30 @@ describe('the read_guide tool', () => {
 describe('the query model', () => {
   it('loads once, however many questions it embeds', async () => {
     let loads = 0;
-    const embedder = createQueryEmbedder({ load: async () => { loads++; return async (text) => Float32Array.of(text.length); } });
-
-    expect(await embedder.load()).toBe(true);
-    await Promise.all([embedder.embed('a'), embedder.embed('bb'), embedder.load()]);
-    expect(Array.from(await embedder.embed('ccc'))).toEqual([3]);
+    const load = async () => { loads++; return async (text) => Float32Array.of(text.length); };
+    const embedder = createQueryEmbedder({ models: { [MINILM]: { ...MODELS[MINILM], load } }, log: () => {} });
+    const [first, second] = await Promise.all([embedder.load(MINILM), embedder.load(MINILM)]);
+    expect(second).toBe(first);
+    embedder.serve(first);
+    await Promise.all([embedder.query('a'), embedder.query('bb')]);
+    expect(Array.from((await embedder.query('ccc')).values)).toEqual([3]);
     expect(loads).toBe(1);
   });
 
   it('falls back to keywords when it does not load, without retrying per message', async () => {
     let loads = 0;
     const logs = [];
-    const embedder = createQueryEmbedder({ load: async () => { loads++; throw new Error('offline'); }, log: (line) => logs.push(line) });
+    const load = async () => { loads++; throw new Error('offline'); };
+    const embedder = createQueryEmbedder({ models: { [MINILM]: { ...MODELS[MINILM], load } }, log: (line) => logs.push(line) });
 
-    expect(await embedder.load()).toBe(false);
-    expect(await embedder.embed('How do I save?')).toBeNull();
+    expect(await embedder.load(MINILM)).toBeNull();
+    expect(await embedder.query('How do I save?')).toBeNull();
     expect(loads).toBe(1);
     expect(logs).toHaveLength(1);
   });
 
-  it('is the model of the pack\'s vectors', () => {
-    expect(QUERY_MODEL).toBe(PACK.model);
+  it('is known by the name that the pack gives it', () => {
+    expect(createQueryEmbedder().knows(PACK.model)).toBe(true);
   });
 });
 
@@ -310,7 +314,7 @@ describe('an answer from the guide', () => {
 
   it('searches on keywords when the query model is not the pack\'s', async () => {
     const model = fakeModel({ reply: 'Hi there, friend.', handoff: false, sectionId: null });
-    await makeCore({ model, embedder: { model: 'another-model', embed: async () => { throw new Error('must not embed'); } } }).handle(message(IMPORT));
+    await makeCore({ model, embedder: fixtureEmbedder('another-model') }).handle(message(IMPORT));
 
     expect(sectionIdsIn(model.calls[0].messages[0].content)[0]).toBe('Feedback#correct-formamorphs-text');
   });
