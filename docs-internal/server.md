@@ -1770,6 +1770,11 @@ The scheduled task in the Claude desktop app, weekly on Monday at 06:00 local, b
 
 ## Deploy log
 
+- **2026-12-15** — deployed `0b510cf`: Morphie knows both query models (MiniLM and LEAF, ahead of the app release
+  with LEAF), hands off when her answer is unusable, and stays out of channel chat she already answered; the
+  `moveCheck` prompt type is recorded. Tests: 5657 pass, 95 s wall. No schema, policy or env change, so no backup.
+  Both units active, `NRestarts=0`, `/api/events/active` 200. The bot loaded the v3.11.1 help pack with MiniLM,
+  reconnected and read #help history.
 - **2026-12-12** — deployed `1feedad`: Morphie answers in threads (Discord Bot Threads, tickets 01–08 plus the
   close-review fixes). Tests: 5623 pass, 52 s wall. New tables and columns only, so a rollback needs no restore; backup
   `backups/pre-deploy-7d1aeed-2026-12-13T00-41-44.270Z.db` (integrity ok). No new env key. The bot was stopped
