@@ -2,6 +2,7 @@ const DiscordHelpLog = require('../models/DiscordHelpLog');
 const DiscordReply = require('../models/DiscordReply');
 const { MINUTE_MS } = require('../config/time');
 const { isEmptyRow, shownTranscription } = require('./images');
+const { shorten } = require('./text');
 
 /**
  * Conversations (Q13, Q26, Q42), derived from stored rows only, so a restart rebuilds them as they were.
@@ -16,6 +17,9 @@ const { isEmptyRow, shownTranscription } = require('./images');
  *
  * The models get each earlier message with who wrote it: `asker`, `member`, `user` or `bot`. In the channel the
  * player is the asker.
+ *
+ * The check alone also reads the channel's discussion around a channel message: every member's messages and the
+ * user's in the same run, whoever they talk to, so it can tell chat about a topic from a new question.
  */
 
 const CONVERSATION_GAP_MS = 10 * MINUTE_MS;
@@ -25,6 +29,9 @@ const DISCORD_EPOCH_MS = 1420070400000;
 
 /** How many earlier messages go to the models with a message. */
 const CONTEXT_MESSAGES = 10;
+
+/** How much of each discussion message the check reads. */
+const DISCUSSION_CHARS = 300;
 
 /** How many of a thread's posts go to the models, beside the question. */
 const THREAD_CONTEXT_MESSAGES = 20;
@@ -192,7 +199,40 @@ const messagesBefore = ({ channelId, authorId, createdAt }, userId) => {
   return readable(currentRun(runsOf(rows), createdAt).map(asAsker)).slice(-CONTEXT_MESSAGES);
 };
 
+/**
+ * The channel's discussion before a channel message, for the check: the run of messages it continues, from every
+ * member and the user, oldest first and cut short. Only text a check found clean, and the user's, is shown; nothing
+ * is checked for it. The newest `CONTEXT_MESSAGES` are kept, and the run's first message the bot replied to keeps
+ * its place.
+ *
+ * @param {Object} message
+ * @param {string} message.id
+ * @param {string} message.channelId
+ * @param {string} message.authorId
+ * @param {number} message.createdAt - Epoch milliseconds
+ * @param {string|null} userId - The user's account id from the setting
+ * @param {Set<string>} shown - Messages the check reads already, left out here
+ * @returns {{ messageId: string, role: 'asker'|'member'|'user', content: string, replied: boolean, title: string|null }[]}
+ */
+const channelDiscussion = ({ id, channelId, authorId, createdAt }, userId, shown) => {
+  const rows = DiscordHelpLog.channelBefore(channelId, new Date(createdAt).toISOString());
+  const visible = currentRun(runsOf(rows), createdAt)
+    .filter((row) => row.messageId !== id && !shown.has(row.messageId) && row.content.trim() !== ''
+      && (row.authorId === userId || row.screen === 'clean'))
+    .map(({ messageId, authorId: author, content, replied, title }) => ({
+      messageId,
+      role: author === userId ? 'user' : author === authorId ? 'asker' : 'member',
+      content: shorten(content, DISCUSSION_CHARS),
+      replied: replied === 1,
+      title
+    }));
+  const newest = visible.slice(-CONTEXT_MESSAGES);
+  const opening = visible.find((row) => row.replied);
+
+  return opening && !newest.includes(opening) ? [opening, ...newest.slice(1)] : newest;
+};
+
 module.exports = {
-  CONVERSATION_GAP_MS, asShown, conversationOf, isAfter, isPlayers, isScreenedClean, isThreadHeld, madeAt, messagesBefore, newestOf,
+  CONVERSATION_GAP_MS, asShown, channelDiscussion, conversationOf, isAfter, isPlayers, isScreenedClean, isThreadHeld, madeAt, messagesBefore, newestOf,
   questionOf, roleIn, runsOf, threadConversation
 };

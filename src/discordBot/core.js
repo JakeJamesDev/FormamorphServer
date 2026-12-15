@@ -10,7 +10,7 @@ const DiscordPair = require('../models/DiscordPair');
 const DiscordSavedAnswer = require('../models/DiscordSavedAnswer');
 const DiscordThread = require('../models/DiscordThread');
 const {
-  asShown, conversationOf, isPlayers, isScreenedClean, isThreadHeld, madeAt, messagesBefore, threadConversation
+  asShown, channelDiscussion, conversationOf, isPlayers, isScreenedClean, isThreadHeld, madeAt, messagesBefore, threadConversation
 } = require('./conversations');
 const DiscordLimit = require('../models/DiscordLimit');
 const { MODEL_ROLES } = require('../config/discordBot');
@@ -165,8 +165,8 @@ const createBotCore = ({
   const storedText = (event) => DiscordHelpLog.get(event.id)?.content ?? null;
 
   /** The check's verdict on `text` and its image readings, or null when it has none; the message keeps it as its screen. */
-  const check = async (event, text, config, { hits, pastHits }, earlier, transcription = null, from = 'asker') => {
-    const verdict = await callCheck(event, config, checkContent(hits, named(text), earlier, pastHits, transcription, from));
+  const check = async (event, text, config, { hits, pastHits }, earlier, transcription = null, from = 'asker', discussion = []) => {
+    const verdict = await callCheck(event, config, checkContent(hits, named(text), earlier, pastHits, transcription, from, discussion));
     DiscordHelpLog.setScreen(event.id, text, verdict ? (verdict.explicit ? 'explicit' : 'clean') : 'failed', transcription);
 
     return verdict;
@@ -476,9 +476,10 @@ const createBotCore = ({
    * @param {boolean} terms.called - Whether it calls the bot
    * @param {string|null} terms.userId - The user, when a hand-off or a decline pings them
    * @param {boolean} terms.pingPlayer - Whether the reply pings who wrote the message
+   * @param {Object[]} [terms.discussion] - The channel's discussion around an uncalled channel message
    */
   const route = async (event, config, pack, earlier, terms) => {
-    const { from, called } = terms;
+    const { from, called, discussion = [] } = terms;
     // A call needs no text of its own.
     const passes = (text) => called || !isTooShort(text);
     const outcome = await readOf(event, config);
@@ -503,7 +504,7 @@ const createBotCore = ({
     let transcription = afterEdit(outcome, current.transcription);
     // With every image gone, the message is checked on its text, when that is a question alone.
     if (!transcription && !passes(text)) return { actions: [] };
-    let verdict = await check(event, text, config, found, context, transcription, from);
+    let verdict = await check(event, text, config, found, context, transcription, from, discussion);
     // An edit during the check gets one check of its own; a later edit is not read (Q46).
     const edited = DiscordHelpLog.get(event.id);
     const kept = edited ? afterEdit(transcription, edited.transcription) : transcription;
@@ -511,12 +512,14 @@ const createBotCore = ({
       text = edited.content;
       transcription = kept;
       if (!transcription && !passes(text)) return { actions: [] };
-      verdict = await check(event, text, config, found, context, transcription, from);
+      verdict = await check(event, text, config, found, context, transcription, from, discussion);
     }
     // Before the verdict test, so a check that reaches the ceiling alerts even when its output is unusable.
     if (ceilingPaused(now(), config.dailyCeiling, alert) || !verdict) return { actions: [] };
     if (verdict.explicit) return callUser(event, 'decline', terms);
     if (!verdict.isSupportQuestion) return { actions: [] };
+    // Chat about a topic the channel already discusses, asking nothing.
+    if (discussion.length > 0 && verdict.continuesDiscussion === true) return { actions: [] };
     const routed = verdict.needsHuman || !verdict.answerable
       ? callUser(event, 'handoff', terms)
       : await answer(event, text, config, pack, found, earlier, transcription, terms);
@@ -787,13 +790,18 @@ const createBotCore = ({
         ? await screened(messagesBefore(event, config.userId), config)
         : [];
       joinIds = before.map(({ messageId }) => messageId);
+      const discussion = thread || isCall(event)
+        ? []
+        : channelDiscussion(event, config.userId, new Set([...earlier, ...before].map(({ messageId }) => messageId)))
+          .map((row) => ({ ...row, content: named(row.content) }));
       if (before.length === 0 || !ceilingPaused(now(), config.dailyCeiling, alert)) {
         routed = await route(event, config, pack, [...earlier, ...before], {
           from: fromUser ? 'user' : role,
           called,
           // A user who calls needs no ping.
           userId: fromUser ? null : config.userId,
-          pingPlayer: !fromUser && repliesIntoOlder(event, threadId)
+          pingPlayer: !fromUser && repliesIntoOlder(event, threadId),
+          discussion
         });
       }
       // Deleted while the models ran.

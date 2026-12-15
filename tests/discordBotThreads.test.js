@@ -1221,3 +1221,14 @@ describe('a player\'s Reply in the channel', () => {
     expect(threadRow(ben.event.id).asker_id).toBe(BEN);
   });
 });
+
+describe('the channel discussion', () => {
+  it('does not silence a channel follow-up that belongs to the asker\'s thread', async () => {
+    const bot = makeCore({ model: fakeModel({ verdict: (request) => ({ continuesDiscussion: request.messages[0].content.includes('connection refused') }) }) });
+    const { event } = await say(bot, 1);
+    await say(bot, 2, { authorId: BEN, content: 'How do I import a world file?' });
+    await say(bot, 3, { content: 'It still says connection refused.', replyTo: event.id });
+
+    expect(bot.model.answers).toHaveLength(3);
+  });
+});

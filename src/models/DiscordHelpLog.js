@@ -285,6 +285,26 @@ const DiscordHelpLog = {
   `).all({ threadId, userId })).map((row) => ({ ...row, isBot: row.isBot === 1 })),
 
   /**
+   * The newest messages members and the user posted in a channel before an instant, oldest first, whatever thread
+   * they belong to. `replied` is 1 when the bot posted for the message, and `title` names the thread it answered in.
+   *
+   * @param {string} channelId
+   * @param {string} before - ISO instant, exclusive
+   * @param {number} [limit]
+   * @returns {{ messageId: string, authorId: string, content: string, createdAt: string, screen: string|null,
+   *   replied: number, title: string|null }[]}
+   */
+  channelBefore: (channelId, before, limit = 50) => db.prepare(`
+    SELECT message_id AS messageId, author_id AS authorId, content, created_at AS createdAt, screen,
+      EXISTS (SELECT 1 FROM discord_replies r WHERE r.player_message_id = log.message_id) AS replied,
+      (SELECT title FROM discord_threads t WHERE t.thread_id = log.message_id) AS title
+    FROM discord_help_log log
+    WHERE channel_id = @channelId AND created_at < @before
+      AND message_id NOT IN (SELECT message_id FROM discord_replies)
+    ORDER BY created_at DESC, CAST(message_id AS INTEGER) DESC LIMIT @limit
+  `).all({ channelId, before, limit }).reverse(),
+
+  /**
    * What a player's note may read, across #help and its threads, oldest first: their messages except those the
    * check found explicit, the bot's posts to them, and the user's messages that reply to either or mention them.
    * `screen` is the check's verdict on a player message.
