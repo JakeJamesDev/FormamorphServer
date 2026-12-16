@@ -18,6 +18,9 @@ const wall = async () => {
   return res.body.data;
 };
 
+/** Written straight to the row: a sweep or a sign-in would lift an ended one. */
+const suspendedUntil = (user, end) => db.prepare('UPDATE users SET suspended_until = ? WHERE id = ?').run(end, user.id);
+
 describe('GET /api/patreon/supporters', () => {
   beforeEach(() => {
     db.prepare('DELETE FROM patreon_links').run();
@@ -86,6 +89,23 @@ describe('GET /api/patreon/supporters', () => {
 
     db.prepare("UPDATE users SET status = 'normal' WHERE id = ?").run(suspended.id);
     expect((await wall()).map((row) => row.username)).toEqual(['suspended']);
+  });
+
+  it('lists an account whose suspension has ended and is not yet lifted, and writes nothing', async () => {
+    const ended = createUser({ username: 'ended', status: 'suspended' });
+    suspendedUntil(ended, '2026-01-01T00:00:00.000Z');
+    linkAs(ended, 'supporter_plus', null);
+
+    expect((await wall()).map((row) => row.username)).toEqual(['ended']);
+    expect(db.prepare("SELECT COUNT(*) FROM audit_log WHERE action = 'suspension_expired'").pluck().get()).toBe(0);
+  });
+
+  it('omits an account whose suspension has not reached its end', async () => {
+    const running = createUser({ username: 'running', status: 'suspended' });
+    suspendedUntil(running, '2999-01-01T00:00:00.000Z');
+    linkAs(running, 'supporter_plus', null);
+
+    expect(await wall()).toEqual([]);
   });
 
   it('omits a lapsed member and a linked account with no tier', async () => {

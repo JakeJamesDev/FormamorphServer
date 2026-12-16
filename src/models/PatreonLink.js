@@ -1,6 +1,7 @@
 const db = require('../config/db');
 const TierChange = require('./TierChange');
 const { avatarUrlFor } = require('../utils/avatarUrl');
+const { notSuspendedNow } = require('../utils/accountStatus');
 const { CAUSES } = require('../config/tierHistory');
 
 /**
@@ -144,10 +145,10 @@ const PatreonLink = {
     SELECT u.id, u.username, u.avatar_file, l.tier, l.pledge_start
     FROM patreon_links l
     JOIN users u ON u.id = l.user_id
-    WHERE l.tier IS NOT NULL AND l.show_flair = 1 AND u.status != 'suspended'
+    WHERE l.tier IS NOT NULL AND l.show_flair = 1 AND ${notSuspendedNow('u')}
     ORDER BY CASE l.tier WHEN 'supporter_top' THEN 0 WHEN 'supporter_plus' THEN 1 ELSE 2 END,
       l.pledge_start IS NULL, l.pledge_start, u.username
-  `).all().map((row) => ({
+  `).all({ now: new Date().toISOString() }).map((row) => ({
     id: row.id,
     username: row.username,
     avatarUrl: avatarUrlFor(row.avatar_file),

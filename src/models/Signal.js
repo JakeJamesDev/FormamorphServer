@@ -1,5 +1,6 @@
 const db = require('../config/db');
 const { DAY_MS } = require('../config/time');
+const { notSuspendedNow } = require('../utils/accountStatus');
 
 /**
  * What an account did. One value per action a ring of accounts has to repeat to be worth anything, so the
@@ -87,8 +88,10 @@ const Signal = {
     // Both sides in one read: the subject's own rows come back alongside the matches, so the moments
     // that made each link can be paired up without asking again per account.
     const rows = db.prepare(`
-      SELECT s.user_id, s.event, s.created_at, s.address_hash, s.browser_family,
-             u.username, u.status, u.created_at AS account_created_at
+      SELECT s.user_id, s.event, s.created_at, s.address_hash, s.browser_family, u.username,
+             -- An ended suspension reads as normal before the lift.
+             CASE WHEN u.status = 'flagged' OR NOT ${notSuspendedNow('u')} THEN u.status ELSE 'normal' END AS status,
+             u.created_at AS account_created_at
       FROM signals s
       JOIN users u ON u.id = s.user_id
       WHERE s.created_at >= @cutoff
@@ -96,7 +99,7 @@ const Signal = {
           SELECT address_hash FROM signals WHERE user_id = @userId AND created_at >= @cutoff
         )
       ORDER BY s.created_at DESC, s.id DESC
-    `).all({ userId, cutoff });
+    `).all({ userId, cutoff, now: new Date().toISOString() });
 
     const moment = (row) => ({ event: row.event, at: row.created_at, browserFamily: row.browser_family });
     const mine = rows.filter((row) => row.user_id === userId);

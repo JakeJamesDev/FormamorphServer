@@ -145,7 +145,9 @@ The route keeps today's order of answers:
 
 - After the checks, the controller calls Change status when the body has a status.
 - The controller then writes the role change, revokes sessions on a real role change, and writes `role_changed`.
-- Status and role in one body stay one request. Both writes run in one transaction.
+- Status and role in one body stay one request. Both writes run in one transaction. A status-only body runs in it too.
+- The staff target lookup still lifts before the transaction. A failed write rolls back only what the transaction did.
+- A `days` of null keeps today's meaning: no end with Suspended, the second error with Normal or Flagged.
 - The status entry comes before the `role_changed` entry, as today.
 - A new Suspension with a role change advances the session generation twice. Today it advances once. No caller can see the difference, because any advance signs the account out.
 

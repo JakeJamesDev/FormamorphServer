@@ -438,6 +438,25 @@ describe('reading the accounts one account is linked to', () => {
     });
   });
 
+  it.each([
+    ['suspended', '2026-01-01T00:00:00.000Z', 'normal'],
+    ['suspended', '2999-01-01T00:00:00.000Z', 'suspended'],
+    ['flagged', null, 'flagged']
+  ])('reports %s with end %s as %s, and writes no lift', async (stored, end, shown) => {
+    const subject = createUser({ username: 'subject' });
+    const other = createUser({ username: 'other', status: stored });
+    // Written straight to the row: a sweep or a sign-in would lift an ended suspension.
+    db.prepare('UPDATE users SET suspended_until = ? WHERE id = ?').run(end, other.id);
+    const now = new Date().toISOString();
+    age(subject, 1, now);
+    age(other, 2, now);
+
+    const [match] = (await linked(staffViewer(), subject.id)).body.data.accounts;
+
+    expect(match.status).toBe(shown);
+    expect(db.prepare("SELECT COUNT(*) FROM audit_log WHERE action = 'suspension_expired'").pluck().get()).toBe(0);
+  });
+
   it('answers zero for an account nobody shares an address with', async () => {
     const alone = createUser({ username: 'alone' });
     await follow(alone, createUser({ username: 'never-acted' }).id, '198.51.100.23');
