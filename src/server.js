@@ -18,7 +18,7 @@ const { sweepEvents, startEventSweeper } = require('./utils/sweepEvents');
 const { sweepRetention, startRetentionSweeper } = require('./utils/sweepRetention');
 const { sweepDeletions, startDeletionSweeper } = require('./utils/sweepDeletions');
 const { startNetworkLists } = require('./utils/networkLists');
-const { sweepSuspensions, startSuspensionSweeper } = require('./utils/sweepSuspensions');
+const { liftAllDue, startLiftSweeper } = require('./utils/accountStatus');
 const { reconcilePatreon, startPatreonReconciler } = require('./utils/reconcilePatreon');
 const { sweepHostedUsage, startHostedUsageSweeper } = require('./utils/sweepHostedUsage');
 const { sweepDiscordBot, startDiscordBotSweeper } = require('./utils/sweepDiscordBot');
@@ -86,8 +86,8 @@ startDeletionSweeper();
 
 // And for timed suspensions: lift whatever ended while the server was down, then keep lifting, so an account
 // that never signs in is still returned to Normal and the lift is logged.
-sweepSuspensions();
-startSuspensionSweeper();
+liftAllDue();
+startLiftSweeper();
 
 // And for Patreon tiers: correct every link from the member list now, then hourly, so a missed webhook
 // is repaired within the hour.

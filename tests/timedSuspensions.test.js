@@ -4,7 +4,7 @@ import { createRequire } from 'module';
 import { createUser, authHeader } from './helpers.js';
 
 const require = createRequire(import.meta.url);
-const { liftExpiredSuspension } = require('../src/utils/liftSuspension');
+const { readAccount } = require('../src/utils/accountStatus');
 
 const { DAY_MS } = require('../src/config/time');
 
@@ -278,7 +278,7 @@ describe('the shared lift, given a row read before another change', () => {
     const stale = rowOf(user);
     await setStatus(admin(), user, { status: 'suspended', days: 5 });
 
-    const now = liftExpiredSuspension(stale);
+    const now = readAccount(stale);
     const me = await request(app).get('/api/auth/me').set(authHeader(user));
 
     expect(now.status).toBe('suspended');
@@ -290,8 +290,8 @@ describe('the shared lift, given a row read before another change', () => {
     const user = suspendedFor(-60_000);
     const stale = rowOf(user);
 
-    liftExpiredSuspension(stale);
-    const second = liftExpiredSuspension(stale);
+    readAccount(stale);
+    const second = readAccount(stale);
     const log = (await request(app).get('/api/audit?action=suspension_expired').set(authHeader(root))).body.data;
 
     expect(second.status).toBe('normal');
@@ -392,13 +392,13 @@ describe('the staff user list past the end', () => {
 });
 
 describe('the suspension sweep', () => {
-  const { sweepSuspensions } = require('../src/utils/sweepSuspensions');
+  const { liftAllDue } = require('../src/utils/accountStatus');
   const User = require('../src/models/User');
 
   const auditOf = async (root) =>
     (await request(app).get('/api/audit?action=suspension_expired').set(authHeader(root))).body.data;
   const rowOf = (user) => db.prepare('SELECT status, suspended_until FROM users WHERE id = ?').get(user.id);
-  const sweepAt = (offsetMs = 0) => sweepSuspensions(new Date(Date.now() + offsetMs).toISOString());
+  const sweepAt = (offsetMs = 0) => liftAllDue(new Date(Date.now() + offsetMs).toISOString());
 
   it('lifts every expired suspension and logs each as the server', async () => {
     const root = admin();

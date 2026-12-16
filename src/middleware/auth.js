@@ -2,8 +2,7 @@ const jwt = require('jsonwebtoken');
 const db = require('../config/db');
 const { isAdmin, isStaff } = require('../config/roles');
 const { privacyRefusal, renameRefusal: renameRefusalFor } = require('./policy');
-const { utcMinute } = require('../config/suspension');
-const { liftExpiredSuspension } = require('../utils/liftSuspension');
+const { readAccount, isSuspended, utcMinute } = require('../utils/accountStatus');
 
 /**
  * Whether a token was minted under the account's current session generation.
@@ -57,7 +56,7 @@ const authenticate = ({
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
 
     // Get user from database. An ended suspension is lifted here, so no request is refused past its end.
-    const user = liftExpiredSuspension(db
+    const user = readAccount(db
       .prepare('SELECT id, username, email, status, suspended_until, account_type, trusted_at, token_version, username_rename_required, language, created_at FROM users WHERE id = ?')
       .get(decoded.id));
 
@@ -90,7 +89,7 @@ const authenticate = ({
     }
 
     // Check if user is suspended
-    if (!allowSuspended && user.status === 'suspended' && req.method !== 'GET') {
+    if (!allowSuspended && isSuspended(user) && req.method !== 'GET') {
       return res.status(403).json({
         success: false,
         error: user.suspended_until

@@ -1,7 +1,8 @@
 const { PLACEHOLDER_ID } = require('../config/accountDeletion');
+const { isSuspended } = require('./accountStatus');
 
 /** Whether an account may be read through either public profile lookup. */
-const shownPublicly = (user) => Boolean(user) && user.status !== 'suspended';
+const shownPublicly = (user) => Boolean(user) && !isSuspended(user);
 
 /**
  * Whether a name may lead a stranger to this account at all.

@@ -794,6 +794,28 @@ describe('the schema step', () => {
     expect(seeded).toEqual(['[deleted user]']);
   });
 
+  it('is followed, before the server listens, by the lift of every ended suspension', async () => {
+    const dir = scratchDir('fms-lift-');
+    const file = path.join(dir, 'boot.db');
+    const before = openDatabase(file);
+    migrate(before);
+    before.prepare(`INSERT INTO users (id, username, password, status, suspended_until)
+      VALUES ('ended', 'ended-account', 'x', 'suspended', ?)`).run(new Date(Date.now() - 60_000).toISOString());
+    before.close();
+
+    await runScript('src/server.js', {
+      DB_PATH: file,
+      STORAGE_ROOT: path.join(dir, 'storage'),
+      PORT: '0',
+      NODE_ENV: 'test'
+    }, { until: 'Server running' });
+
+    const after = openDatabase(file);
+    expect(after.prepare("SELECT status, suspended_until FROM users WHERE id = 'ended'").get())
+      .toEqual({ status: 'normal', suspended_until: null });
+    after.close();
+  }, 20000);
+
   it('is what the server runs before it listens', async () => {
     const { dir, file } = oldestOnDisk();
 

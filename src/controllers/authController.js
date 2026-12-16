@@ -4,7 +4,7 @@ const AuditLog = require('../models/AuditLog');
 const { avatarUrlFor } = require('../utils/avatarUrl');
 const generateToken = require('../utils/generateToken');
 const { recordSignal } = require('../utils/recordSignal');
-const { liftExpiredSuspension } = require('../utils/liftSuspension');
+const { readAccount, isSuspended } = require('../utils/accountStatus');
 const { sendVerificationEmail, sendPasswordResetEmail } = require('../utils/accountMail');
 const { requestLanguage } = require('../utils/serverText');
 const { addressGiven, foldedAddress, undeliverableReason } = require('../utils/emailAddress');
@@ -236,7 +236,7 @@ exports.login = async (req, res, next) => {
       token,
       ...(deletionCanceled ? { deletionCanceled: true } : {}),
       // A suspension that has ended is lifted here, so the account signs in as Normal.
-      user: accountSummary(liftExpiredSuspension(user))
+      user: accountSummary(readAccount(user))
     });
   } catch (error) {
     next(error);
@@ -254,7 +254,7 @@ exports.requestAccountDeletion = async (req, res, next) => {
 
     // A suspension is evidence about somebody, so the person it is about does not get to erase it. They
     // still have a way out; the message is where it is.
-    if (req.user.status === 'suspended') {
+    if (isSuspended(req.user)) {
       return res.status(403).json({
         success: false,
         error: 'A suspended account cannot be deleted from here. Ask through Feedback and the team will handle it.'

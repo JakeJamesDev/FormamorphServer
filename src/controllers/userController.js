@@ -11,16 +11,14 @@ const Follow = require('../models/Follow');
 const InstallClaim = require('../models/InstallClaim');
 const { NO_INSTALL, installIdFrom } = require('../config/anonymousLikes');
 const { recordSignal } = require('../utils/recordSignal');
-const { liftExpiredSuspension } = require('../utils/liftSuspension');
+const { MIN_SUSPENSION_DAYS, MAX_SUSPENSION_DAYS, validSuspensionDays, suspensionEnd, readAccount, liftAllDue } = require('../utils/accountStatus');
 const { shownPublicly, pickByName } = require('../utils/accountByName');
-const { sweepSuspensions } = require('../utils/sweepSuspensions');
 const Signal = require('../models/Signal');
 const AddressBlock = require('../models/AddressBlock');
 const { ASSIGNABLE_ROLES, STAFF_PROTECTED, canModerate, isAdmin, roleOf } = require('../config/roles');
 const { PLACEHOLDER_ID } = require('../config/accountDeletion');
 const { isLanguageTag } = require('../config/languageTag');
 const { sendCodedError } = require('../utils/codedError');
-const { MIN_SUSPENSION_DAYS, MAX_SUSPENSION_DAYS, validSuspensionDays, suspensionEnd } = require('../config/suspension');
 
 /**
  * @desc    Get all users
@@ -39,7 +37,7 @@ exports.getUsers = async (req, res, next) => {
     const order = req.query.order === 'desc' ? 'desc' : 'asc';
 
     // Lifts every ended suspension first, so the page, its status filter and its count never show one.
-    sweepSuspensions();
+    liftAllDue();
 
     // Email is an administrator's alone; other staff get neither the field nor a search or sort on it.
     const includeEmail = isAdmin(req.user);
@@ -220,7 +218,7 @@ const publicProfile = (user, viewer) => {
  */
 exports.getUserProfile = async (req, res, next) => {
   try {
-    const user = liftExpiredSuspension(User.findById(req.params.id));
+    const user = readAccount(User.findById(req.params.id));
     if (!shownPublicly(user)) {
       return res.status(404).json({ success: false, error: 'User not found' });
     }
@@ -252,7 +250,7 @@ exports.getUserProfile = async (req, res, next) => {
 exports.getUserProfileByUsername = async (req, res, next) => {
   try {
     const named = req.params.username;
-    const candidates = User.findAllByUsernameFolded(named).map((row) => liftExpiredSuspension(row));
+    const candidates = User.findAllByUsernameFolded(named).map((row) => readAccount(row));
     const user = pickByName(candidates, named);
 
     if (!user) {
@@ -317,7 +315,7 @@ exports.updateUserStatus = async (req, res, next) => {
     const { status, accountType, days } = req.body;
 
     // Check if user exists. An ended suspension is lifted first, so the log credits the server, not staff.
-    const user = liftExpiredSuspension(User.findById(req.params.id));
+    const user = readAccount(User.findById(req.params.id));
     if (!user) {
       return res.status(404).json({
         success: false,

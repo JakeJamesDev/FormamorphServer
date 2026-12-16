@@ -1,7 +1,7 @@
 const User = require('../models/User');
 const { roleOf } = require('../config/roles');
 const { parseLinks } = require('./feedbackLinks');
-const { liftExpiredSuspension } = require('./liftSuspension');
+const { readAccount } = require('./accountStatus');
 const { pickByName } = require('./accountByName');
 
 /** Distinct mentioned users per post, by the writer's role; admins have none. */
@@ -38,7 +38,7 @@ const accountsFor = (texts) => {
     for (const row of User.findAllUnflaggedByUsernamesFolded([...refs])) {
       // A mention ref has no space, so its lowercase form is already its fold.
       if (!candidates.has(row.username_key)) candidates.set(row.username_key, []);
-      candidates.get(row.username_key).push(liftExpiredSuspension(row));
+      candidates.get(row.username_key).push(readAccount(row));
     }
   }
 

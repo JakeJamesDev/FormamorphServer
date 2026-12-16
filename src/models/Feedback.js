@@ -2,6 +2,7 @@ const db = require('../config/db');
 const { isStaff, STAFF_ROLES } = require('../config/roles');
 const { v4: uuidv4 } = require('uuid');
 const { foldedUsernameSql, usernameCharsSql } = require('../config/username');
+const { notSuspendedNow } = require('../utils/accountStatus');
 
 /** The three branches of the tree. They share a thread, a status and a read-marker; little else. */
 const TYPES = ['bug', 'suggestion', 'question'];
@@ -402,7 +403,7 @@ const Feedback = {
       FROM users u
       WHERE substr(u.username_key, 1, length(@prefix)) = ${foldedUsernameSql('@prefix')} ${text ? '' : `AND ${participant}`}
         AND ${usernameCharsSql('u.username')}
-        AND (u.status != 'suspended' OR (u.suspended_until IS NOT NULL AND u.suspended_until <= @now))
+        AND ${notSuspendedNow('u')}
         AND u.username_rename_required = 0
       ORDER BY participant DESC, u.username COLLATE NOCASE, u.id
       LIMIT @limit
