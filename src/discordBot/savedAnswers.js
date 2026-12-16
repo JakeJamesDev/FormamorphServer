@@ -37,7 +37,7 @@ const NO_TRIES = Object.freeze({ summaryTriedAt: null, summaryTries: 0, screenTr
  * @param {Function} deps.settings - Returns the current `discord_bot` value
  * @param {{ complete: Function }} deps.model - The model adapter
  * @param {Function} deps.mayRead - `(config)` → whether a check may call the model now
- * @param {Function} deps.checkAlone - `(row, config, role)` checks one logged message
+ * @param {Function} deps.checkAlone - `(row, role)` checks one logged message; resolves to `{ verdict, refused }`
  * @param {Function} deps.readImagesOf - `(messageId)` reads a logged message's images; resolves to `read`, `none` or `failed`
  * @param {Function} deps.named - `(text)` → the text with the bot's mention as its name
  * @param {Function} deps.vectors - `(question, answer)` → their vectors
@@ -203,7 +203,10 @@ const createSavedAnswers = ({
     return isAfter(newestOf(side), thread.judgedId) || likes.some(({ createdAt }) => createdAt > (thread.judgedAt ?? ''));
   };
 
-  /** Read what no image read or check read yet, until the gates close. Resolves to whether a read or a check failed. */
+  /**
+   * Read what no image read or check read yet, until the gates close. Resolves to `incomplete` when a read or a check
+   * failed, `gated` when a check was refused, or `complete`.
+   */
   const screen = async (posts) => {
     let failed = false;
     for (const { messageId, role } of posts) {
@@ -214,12 +217,12 @@ const createSavedAnswers = ({
       const read = DiscordHelpLog.get(messageId);
       if (!read || !isPlayers({ role }) || read.screen === 'clean' || read.screen === 'explicit' || isEmptyRow(read)) continue;
       const config = settings();
-      if (!mayRead(config)) return failed;
-      await checkAlone(read, config, role);
+      if (!mayRead(config)) return failed ? 'incomplete' : 'complete';
+      if ((await checkAlone(read, role)).refused) return 'gated';
       if (!['clean', 'explicit'].includes(DiscordHelpLog.get(messageId)?.screen)) failed = true;
     }
 
-    return failed;
+    return failed ? 'incomplete' : 'complete';
   };
 
   /** Text with each mention as the role of who it names. */
@@ -372,7 +375,9 @@ const createSavedAnswers = ({
       });
     };
 
-    const isIncomplete = await screen(posts);
+    const screened = await screen(posts);
+    if (screened === 'gated') return;
+    const isIncomplete = screened === 'incomplete';
     const config = settings();
     if (!mayRead(config) || !DiscordThread.get(threadId)) return;
     if (isIncomplete && !tryFailed(threadId, 'screenTries')) return;

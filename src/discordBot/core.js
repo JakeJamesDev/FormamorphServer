@@ -24,6 +24,7 @@ const { readMoreLine, splitReply, stripWikiLinks, threadName } = require('./text
 const { GUIDE_HITS, guideIndexOf } = require('./guideSearch');
 const { GUIDE_TOOL_ROUNDS, READ_GUIDE_TOOL, createGuideTool, isGuideSection, sectionBlock } = require('./guideTools');
 const { SEARCH_PAST_ANSWERS, SEARCH_PAST_ANSWERS_TOOL, createPastAnswers, createPastTool } = require('./pastAnswers');
+const { createMeter } = require('./meter');
 const { createModelChange } = require('./modelChange');
 const { createNoteKeeper } = require('./notes');
 const { createQueryEmbedder } = require('./queryEmbedder');
@@ -125,6 +126,7 @@ const createBotCore = ({
   let guildId = () => null;
   const past = createPastAnswers({ embedder });
   const modelChange = createModelChange({ embedder, past, log });
+  const meter = createMeter({ settings, model, now, alert, log });
 
   const inHelp = (event, channelId) => channelId !== null
     && (event.channelId === channelId || event.parentId === channelId);
@@ -156,52 +158,52 @@ const createBotCore = ({
   /** The message as the log holds it now: an edit before the reply is read, and a deleted message is null. */
   const storedText = (event) => DiscordHelpLog.get(event.id)?.content ?? null;
 
-  /** The check's verdict on `text` and its image readings, or null when it has none; the message keeps it as its screen. */
-  const check = async (event, text, config, { hits, pastHits }, earlier, transcription = null, from = 'asker', discussion = []) => {
-    const verdict = await callCheck(event, config, checkContent(hits, named(text), earlier, pastHits, transcription, from, discussion));
+  /**
+   * The check of `text` and its image readings: `{ verdict }`, null when it has none, which the message keeps as its
+   * screen, or `{ verdict: null, refused: true }`, which leaves the screen unset so a later check reads the message.
+   */
+  const check = async (event, text, { hits, pastHits }, earlier, transcription = null, from = 'asker', discussion = []) => {
+    const called = await callCheck(event, checkContent(hits, named(text), earlier, pastHits, transcription, from, discussion));
+    if (called.refused) return called;
+    const { verdict } = called;
     DiscordHelpLog.setScreen(event.id, text, verdict ? (verdict.explicit ? 'explicit' : 'clean') : 'failed', transcription);
 
-    return verdict;
+    return called;
   };
 
-  /** The check of one logged message, read alone. */
-  const checkAlone = ({ messageId, authorId, content, transcription }, config, from) => (
-    check({ id: messageId, authorId }, content, config, { hits: [], pastHits: [] }, [], transcription, from)
+  /** The check of one logged message, read alone: `{ verdict, refused }`. */
+  const checkAlone = ({ messageId, authorId, content, transcription }, from) => (
+    check({ id: messageId, authorId }, content, { hits: [], pastHits: [] }, [], transcription, from)
   );
 
-  /** One check call, recorded; null when the call failed or its output is not a verdict. */
-  const callCheck = async (event, config, content) => {
-    const modelId = config.models.check;
-    let result;
-    try {
-      result = await model.complete({
-        model: modelId,
-        system: CHECK_SYSTEM,
-        messages: [{ role: 'user', content }],
-        schema: CHECK_SCHEMA,
-        maxTokens: CHECK_MAX_TOKENS,
-        // Default thinking spends the whole cap before the verdict.
-        thinking: { type: 'disabled' }
-      });
-    } catch (error) {
-      log(`Discord bot: the check call failed (${error.message}).`);
-      return null;
-    }
-    record(event, 'check', modelId, result, config.prices[modelId]);
-    const verdict = result.output;
+  /** One metered check call: `{ verdict }`, null when the call failed or its output is not a verdict, or `{ refused: true }`. */
+  const callCheck = async (event, content) => {
+    const called = await meter.call({
+      role: 'check',
+      subject: { message: { id: event.id, authorId: event.authorId } },
+      system: CHECK_SYSTEM,
+      messages: [{ role: 'user', content }],
+      schema: CHECK_SCHEMA,
+      maxTokens: CHECK_MAX_TOKENS,
+      // Default thinking spends the whole cap before the verdict.
+      thinking: { type: 'disabled' }
+    });
+    if (called.status === 'refused') return { verdict: null, refused: true };
+    if (called.status === 'failed') return { verdict: null };
+    const verdict = called.result.output;
     if (!verdict || CHECK_FLAGS.some((field) => typeof verdict[field] !== 'boolean')) {
       log('Discord bot: the check returned no verdict.');
-      return null;
+      return { verdict: null };
     }
 
-    return verdict;
+    return { verdict };
   };
 
   /**
    * The earlier messages the answer model may read, as the log holds them now. A player's post no check read is
    * checked first, on its text and the readings it has.
    */
-  const screened = async (earlier, config) => {
+  const screened = async (earlier) => {
     const current = () => earlier.flatMap(({ messageId, role }) => {
       const row = DiscordHelpLog.get(messageId);
       const shown = row && asShown({ ...row, role });
@@ -209,7 +211,7 @@ const createBotCore = ({
       return shown ? [shown] : [];
     });
     await Promise.all(current().filter((row) => isPlayers(row) && row.screen === null && !isEmptyRow(row))
-      .map(({ messageId, role }) => checkAlone(DiscordHelpLog.get(messageId), config, role)));
+      .map(({ messageId, role }) => checkAlone(DiscordHelpLog.get(messageId), role)));
 
     return current().filter(isScreenedClean).map((row) => ({ ...row, content: named(row.content) }));
   };
@@ -217,7 +219,7 @@ const createBotCore = ({
   /** The answer to the text the check passed, never to a later edit of it. */
   const answer = async (event, text, config, pack, { index, embed, hits, pastHits }, earlier, transcription, { from, userId, pingPlayer }) => {
     // Only a player message the check read as clean reaches the answer model (HB-Q45).
-    const seen = await screened(earlier, config);
+    const seen = await screened(earlier);
     if (ceilingPaused(now(), config.dailyCeiling, alert)) return { actions: [] };
     if (storedText(event) === null) return { actions: [] };
     const modelId = config.models.answer;
@@ -387,7 +389,7 @@ const createBotCore = ({
         // A question that holds nothing reaches no model, and its pair counts it as none.
         if (!row || isEmptyRow(row)) continue;
         // A recheck reads the stored transcription, never the images (Q3).
-        await checkAlone(row, config);
+        await checkAlone(row);
         ceilingPaused(now(), config.dailyCeiling, alert);
       }
       if (DiscordHelpLog.get(question.messageId)?.screen === 'explicit') DiscordPair.dropQuestions([question.messageId]);
@@ -495,7 +497,7 @@ const createBotCore = ({
     let transcription = afterEdit(outcome, current.transcription);
     // With every image gone, the message is checked on its text, when that is a question alone.
     if (!transcription && !passes(text)) return { actions: [] };
-    let verdict = await check(event, text, config, found, context, transcription, from, discussion);
+    let { verdict } = await check(event, text, found, context, transcription, from, discussion);
     // An edit during the check gets one check of its own; a later edit is not read (Q46).
     const edited = DiscordHelpLog.get(event.id);
     const kept = edited ? afterEdit(transcription, edited.transcription) : transcription;
@@ -503,9 +505,9 @@ const createBotCore = ({
       text = edited.content;
       transcription = kept;
       if (!transcription && !passes(text)) return { actions: [] };
-      verdict = await check(event, text, config, found, context, transcription, from, discussion);
+      ({ verdict } = await check(event, text, found, context, transcription, from, discussion));
     }
-    // Before the verdict test, so a check that reaches the ceiling alerts even when its output is unusable.
+    // A check that reached the ceiling stops the route, whatever its verdict.
     if (ceilingPaused(now(), config.dailyCeiling, alert) || !verdict) return { actions: [] };
     if (verdict.explicit) return callUser(event, 'decline', terms);
     if (!verdict.isSupportQuestion) return { actions: [] };
@@ -760,7 +762,7 @@ const createBotCore = ({
     let joinIds = [];
     try {
       // No check read what an ignored player posted before this call.
-      const before = toScreen.length > 0 ? await screened(toScreen, config) : [];
+      const before = toScreen.length > 0 ? await screened(toScreen) : [];
       joinIds = before.map(({ messageId }) => messageId);
       const discussion = admitted.discussion.map((row) => ({ ...row, content: named(row.content) }));
       if (before.length === 0 || !ceilingPaused(now(), config.dailyCeiling, alert)) {

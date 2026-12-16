@@ -26,7 +26,7 @@ const unrefTimeout = (fn, ms) => {
  * @param {{ complete: Function }} deps.model - The model adapter
  * @param {Function} deps.alert - Sends an admin alert
  * @param {Function} deps.mayRead - `(config)` → whether a check may call the model now
- * @param {Function} deps.checkAlone - `(row, config, role)` checks one logged message
+ * @param {Function} deps.checkAlone - `(row, role)` checks one logged message
  * @param {Function} deps.now - Returns the current Date
  * @param {Function} deps.log
  * @param {Function} [deps.schedule] - `(fn, ms)` → a handle
@@ -72,7 +72,7 @@ const createNoteKeeper = ({ settings, model, alert, mayRead, checkAlone, now, lo
     if (!mayRead(settings())) return;
     for (const { messageId } of found.filter(isUnread)) {
       const row = DiscordHelpLog.get(messageId);
-      if (row) await checkAlone(row, config, 'asker');
+      if (row) await checkAlone(row, 'asker');
       if (!mayRead(settings())) return;
     }
     const rows = source().filter((row) => !isUnread(row));
