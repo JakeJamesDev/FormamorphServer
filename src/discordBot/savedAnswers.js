@@ -35,13 +35,11 @@ const NO_TRIES = Object.freeze({ summaryTriedAt: null, summaryTries: 0, screenTr
 /**
  * @param {Object} deps
  * @param {Function} deps.settings - Returns the current `discord_bot` value
- * @param {{ complete: Function }} deps.model - The model adapter
- * @param {Function} deps.mayRead - `(config)` → whether a check may call the model now
+ * @param {ReturnType<import('./meter').createMeter>} deps.meter - Makes each model call
  * @param {Function} deps.checkAlone - `(row, role)` checks one logged message; resolves to `{ verdict, refused }`
- * @param {Function} deps.readImagesOf - `(messageId)` reads a logged message's images; resolves to `read`, `none` or `failed`
+ * @param {Function} deps.readImagesOf - `(messageId)` reads a logged message's images; resolves to `read`, `none`, `gated` or `failed`
  * @param {Function} deps.named - `(text)` → the text with the bot's mention as its name
  * @param {Function} deps.vectors - `(question, answer)` → their vectors
- * @param {Function} deps.record - `(modelId, result, price)` stores a summary call's usage
  * @param {Function} deps.setSolved - `(threadId, solved, post)` shows a judgment in Discord
  * @param {Function} deps.touch - `(threadId)` tells the staff channel that a saved answer may have changed
  * @param {Function} deps.learnThread - `(threadId)` stores a thread whose row is gone, from Discord
@@ -49,7 +47,7 @@ const NO_TRIES = Object.freeze({ summaryTriedAt: null, summaryTries: 0, screenTr
  * @param {Function} deps.log - Receives error lines
  */
 const createSavedAnswers = ({
-  settings, model, mayRead, checkAlone, readImagesOf, named, vectors, record, setSolved, touch, learnThread, now, log
+  settings, meter, checkAlone, readImagesOf, named, vectors, setSolved, touch, learnThread, now, log
 }) => {
   /** How often someone marked each thread solved or reopened it, so a running summary knows of one meanwhile. */
   const presses = new Map();
@@ -205,7 +203,7 @@ const createSavedAnswers = ({
 
   /**
    * Read what no image read or check read yet, until the gates close. Resolves to `incomplete` when a read or a check
-   * failed, `gated` when a check was refused, or `complete`.
+   * failed, `gated` when a read or a check was refused, or `complete`.
    */
   const screen = async (posts) => {
     let failed = false;
@@ -213,11 +211,12 @@ const createSavedAnswers = ({
       if (role === 'bot') continue;
       const row = DiscordHelpLog.get(messageId);
       if (!row || (isPlayers({ role }) && row.screen === 'explicit')) continue;
-      if (row.imageCount > 0 && row.transcription === null && await readImagesOf(messageId) === 'failed') failed = true;
+      const images = row.imageCount > 0 && row.transcription === null ? await readImagesOf(messageId) : null;
+      if (images === 'gated') return 'gated';
+      if (images === 'failed') failed = true;
       const read = DiscordHelpLog.get(messageId);
       if (!read || !isPlayers({ role }) || read.screen === 'clean' || read.screen === 'explicit' || isEmptyRow(read)) continue;
-      const config = settings();
-      if (!mayRead(config)) return failed ? 'incomplete' : 'complete';
+      if (!meter.probe(['check'])) return failed ? 'incomplete' : 'complete';
       if ((await checkAlone(read, role)).refused) return 'gated';
       if (!['clean', 'explicit'].includes(DiscordHelpLog.get(messageId)?.screen)) failed = true;
     }
@@ -378,8 +377,7 @@ const createSavedAnswers = ({
     const screened = await screen(posts);
     if (screened === 'gated') return;
     const isIncomplete = screened === 'incomplete';
-    const config = settings();
-    if (!mayRead(config) || !DiscordThread.get(threadId)) return;
+    if (!meter.probe(['summary']) || !DiscordThread.get(threadId)) return;
     if (isIncomplete && !tryFailed(threadId, 'screenTries')) return;
     const read = readable(posts, thread, userId);
     if (read.length === 0) {
@@ -388,23 +386,21 @@ const createSavedAnswers = ({
       return;
     }
 
-    const modelId = config.models.check;
-    let result;
-    try {
-      result = await model.complete({
-        model: modelId,
-        system: SUMMARY_SYSTEM,
-        messages: [{ role: 'user', content: summaryContent(read.map(({ shown }) => shown)) }],
-        schema: SUMMARY_SCHEMA,
-        maxTokens: SUMMARY_MAX_TOKENS,
-        thinking: { type: 'disabled' }
-      });
-    } catch (error) {
-      log(`Discord bot: a thread summary failed (${error.message}).`);
+    const called = await meter.call({
+      role: 'summary',
+      subject: null,
+      system: SUMMARY_SYSTEM,
+      messages: [{ role: 'user', content: summaryContent(read.map(({ shown }) => shown)) }],
+      schema: SUMMARY_SCHEMA,
+      maxTokens: SUMMARY_MAX_TOKENS,
+      thinking: { type: 'disabled' }
+    });
+    if (called.status === 'refused') return;
+    if (called.status === 'failed') {
       if (DiscordThread.get(threadId)) DiscordThread.setJudgment(threadId, { summaryTriedAt: now().toISOString() });
       return;
     }
-    record(modelId, result, config.prices[modelId]);
+    const { result } = called;
     if (!DiscordThread.get(threadId)) return;
     const output = parsed(result.output);
     if (!output) {

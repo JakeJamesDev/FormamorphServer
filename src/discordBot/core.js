@@ -1,5 +1,4 @@
 const DiscordAnswerSource = require('../models/DiscordAnswerSource');
-const DiscordUsage = require('../models/DiscordUsage');
 const DiscordReply = require('../models/DiscordReply');
 const DiscordHelpLog = require('../models/DiscordHelpLog');
 const DiscordIgnoredPlayer = require('../models/DiscordIgnoredPlayer');
@@ -13,7 +12,7 @@ const { asShown, isPlayers, isScreenedClean, madeAt } = require('./conversations
 const { createBotAdmission } = require('./admission');
 const DiscordLimit = require('../models/DiscordLimit');
 const { RATINGS, SOLVED_AFTER, STAFF_DECISIONS, postButtons } = require('./buttons');
-const { ceilingPaused, liftCeiling } = require('./ceiling');
+const { liftCeiling } = require('./ceiling');
 const { LIMIT_EMOJI, overLimit } = require('./limits');
 const { hasReadings, isEmptyRow, keptReadings, readImages, withTranscription } = require('./images');
 const {
@@ -285,14 +284,11 @@ const createBotCore = ({
     };
   };
 
-  /** Whether a check may call the model now. */
-  const mayRead = () => meter.probe(['check']);
-
   /**
    * An image read of one logged message, for a pair or a summary (Q10, Q11): its images from `given`, or fetched from
    * Discord for fresh links. A gated or refused read, a failed fetch, or a first read that fails leaves the read owed to
    * the hourly recheck, where a read that calls the model is the recheck's last. Resolves to `read` when it stored a
-   * transcription, `failed` when a later try may, or `none`.
+   * transcription, `gated` when the gate or the meter refused it, `failed` when a later try may, or `none`.
    *
    * @param {string} messageId
    * @param {Object} [options]
@@ -307,7 +303,7 @@ const createBotCore = ({
     }
     if (!meter.probe(['imageRead'])) {
       DiscordHelpLog.setImageReadOwed(messageId, true);
-      return 'failed';
+      return 'gated';
     }
     let found = given;
     if (!found) {
@@ -330,7 +326,7 @@ const createBotCore = ({
     });
     if (read.status === 'refused') {
       DiscordHelpLog.setImageReadOwed(messageId, true);
-      return 'failed';
+      return 'gated';
     }
     DiscordHelpLog.setImageReadOwed(messageId, read.status === 'failed' && !retry);
     // The operator's explicit images are left unread; a player's mark the message, so it leaves its pair (Q45).
@@ -581,17 +577,11 @@ const createBotCore = ({
     return turn;
   };
 
-  const notes = createNoteKeeper({ settings, model, alert, mayRead, checkAlone, now, log, schedule, cancel });
+  const notes = createNoteKeeper({ settings, meter, checkAlone, now, log, schedule, cancel });
   const saved = createSavedAnswers({
-    settings, model, mayRead, checkAlone, named, now, log,
+    settings, meter, checkAlone, named, now, log,
     readImagesOf: readLoggedImages,
     vectors: past.vectors,
-    record: (modelId, result, price) => {
-      DiscordUsage.record({
-        createdAt: now().toISOString(), kind: 'note', model: modelId, playerId: null, messageId: null, tokens: result.usage, price
-      });
-      ceilingPaused(now(), settings().dailyCeiling, alert);
-    },
     setSolved: (threadId, solved, post) => solvedThreads.judged(threadId, solved, post),
     touch: (threadId) => staff.touch(threadId),
     learnThread: (threadId) => threadOf({ channelId: threadId })

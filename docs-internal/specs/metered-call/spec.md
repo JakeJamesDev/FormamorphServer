@@ -194,7 +194,7 @@ A refusal is not a failure. The setting can change between a probe and the call,
 | The check, on every path | The message's screen stays unset, never `failed`. A later check can read it. The caller gets no verdict. |
 | `route` | It stops with no reply: no second check, no decline, no hand-off. |
 | The image read of a new message | No transcription and no explicit mark. `route` stops with no reply. |
-| A logged image read (pair, summary, hourly recheck) | The read stays owed, also on the hourly recheck. The caller sees it as a gated read. |
+| A logged image read (pair, summary, hourly recheck) | The read stays owed, also on the hourly recheck. The caller gets a `gated` result apart from `failed`. A summary's screening that gets it stops as gated and counts no try. Every other caller treats it as it treats `failed`. |
 | The answer | No reply. The Limit slot is given back. |
 | The Player note | No note and no usage row, as a gated run today. |
 | The summary | No try counted and no retry time set. The thread stays due or owed. |
