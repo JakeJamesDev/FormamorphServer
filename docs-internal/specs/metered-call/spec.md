@@ -1,6 +1,7 @@
 # Spec: Metered Call
 
-Status: ready-for-agent
+Status: done
+Status note: Closed 2026-12-16. Tickets 01–04, last landing 608257f. Review clean; 1 gap deferred to Open Items. Gates green on 2026-12-16: 5,805 tests in 56.9 s. Not deployed.
 Spec session: metered-call — spec
 
 Server work only. Uses the Discord bot words of GLOSSARY.md: Bot core, **Metered call**, Bot admission, Bot ceiling pause, Limit slot, Worth-answering check, Image read, Player note, Saved answer, Judgment, `/forget-me`. Comes from the 2026-12-16 architecture review, candidate 1.
@@ -275,3 +276,9 @@ A good test asserts what a caller sees: the result of a call or the probe, usage
 - The adversarial review of 2026-12-16 added: the refused-call table, the probe roles, the one setting read per call, the no-ceiling reason, and the corrected list of intended changes.
 - The owner accepted both review points on 2026-12-16: no decline or hand-off after a switch-off during a run, and no ⏳ on a day with an unpriced model.
 - The settings validator refuses an unpriced model and a missing ceiling. Those gate rules guard a hand-edited database.
+- Rulings while building: ticket 01 made the summary's screening stop as gated on a refused check, so `main` never counted a try between landings. Ticket 02 deleted the answer's own ceiling test, since the meter's gate on the answer call is the same test. Ticket 03 gave the logged image read a `gated` result. Ticket 04 added the explicit-verdict crossing test.
+- Seven probes repeat the gate of the metered call that comes next: `route`'s before the edit's second check, `answerMessage`'s before the earlier-post route, the owed-read loop, question screening, and the note keeper's `check` and `note` probes. No test can tell them apart from that call's refusal. They stay, so a loop stops before its next step and a gated run counts no work.
+
+## Open Items
+
+- 2026-12-16: On `route`'s edit path, a refused second check leaves the first check's screen, set on the text before the edit. A later check reads it as already checked. No reply posts. src/discordBot/core.js:479
