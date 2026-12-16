@@ -121,7 +121,7 @@ The terms of the first ask:
 - **called**: a Call to the bot by a message that has a Help thread row. The message is in the thread, or it is a channel message that joined the thread.
 - **earlier**: the conversation the check reads (the thread conversation, or the channel run).
 - **discussion**: the channel discussion. It is empty when the message has a thread, and when the message mentions the bot or replies to its post.
-- **pingPlayer**: the message reached its thread by a reply to an older message.
+- **pingPlayer**: the message reached its thread by a reply to an older message. Always false for role `user`; the Bot core passes it through as is.
 - **toScreen**: the current channel run of an ignored player before the call. It is given only when the message has no thread and `earlier` is empty. It can hold messages a check already read.
 
 How the Bot core uses `toScreen`:

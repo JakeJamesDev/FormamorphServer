@@ -9,9 +9,8 @@ const DiscordBotData = require('../models/DiscordBotData');
 const DiscordPair = require('../models/DiscordPair');
 const DiscordSavedAnswer = require('../models/DiscordSavedAnswer');
 const DiscordThread = require('../models/DiscordThread');
-const {
-  asShown, channelDiscussion, conversationOf, isPlayers, isScreenedClean, isThreadHeld, madeAt, messagesBefore, threadConversation
-} = require('./conversations');
+const { asShown, isPlayers, isScreenedClean, isThreadHeld, madeAt } = require('./conversations');
+const { createBotAdmission } = require('./admission');
 const DiscordLimit = require('../models/DiscordLimit');
 const { MODEL_ROLES } = require('../config/discordBot');
 const { RATINGS, SOLVED_AFTER, STAFF_DECISIONS, postButtons } = require('./buttons');
@@ -21,7 +20,7 @@ const { hasReadings, isEmptyRow, keptReadings, readImages, withTranscription } =
 const {
   ANSWER_SCHEMA, CHECK_FLAGS, CHECK_SCHEMA, CHECK_SYSTEM, FIXED_REPLIES, IGNORE_REPLIES, answerSystemPrompt, checkContent, questionContent
 } = require('./persona');
-const { isTooShort, readMoreLine, splitReply, stripWikiLinks, threadName } = require('./text');
+const { readMoreLine, splitReply, stripWikiLinks, threadName } = require('./text');
 const { GUIDE_HITS, guideIndexOf } = require('./guideSearch');
 const { GUIDE_TOOL_ROUNDS, READ_GUIDE_TOOL, createGuideTool, isGuideSection, sectionBlock } = require('./guideTools');
 const { SEARCH_PAST_ANSWERS, SEARCH_PAST_ANSWERS_TOOL, createPastAnswers, createPastTool } = require('./pastAnswers');
@@ -142,15 +141,8 @@ const createBotCore = ({
   /** The bot's own mentions: its account, and the role Discord gave it. */
   const selfMentions = () => [`<@${selfId}>`, `<@!${selfId}>`, ...(selfRoleId() ? [`<@&${selfRoleId()}>`] : [])];
 
-  const mentionsSelf = (content) => selfMentions().some((mention) => content.includes(mention));
-
   /** Text as the models read it: the bot's mention as its name. */
   const named = (content) => selfMentions().reduce((text, mention) => text.replaceAll(mention, '@Morphie'), content);
-
-  /** Whether a message calls the bot: a mention of it, or a reply to one of its posts (Q2, Q3). */
-  // /forget-me and retention delete the rows of posts that still stand in Discord.
-  const isCall = ({ content, replyTo, replyToAuthorId }) => mentionsSelf(content)
-    || (Boolean(replyToAuthorId) && replyToAuthorId === selfId) || Boolean(replyTo && DiscordReply.get(replyTo));
 
   /** Record a call. One whose message was erased while it ran is linked to nobody. */
   const record = (event, kind, modelId, result, price) => {
@@ -480,8 +472,7 @@ const createBotCore = ({
    */
   const route = async (event, config, pack, earlier, terms) => {
     const { from, called, discussion = [] } = terms;
-    // A call needs no text of its own.
-    const passes = (text) => called || !isTooShort(text);
+    const passes = (text) => admission.passesBar(text, called);
     const outcome = await readOf(event, config);
     if (ceilingPaused(now(), config.dailyCeiling, alert)) return { actions: [] };
     if (outcome === 'explicit') return callUser(event, 'decline', terms);
@@ -629,6 +620,9 @@ const createBotCore = ({
 
   /** Messages that wait for their author's turn and their thread's, by id: an edit meanwhile updates them. */
   const waiting = new Map();
+  const admission = createBotAdmission({
+    settings, self: () => ({ id: selfId, mentions: selfMentions() }), waitingMessages: () => [...waiting.values()]
+  });
 
   /**
    * Answer a message in its author's turn, then its thread's, so each answer sees the posts before it.
@@ -684,7 +678,7 @@ const createBotCore = ({
     const inThread = event.parentId !== null || joinedId !== null;
     // Only a stored thread is judged.
     if (event.parentId !== null) await threadOf(event);
-    const actions = missed || !inThread || !isCall(event)
+    const actions = missed || !inThread || !admission.isCall(event)
       ? []
       : await respond(event, post, async () => joinedId ?? (await threadOf(event))?.threadId ?? null);
     if (!inThread) {
@@ -737,39 +731,20 @@ const createBotCore = ({
     ));
   };
 
-  /** Whether a message may get an answer, with the conversation before it, or null when the bot stays out. */
-  const admitted = (event, thread, { called, config }) => {
-    if (thread && !called && event.authorId !== thread.askerId) return null;
-    // The user's channel reply to the message counts before a thread exists.
-    if (!called && isThreadHeld(thread?.threadId ?? event.id, config.userId)) return null;
-    if (thread) return threadConversation(event, thread, config.userId);
-    const conversation = conversationOf(event, config.userId);
-
-    return conversation?.held ? null : conversation?.earlier ?? [];
-  };
-
-  /** Whether a message gets no reply because its author is ignored. A call still gets one (Q33). */
-  const isIgnored = (event) => DiscordIgnoredPlayer.has(event.authorId) && !isCall(event);
-
   /** Answer one message, in its turn. `threadId` is the thread it is in or belongs to, or null. */
   const answerMessage = async (event, threadId) => {
     const config = settings();
-    // Switched off, or the message deleted, while it waited.
-    if (!config.enabled || !DiscordHelpLog.get(event.id)) return [];
-    const thread = threadId === null ? undefined : DiscordThread.get(threadId);
-    if (event.parentId !== null && !thread) return [];
-    if (isIgnored(event)) return [];
-    const called = Boolean(thread) && isCall(event);
-    // A readable image passes the short-message bar (Q2), and so does a call.
-    if (!called && isTooShort(event.content) && !(event.images?.length > 0)) return [];
-    const earlier = admitted(event, thread, { called, config });
-    if (earlier === null) return [];
+    // Switched off while it waited.
+    if (!config.enabled) return [];
+    const admitted = admission.ask(event, threadId);
+    if (admitted.reason) return [];
+    const { role, called, earlier, pingPlayer, toScreen } = admitted;
     const pack = helpPack();
     if (!pack || config.paused) return [];
     const at = now();
     if (ceilingPaused(at, config.dailyCeiling, alert)) return [];
 
-    const fromUser = event.authorId === config.userId;
+    const fromUser = role === 'user';
     const slot = { playerId: event.authorId, messageId: event.id, createdAt: at.toISOString() };
     const window = overLimit(event.authorId, at, config.limits);
     if (window) {
@@ -781,26 +756,20 @@ const createBotCore = ({
 
     // Held before the model calls, so a burst of messages cannot pass the limit together.
     const slotId = fromUser ? null : DiscordLimit.claim({ ...slot, kind: 'answer' });
-    const role = thread && event.authorId !== thread.askerId ? 'member' : 'asker';
     let routed = { actions: [] };
     let joinIds = [];
     try {
       // No check read what an ignored player posted before this call.
-      const before = threadId === null && earlier.length === 0 && DiscordIgnoredPlayer.has(event.authorId)
-        ? await screened(messagesBefore(event, config.userId), config)
-        : [];
+      const before = toScreen.length > 0 ? await screened(toScreen, config) : [];
       joinIds = before.map(({ messageId }) => messageId);
-      const discussion = thread || isCall(event)
-        ? []
-        : channelDiscussion(event, config.userId, new Set([...earlier, ...before].map(({ messageId }) => messageId)))
-          .map((row) => ({ ...row, content: named(row.content) }));
+      const discussion = admitted.discussion.map((row) => ({ ...row, content: named(row.content) }));
       if (before.length === 0 || !ceilingPaused(now(), config.dailyCeiling, alert)) {
         routed = await route(event, config, pack, [...earlier, ...before], {
-          from: fromUser ? 'user' : role,
+          from: role,
           called,
           // A user who calls needs no ping.
           userId: fromUser ? null : config.userId,
-          pingPlayer: !fromUser && repliesIntoOlder(event, threadId),
+          pingPlayer,
           discussion
         });
       }
@@ -808,7 +777,7 @@ const createBotCore = ({
       if (!DiscordHelpLog.get(event.id)) routed = { actions: [] };
       if (!called && isSilenced(event, threadId, routed.kind, config, joinIds)) routed = { actions: [] };
       // Ignored while the models ran.
-      if (isIgnored(event)) routed = { actions: [] };
+      if (admission.isIgnored(event)) routed = { actions: [] };
     } finally {
       if (slotId !== null) {
         if (routed.actions.length === 0) DiscordLimit.release(slotId);
@@ -819,10 +788,6 @@ const createBotCore = ({
 
     return placed(event, threadId, routed, joinIds);
   };
-
-  /** Whether a channel message got to its thread by a reply to an older message, which Discord tells nobody there of (Q5). */
-  const repliesIntoOlder = (event, threadId) => event.parentId === null && threadId !== null
-    && DiscordThread.openAt(event.authorId, event.id) !== threadId;
 
   /** The player's channel messages that wait and would join the thread this one opens. */
   const joiningNext = ({ authorId }) => [...waiting.values()]
