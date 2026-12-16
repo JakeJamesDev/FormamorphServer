@@ -12,7 +12,6 @@ const DiscordIgnoredPlayer = require('../src/models/DiscordIgnoredPlayer');
 const DiscordLimit = require('../src/models/DiscordLimit');
 const DiscordUsage = require('../src/models/DiscordUsage');
 
-// The first ask comes before the operating gates, so a stay-out changes nothing they would.
 const SONNET = 'claude-sonnet-5-5';
 const HAIKU = 'claude-haiku-5-5';
 const PRICES = {
@@ -59,6 +58,7 @@ beforeEach(() => {
   nextId = 1;
 });
 
+// The first ask comes before the operating gates, so a stay-out changes nothing they would.
 describe('a stay-out before the operating gates', () => {
   it('starts no ceiling pause and sends no alert for a too-short message on a day over the ceiling', async () => {
     configure({ dailyCeiling: 0.00001 });

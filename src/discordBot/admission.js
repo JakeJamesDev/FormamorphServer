@@ -21,8 +21,7 @@ const isThreadHeld = (threadId, userId) => DiscordHelpLog.threadSide(threadId, u
  * @param {Function} deps.waitingMessages - Returns the message events that still wait for their turn
  */
 const createBotAdmission = ({ settings, self, waitingMessages }) => {
-  /** Whether a message calls the bot: a mention of it, or a reply to one of its posts (Q2, Q3). */
-  // /forget-me and retention delete the rows of posts that still stand in Discord.
+  /** Whether a message calls the bot: a mention, or a reply to its post, known by author when /forget-me or retention deleted the row (Q2, Q3). */
   const isCall = ({ content, replyTo, replyToAuthorId }) => {
     const { id, mentions } = self();
 
