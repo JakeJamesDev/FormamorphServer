@@ -1,6 +1,7 @@
 # Spec: Account status
 
-Status: ready-for-agent
+Status: done
+Status note: Closed 2026-12-16. Tickets 01–05 done; last landing 396a0dc. Review clean. Closed red on time under load (6 tests in 4 files); those files pass alone. Not deployed.
 Spec session: account-status — spec
 
 Server work only. Uses the GLOSSARY.md words **Account status**, **Suspension**, Audit log, Anonymous Like, Install, Tier. Comes from the second 2026-12-16 architecture review, candidate A.
