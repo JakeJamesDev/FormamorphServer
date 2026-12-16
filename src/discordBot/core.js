@@ -773,11 +773,8 @@ const createBotCore = ({
           discussion
         });
       }
-      // Deleted while the models ran.
-      if (!DiscordHelpLog.get(event.id)) routed = { actions: [] };
-      if (!called && isSilenced(event, threadId, routed.kind, config, joinIds)) routed = { actions: [] };
-      // Ignored while the models ran.
-      if (admission.isIgnored(event)) routed = { actions: [] };
+      // Rows can change while the models run.
+      if (admitted.after(routed.kind, joinIds)) routed = { actions: [] };
     } finally {
       if (slotId !== null) {
         if (routed.actions.length === 0) DiscordLimit.release(slotId);
@@ -787,19 +784,6 @@ const createBotCore = ({
     if (routed.actions.length > 0) notes.touch(event.authorId);
 
     return placed(event, threadId, routed, joinIds);
-  };
-
-  /** The player's channel messages that wait and would join the thread this one opens. */
-  const joiningNext = ({ authorId }) => [...waiting.values()]
-    .filter((each) => each.authorId === authorId && each.parentId === null && !DiscordThread.ofMessage(each.replyTo))
-    .map(({ id }) => id);
-
-  /** Whether an uncalled post stays unsent: the user stepped in while the models ran, or the thread had its one hand-off (Q21). */
-  const isSilenced = (event, threadId, kind, config, joinIds) => {
-    const held = threadId === null ? [event.id, ...joinIds, ...joiningNext(event)] : [threadId];
-    if (held.some((id) => isThreadHeld(id, config.userId))) return true;
-
-    return kind !== 'answer' && threadId !== null && DiscordThread.get(threadId)?.handedOff === true;
   };
 
   const commandReply = (content) => [{ type: 'commandReply', content }];

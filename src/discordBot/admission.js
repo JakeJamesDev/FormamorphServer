@@ -15,7 +15,7 @@ const stayOut = (reason) => ({ reason });
  * @param {Function} deps.self - Returns `{ id, mentions }`: the bot's account id, and the strings that mention it
  * @param {Function} deps.waitingMessages - Returns the message events that still wait for their turn
  */
-const createBotAdmission = ({ settings, self }) => {
+const createBotAdmission = ({ settings, self, waitingMessages }) => {
   /** Whether a message calls the bot: a mention of it, or a reply to one of its posts (Q2, Q3). */
   // /forget-me and retention delete the rows of posts that still stand in Discord.
   const isCall = ({ content, replyTo, replyToAuthorId }) => {
@@ -35,14 +35,34 @@ const createBotAdmission = ({ settings, self }) => {
   const repliesIntoOlder = (event, threadId) => event.parentId === null && threadId !== null
     && DiscordThread.openAt(event.authorId, event.id) !== threadId;
 
+  /** The player's waiting channel messages that would join the thread this one opens. */
+  const joiningNext = ({ authorId }) => waitingMessages()
+    .filter((each) => each.authorId === authorId && each.parentId === null && !DiscordThread.ofMessage(each.replyTo))
+    .map(({ id }) => id);
+
+  /** The second ask, after the models: does the routed reply still go? An erased bot post does not undo `called`. */
+  const askAfter = (event, threadId, called, userId) => (kind, joinIds) => {
+    if (!DiscordHelpLog.get(event.id)) return stayOut('deleted');
+    if (!called) {
+      const held = threadId === null ? [event.id, ...joinIds, ...joiningNext(event)] : [threadId];
+      if (held.some((id) => isThreadHeld(id, userId))) return stayOut('held');
+      // The thread had its one hand-off (Q21).
+      if (kind !== 'answer' && threadId !== null && DiscordThread.get(threadId)?.handedOff === true) return stayOut('handed_off');
+    }
+    if (isIgnored(event)) return stayOut('ignored');
+
+    return null;
+  };
+
   /**
    * The first ask, before the models.
    *
    * @param {Object} event - A message event
    * @param {string|null} threadId - The thread it is in or belongs to
    * @returns {{ reason: string }|{ role: 'asker'|'member'|'user', called: boolean, earlier: Object[],
-   *   discussion: Object[], pingPlayer: boolean, toScreen: Object[] }} A stay-out reason, or the terms to answer on.
-   *   `called` is a call by a message with a thread; `toScreen` is what an ignored player posted before the call
+   *   discussion: Object[], pingPlayer: boolean, toScreen: Object[], after: Function }} A stay-out reason, or the terms
+   *   to answer on. `called` is a call by a message with a thread; `toScreen` is what an ignored player posted before
+   *   the call; `after(kind, joinIds)` is the second ask, which returns a stay-out reason or null to go
    */
   const ask = (event, threadId) => {
     const { userId } = settings();
@@ -71,10 +91,10 @@ const createBotAdmission = ({ settings, self }) => {
     // The user needs no ping.
     const pingPlayer = role !== 'user' && repliesIntoOlder(event, threadId);
 
-    return { role, called, earlier, discussion, pingPlayer, toScreen };
+    return { role, called, earlier, discussion, pingPlayer, toScreen, after: askAfter(event, threadId, called, userId) };
   };
 
-  return { ask, isCall, isIgnored, passesBar };
+  return { ask, isCall, passesBar };
 };
 
 module.exports = { createBotAdmission };

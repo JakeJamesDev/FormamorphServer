@@ -76,7 +76,7 @@ Players and the user see exactly the same bot as before. Nothing changes in Disc
 37. As a player whose channel message joined my Help thread, I want my mention of the bot to count as a call there, so that it is answered in a Held thread too.
 38. As a player whose image could not be read, I want my short message to stay unanswered unless I called the bot, so that the bar holds after a failed read or an edit.
 39. As a player who called the bot, I want my call to stand when the post I replied to is erased while the models run, so that the answer still posts.
-40. As a player who ran `/ignore-me`, I want no 🕒 on my uncalled message when I am over the limit, so that the bot stays fully silent.
+40. As a player who ran `/ignore-me`, I want no ⏳ on my uncalled message when I am over the limit, so that the bot stays fully silent.
 41. As the user, I want a stay-out to start no Bot ceiling pause and send no alert, so that a message the bot would not answer changes nothing.
 42. As the user, I want an answer only when I call the bot in a thread, so that my other posts hold the thread and are not answered.
 43. As a player, I want no late answer to a message the bot missed, so that an old question is not answered out of time.
@@ -180,7 +180,7 @@ The order is fixed, because some operating gates write rows or post:
 | A message | The enabled switch. Then the first ask. Then the help pack, the admin pause, the Bot ceiling pause, the limit, the prices and the Limit slot. |
 | A 👎 | The 👎 ask. Then the enabled switch, the admin pause and the Bot ceiling pause. |
 
-- A stay-out from an ask starts no Bot ceiling pause, sends no alert, posts no 🕒 and takes no Limit slot.
+- A stay-out from an ask starts no Bot ceiling pause, sends no alert, posts no ⏳ and takes no Limit slot.
 - The order of the who-rules inside each ask stays as today.
 
 ### Suggested order
@@ -202,7 +202,7 @@ A good test here asserts what a caller sees: the reason code or the terms from B
 - **Second-ask rows.** A test makes the first ask, changes rows, then makes the second ask. One row deletes the bot post that a call replied to, and the call still goes.
 - **Moving tests down (step 5).** A Bot core rule case is deleted only when a Bot admission row covers the same rule and outcome. Keep at least one Bot core test per ask that proves the core acts on a stay-out and on a go.
 - **Never delete** a Bot core test that changes rows during a fake model call. Keep one for each post-model outcome: deleted, held, handed off and ignored. Only these tests prove that the second ask runs after the models.
-- **Order rows at the Bot core seam.** A too-short message on a day over the ceiling starts no Bot ceiling pause and sends no alert. An ignored player over the limit gets no 🕒 and no reaction row.
+- **Order rows at the Bot core seam.** A too-short message on a day over the ceiling starts no Bot ceiling pause and sends no alert. An ignored player over the limit gets no ⏳ and no reaction row.
 - **Mutation checks.** For each pair of ask and reason code, break the rule once and confirm that a Bot admission test goes red. Remove the "not called" condition of the second ask once and confirm the same. After step 5, break the Bot core's use of each ask once, and move the second ask before the routing once. Confirm that a Bot core test goes red each time.
 - **Prior art.** No test reads the conversation helpers or stored rows alone today, so the row-level tests of Bot admission are a new kind. Their setup follows the scratch database setup of `discordBotConversations.test.js`. The Bot core cases that cover these rules today are in `discordBotThreads.test.js`, `discordBotIgnore.test.js` and `discordBotConversations.test.js`. The 👎 cases are in `discordBotRatings.test.js`.
 - **Timing.** Each step reports the full suite time before and after. A slower run is a finding.
