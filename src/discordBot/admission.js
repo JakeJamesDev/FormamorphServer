@@ -4,10 +4,13 @@ const DiscordReaction = require('../models/DiscordReaction');
 const DiscordReply = require('../models/DiscordReply');
 const DiscordThread = require('../models/DiscordThread');
 const { RATINGS } = require('./buttons');
-const { channelDiscussion, conversationOf, isThreadHeld, messagesBefore, threadConversation } = require('./conversations');
+const { channelDiscussion, conversationOf, messagesBefore, threadConversation } = require('./conversations');
 const { isTooShort } = require('./text');
 
 const stayOut = (reason) => ({ reason });
+
+/** The Held thread test: the user posted in the thread, or replied in the channel to a message that belongs to it. */
+const isThreadHeld = (threadId, userId) => DiscordHelpLog.threadSide(threadId, userId).some(({ authorId }) => authorId === userId);
 
 /**
  * Bot admission: may the bot answer this message, and on what terms? It makes no model call and writes nothing.
@@ -79,7 +82,8 @@ const createBotAdmission = ({ settings, self, waitingMessages }) => {
     // The user's channel reply to the message counts before a thread exists.
     if (!called && isThreadHeld(thread?.threadId ?? event.id, userId)) return stayOut('held');
     const conversation = thread ? null : conversationOf(event, userId);
-    if (conversation?.held) return stayOut('held');
+    // A reply to the user is talking to the user, and a run the user is in is the user's.
+    if (conversation?.repliesToUser || conversation?.userInRun) return stayOut('held');
 
     const earlier = thread ? threadConversation(event, thread, userId) : conversation?.earlier ?? [];
     const toScreen = threadId === null && earlier.length === 0 && DiscordIgnoredPlayer.has(event.authorId)

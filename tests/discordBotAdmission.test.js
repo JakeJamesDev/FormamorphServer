@@ -122,6 +122,21 @@ const STAY_OUT = [
   ['held', 'a channel reply to the user', () => {
     const users = post(1, { authorId: USER });
     return [post(2, { replyTo: users.id }), null];
+  }],
+  ['held', 'a reply to the user during a run they are not in', () => {
+    const users = post(1, { authorId: USER });
+    botPost(3, post(2));
+    return [post(4, { replyTo: users.id }), null];
+  }],
+  ['held', 'a run the user joined by a reply to a post of the bot', () => {
+    const reply = botPost(2, post(1));
+    post(3, { authorId: USER, replyTo: reply });
+    return [post(4), null];
+  }],
+  ['held', 'a run that holds a reply of the player to the user', () => {
+    const users = post(1, { authorId: USER });
+    post(2, { replyTo: users.id });
+    return [post(3), null];
   }]
 ];
 
@@ -181,6 +196,13 @@ const ADMITTED = [
     const { threadId } = startThread();
     ignore();
     return [inThread(3, threadId, { content: CALL }), threadId];
+  }],
+  ['a run the user is not in, beside a post of theirs', {
+    role: 'asker', earlier: [expect.objectContaining({ content: QUESTION }), expect.objectContaining({ role: 'bot' })]
+  }, () => {
+    botPost(2, post(1));
+    post(3, { authorId: USER });
+    return [post(4), null];
   }]
 ];
 
