@@ -248,15 +248,34 @@ describe('the callback', () => {
     expect(await status(user)).toEqual({ linked: false });
   });
 
-  it('stores nothing for an account suspended while it was on Patreon', async () => {
+  /** Written straight to the row: a request or a sweep would lift an ended one before the callback reads it. */
+  const suspendUntil = (user, until) =>
+    db.prepare("UPDATE users SET status = 'suspended', suspended_until = ? WHERE id = ?").run(until, user.id);
+
+  const hoursFromNow = (hours) => new Date(Date.now() + hours * 60 * 60 * 1000).toISOString();
+
+  it.each([
+    ['with no end', null],
+    ['before its end', hoursFromNow(1)]
+  ])('stores nothing for an account suspended %s while it was on Patreon', async (_name, until) => {
     const user = createUser();
     identities.good = 'p-1';
     const state = await stateFor(user);
-
-    db.prepare("UPDATE users SET status = 'suspended' WHERE id = ?").run(user.id);
+    suspendUntil(user, until);
 
     expect(await callback({ code: 'good', state })).toBe('expired');
-    expect(await status(user)).toEqual({ linked: false });
+    expect(identifyCalls).toBe(0);
+  });
+
+  it('accepts the approval once the suspension has ended, and logs the lift once', async () => {
+    const user = createUser();
+    identities.good = 'p-1';
+    const state = await stateFor(user);
+    suspendUntil(user, hoursFromNow(-1));
+
+    expect(await callback({ code: 'good', state })).toBe('confirm');
+    expect(db.prepare("SELECT actor_id FROM audit_log WHERE action = 'suspension_expired' AND target_user_id = ?")
+      .all(user.id)).toEqual([{ actor_id: null }]);
   });
 
   it('says denied when the member refused on Patreon', async () => {

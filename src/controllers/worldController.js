@@ -28,6 +28,7 @@ const Signal = require('../models/Signal');
 const Setting = require('../models/Setting');
 const AnonymousLike = require('../models/AnonymousLike');
 const InstallClaim = require('../models/InstallClaim');
+const { readAccount, isSuspended } = require('../utils/accountStatus');
 const {
   ANONYMOUS_LIKES, CODES, NO_INSTALL, installIdFrom
 } = require('../config/anonymousLikes');
@@ -1222,13 +1223,13 @@ exports.setAnonymousLikeStatus = async (req, res, next) => {
       });
     }
 
-    const claimedBy = InstallClaim.accountFor(installId);
+    const claimedBy = readAccount(InstallClaim.accountFor(installId));
 
     // Both of these answer a like press only. A clear press takes a mark off and lowers a count, which
     // neither rule exists to prevent — and the privacy text promises that pressing the heart again
     // removes an Anonymous Like, which a suspension must not quietly break. Such a mark can exist: an
     // Install may be claimed, then like again while signed out, and only then be suspended.
-    if (liked && claimedBy?.status === 'suspended') {
+    if (liked && claimedBy && isSuspended(claimedBy)) {
       return res.status(403).json({
         success: false,
         code: CODES.ACCOUNT_SUSPENDED,

@@ -19,10 +19,11 @@ const InstallClaim = {
    * The account that last claimed this Install, as much of it as the guards read.
    *
    * @param {string} installId - The Install
-   * @returns {{ id: string, status: string }|null} The account, or null when nobody has claimed it
+   * @returns {{ id: string, username: string, status: string, suspended_until: string|null }|null} The
+   *   account, or null when nobody has claimed it
    */
   accountFor: (installId) => db.prepare(`
-    SELECT u.id, u.status FROM install_claims c
+    SELECT u.id, u.username, u.status, u.suspended_until FROM install_claims c
     JOIN users u ON u.id = c.user_id
     WHERE c.install_id = ?
   `).get(installId) || null,

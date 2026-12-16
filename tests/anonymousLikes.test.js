@@ -826,7 +826,8 @@ const countOf = async (id) => (await readOne(id)).body.data.likes;
  * Written straight to the row, the same way `createUser` writes a suspended account in the first place.
  * A suspended account cannot make a Claim, so these tests need one that was normal when it claimed.
  */
-const suspend = (user) => db.prepare("UPDATE users SET status = 'suspended' WHERE id = ?").run(user.id);
+const suspend = (user, until = null) =>
+  db.prepare("UPDATE users SET status = 'suspended', suspended_until = ? WHERE id = ?").run(until, user.id);
 
 const signalsFor = (user) =>
   db.prepare('SELECT event FROM signals WHERE user_id = ? ORDER BY id').all(user.id).map((r) => r.event);
@@ -1064,15 +1065,30 @@ describe('the account an Install answers to once it has signed in', () => {
     expect(await countOf(id)).toBe(0);
   });
 
-  it('refuses a press when the account has been suspended', async () => {
+  it.each([
+    ['with no end', null],
+    ['before its end', new Date(Date.now() + DAY_MS).toISOString()]
+  ])('refuses a press when the account has been suspended %s', async (_name, until) => {
     const { installId, reader, id } = await claimed();
-    suspend(reader);
+    suspend(reader, until);
 
     const res = await fromItsOwnAddress(anonLike(id, installId, true));
 
     expect(res.status).toBe(403);
     expect(res.body.code).toBe(CODES.ACCOUNT_SUSPENDED);
     expect(await countOf(id)).toBe(0);
+  });
+
+  it('takes a press once the suspension has ended, and logs the lift once', async () => {
+    const { installId, reader, id } = await claimed();
+    suspend(reader, new Date(Date.now() - DAY_MS).toISOString());
+
+    const res = await fromItsOwnAddress(anonLike(id, installId, true));
+
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual({ liked: true, likes: 1 });
+    expect(db.prepare("SELECT actor_id FROM audit_log WHERE action = 'suspension_expired' AND target_user_id = ?")
+      .all(reader.id)).toEqual([{ actor_id: null }]);
   });
 
   it('still lets a suspended account’s Install take a mark back', async () => {

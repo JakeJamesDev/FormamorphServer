@@ -4,6 +4,7 @@ const User = require('../models/User');
 const PatreonLink = require('../models/PatreonLink');
 const PatreonPendingLink = require('../models/PatreonPendingLink');
 const { sameGeneration } = require('../middleware/auth');
+const { readAccount, isSuspended } = require('../utils/accountStatus');
 const { SITE_URL } = require('../config/mail');
 const { patreonConfigured, tierStateOf, LINK_STATE_TTL_MS, LINK_RESULTS } = require('../config/patreon');
 const { tierNames, tierPrices } =require('../utils/tierNames');
@@ -47,8 +48,8 @@ const accountFromState = (state) => {
     return null;
   }
 
-  const user = User.findById(decoded.id);
-  if (!user || user.status === 'suspended' || !sameGeneration(decoded, user)) return null;
+  const user = readAccount(User.findById(decoded.id));
+  if (!user || isSuspended(user) || !sameGeneration(decoded, user)) return null;
 
   return user;
 };
