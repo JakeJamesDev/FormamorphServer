@@ -207,15 +207,6 @@ describe('an ignored player\'s post', () => {
     expect(logged(next.event)).toHaveLength(1);
   });
 
-  it('gets no ⏳ over a limit', async () => {
-    configure({ limits: { perHour: 1, perDay: 1 } });
-    const bot = makeBot();
-    await say(bot, 1);
-    await ignoreMe(bot);
-
-    expect((await say(bot, 2)).actions).toEqual([]);
-  });
-
   it('changes nothing for another player', async () => {
     const bot = makeBot();
     await ignoreMe(bot);

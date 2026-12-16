@@ -156,7 +156,6 @@ describe('which messages the core answers', () => {
     ['a thread outside #help', { channelId: '723456789012345678', parentId: '623456789012345678' }],
     ['another bot', { authorIsBot: true }],
     ['its own message', { authorId: BOT }],
-    ['a one-word message', { content: 'help' }],
     ['a short message', { content: 'hi u' }],
     ['two words under eight characters, emoji counted once each', { content: 'hi 😀😀😀' }],
     ['emoji only', { content: '👍🏽 🎉 <:morphie:123456789012345678> !!' }],
@@ -823,12 +822,6 @@ describe('images in a checked message', () => {
 
     expect(answerText(model).match(/<\/player_message>/g)).toHaveLength(1);
     expect(answerText(model).match(/<\/image_reading>/g)).toHaveLength(1);
-  });
-
-  it('stays silent for a short message with no image, and calls no model', async () => {
-    const { core, model } = makeCore();
-    expect(await core.handle(message({ content: 'see pic', images: [], moreImages: 0 }))).toEqual([]);
-    expect(model.calls).toHaveLength(0);
   });
 
   it('writes no image limit rows: an answered screenshot counts as an answer', async () => {

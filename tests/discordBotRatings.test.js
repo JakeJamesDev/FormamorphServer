@@ -346,7 +346,6 @@ describe("the asker's 👎", () => {
   });
 
   it.each([
-    ['posted in the thread', (event) => inThread(event.id)],
     ['replied to the question in the channel', (event) => ({ replyTo: event.id })]
   ])('pings nobody when the user %s', async (_, where) => {
     const bot = makeBot();

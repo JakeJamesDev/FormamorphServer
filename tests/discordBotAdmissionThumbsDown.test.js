@@ -1,20 +1,17 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { createRequire } from 'module';
-import { db } from './context.js';
+import './context.js';
+import { ANNA, BEN, USER, inThread, iso, reset } from './discordBotAdmissionFixtures.js';
 
 const require = createRequire(import.meta.url);
 const { createBotAdmission } = require('../src/discordBot/admission');
-const DiscordHelpLog = require('../src/models/DiscordHelpLog');
 const DiscordReaction = require('../src/models/DiscordReaction');
 const DiscordThread = require('../src/models/DiscordThread');
 const { RATINGS } = require('../src/discordBot/buttons');
 
-const USER = '223456789012345678';
-const ANNA = '423456789012345678';
-const BEN = '433456789012345678';
-const THREAD = '900000000000000001';
-const ANSWER = '900000000000000002';
-const AT = '2026-12-10T12:00:00.000Z';
+// Outside the fixtures' message ids, which start with 9.
+const THREAD = '800000000000000001';
+const ANSWER = '800000000000000002';
 
 const { askThumbsDown } = createBotAdmission({
   settings: () => ({ userId: USER }),
@@ -22,24 +19,17 @@ const { askThumbsDown } = createBotAdmission({
   waitingMessages: () => []
 });
 
-const openThread = () => DiscordThread.save({ threadId: THREAD, askerId: ANNA, title: 'LM Studio', archived: false, createdAt: AT });
+const openThread = () => DiscordThread.save({ threadId: THREAD, askerId: ANNA, title: 'LM Studio', archived: false, createdAt: iso(0) });
 
 const thumbsDown = (userId = ANNA) => {
-  DiscordReaction.toggle({ messageId: ANSWER, userId, emoji: RATINGS.down, createdAt: AT });
+  DiscordReaction.toggle({ messageId: ANSWER, userId, emoji: RATINGS.down, createdAt: iso(0) });
 
   return { messageId: ANSWER, userId };
 };
 
-const userPosts = () => {
-  const messageId = '900000000000000003';
-  DiscordHelpLog.record({
-    messageId, channelId: THREAD, authorId: USER, content: 'I can help.', replyTo: null, createdAt: AT, imageCount: 0
-  });
-};
+const userPosts = () => inThread(0, THREAD, { authorId: USER, content: 'I can help.' });
 
-beforeEach(() => {
-  for (const table of ['discord_reactions', 'discord_help_log', 'discord_threads']) db.prepare(`DELETE FROM ${table}`).run();
-});
+beforeEach(reset);
 
 /** Each row: the reason, the rule, and a setup that returns the arguments of the 👎 ask. */
 const STAY_OUT = [

@@ -1,73 +1,22 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { createRequire } from 'module';
 import { db } from './context.js';
+import {
+  ANNA, BEN, BOT, CALL, QUESTION, USER, botPost, inThread, iso, post, reset, snowflake, startThread
+} from './discordBotAdmissionFixtures.js';
 
 const require = createRequire(import.meta.url);
 const { createBotAdmission } = require('../src/discordBot/admission');
 const DiscordHelpLog = require('../src/models/DiscordHelpLog');
 const DiscordIgnoredPlayer = require('../src/models/DiscordIgnoredPlayer');
-const DiscordReply = require('../src/models/DiscordReply');
-const DiscordThread = require('../src/models/DiscordThread');
 
-const HELP = '123456789012345678';
-const USER = '223456789012345678';
-const BOT = '323456789012345678';
-const ANNA = '423456789012345678';
-const BEN = '433456789012345678';
-const QUESTION = 'How do I connect LM Studio to Formamorph?';
-const CALL = `<@${BOT}> which port does LM Studio use?`;
 const IMAGES = [{ id: '1', url: 'https://cdn.example.test/error.png', contentType: 'image/png' }];
-const START = Date.parse('2026-12-10T12:00:00.000Z');
 
 const { ask } = createBotAdmission({
   settings: () => ({ userId: USER }),
   self: () => ({ id: BOT, mentions: [`<@${BOT}>`] }),
   waitingMessages: () => []
 });
-
-let nextId;
-const snowflake = () => `9${String(nextId++).padStart(17, '0')}`;
-const iso = (minutes) => new Date(START + minutes * 60_000).toISOString();
-
-/** A logged message `minutes` in, as the event the bot would ask about. */
-const post = (minutes, extra = {}) => {
-  const event = {
-    id: snowflake(), channelId: HELP, parentId: null, authorId: ANNA, content: QUESTION, replyTo: null,
-    replyToAuthorId: null, createdAt: START + minutes * 60_000, ...extra
-  };
-  DiscordHelpLog.record({
-    messageId: event.id, channelId: event.channelId, authorId: event.authorId, content: event.content, replyTo: event.replyTo,
-    createdAt: iso(minutes), imageCount: event.images?.length ?? 0
-  });
-  if (event.screen) DiscordHelpLog.setScreen(event.id, event.content, event.screen);
-
-  return event;
-};
-
-/** The bot's post to `playerId` for a message. */
-const botPost = (minutes, to, { channelId = HELP, content = 'Turn on CORS.' } = {}) => {
-  const { id } = post(minutes, { authorId: BOT, channelId, content });
-  DiscordReply.record({
-    messageId: id, channelId, playerMessageId: to.id, playerId: to.authorId, part: 1, createdAt: iso(minutes)
-  });
-
-  return id;
-};
-
-/**
- * A thread started on a channel message of Anna's, with its first bot post. `beforeFirstPost` posts in between:
- * ids carry the order messages came in.
- */
-const startThread = (beforeFirstPost = () => {}) => {
-  const question = post(0);
-  DiscordThread.save({ threadId: question.id, askerId: ANNA, title: 'LM Studio', archived: false, createdAt: iso(0) });
-  beforeFirstPost(question.id);
-  const first = botPost(2, question, { channelId: question.id });
-
-  return { threadId: question.id, question, first };
-};
-
-const inThread = (minutes, threadId, extra = {}) => post(minutes, { channelId: threadId, parentId: HELP, ...extra });
 
 /** A channel message that joined a thread. */
 const joined = (minutes, threadId, extra = {}) => {
@@ -79,12 +28,7 @@ const joined = (minutes, threadId, extra = {}) => {
 
 const ignore = (playerId = ANNA) => DiscordIgnoredPlayer.toggle(playerId, iso(0));
 
-beforeEach(() => {
-  for (const table of ['discord_replies', 'discord_help_log', 'discord_threads', 'discord_ignored_players']) {
-    db.prepare(`DELETE FROM ${table}`).run();
-  }
-  nextId = 1;
-});
+beforeEach(reset);
 
 /** Each row: the rule, and a setup that returns the arguments of the first ask. */
 const STAY_OUT = [

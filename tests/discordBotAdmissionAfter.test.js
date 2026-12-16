@@ -1,22 +1,13 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { createRequire } from 'module';
 import { db } from './context.js';
+import { ANNA, BEN, BOT, CALL, USER, inThread, iso, post, reset, startThread } from './discordBotAdmissionFixtures.js';
 
 const require = createRequire(import.meta.url);
 const { createBotAdmission } = require('../src/discordBot/admission');
 const DiscordHelpLog = require('../src/models/DiscordHelpLog');
 const DiscordIgnoredPlayer = require('../src/models/DiscordIgnoredPlayer');
-const DiscordReply = require('../src/models/DiscordReply');
 const DiscordThread = require('../src/models/DiscordThread');
-
-const HELP = '123456789012345678';
-const USER = '223456789012345678';
-const BOT = '323456789012345678';
-const ANNA = '423456789012345678';
-const BEN = '433456789012345678';
-const QUESTION = 'How do I connect LM Studio to Formamorph?';
-const CALL = `<@${BOT}> which port does LM Studio use?`;
-const START = Date.parse('2026-12-10T12:00:00.000Z');
 
 let waiting;
 let userId;
@@ -25,38 +16,6 @@ const { ask } = createBotAdmission({
   self: () => ({ id: BOT, mentions: [`<@${BOT}>`] }),
   waitingMessages: () => waiting
 });
-
-let nextId;
-const snowflake = () => `9${String(nextId++).padStart(17, '0')}`;
-const iso = (minutes) => new Date(START + minutes * 60_000).toISOString();
-
-/** A logged message `minutes` in, as the event the bot would ask about. */
-const post = (minutes, extra = {}) => {
-  const event = {
-    id: snowflake(), channelId: HELP, parentId: null, authorId: ANNA, content: QUESTION, replyTo: null,
-    replyToAuthorId: null, createdAt: START + minutes * 60_000, ...extra
-  };
-  DiscordHelpLog.record({
-    messageId: event.id, channelId: event.channelId, authorId: event.authorId, content: event.content, replyTo: event.replyTo,
-    createdAt: iso(minutes), imageCount: 0
-  });
-
-  return event;
-};
-
-/** A thread started on a channel message of Anna's, with one bot post in it. */
-const startThread = () => {
-  const question = post(0);
-  DiscordThread.save({ threadId: question.id, askerId: ANNA, title: 'LM Studio', archived: false, createdAt: iso(0) });
-  const { id: botPostId } = post(2, { authorId: BOT, channelId: question.id, content: 'Turn on CORS.' });
-  DiscordReply.record({
-    messageId: botPostId, channelId: question.id, playerMessageId: question.id, playerId: ANNA, part: 1, createdAt: iso(2)
-  });
-
-  return { threadId: question.id, botPostId };
-};
-
-const inThread = (minutes, threadId, extra = {}) => post(minutes, { channelId: threadId, parentId: HELP, ...extra });
 
 /** The first ask, which must admit. */
 const admit = (event, threadId) => {
@@ -67,10 +26,7 @@ const admit = (event, threadId) => {
 };
 
 beforeEach(() => {
-  for (const table of ['discord_replies', 'discord_help_log', 'discord_threads', 'discord_ignored_players']) {
-    db.prepare(`DELETE FROM ${table}`).run();
-  }
-  nextId = 1;
+  reset();
   waiting = [];
   userId = USER;
 });
@@ -126,7 +82,7 @@ const STAY_OUT = [
     return [admitted, 'answer', []];
   }],
   ['ignored', 'an ignored player whose call was a reply to an erased bot post, since the ignore rule re-reads the call', () => {
-    const { threadId, botPostId } = startThread();
+    const { threadId, first: botPostId } = startThread();
     const admitted = admit(inThread(3, threadId, { content: 'ok', replyTo: botPostId }), threadId);
     db.prepare('DELETE FROM discord_replies WHERE message_id = ?').run(botPostId);
     DiscordIgnoredPlayer.toggle(ANNA, iso(4));
@@ -190,7 +146,7 @@ const GO = [
     return [admit(inThread(3, threadId, { content: CALL }), threadId), 'answer', []];
   }],
   ['a call whose bot post was erased while the models ran, after the user stepped in', () => {
-    const { threadId, botPostId } = startThread();
+    const { threadId, first: botPostId } = startThread();
     const admitted = admit(inThread(3, threadId, { content: 'ok', replyTo: botPostId }), threadId);
     expect(admitted.called).toBe(true);
     db.prepare('DELETE FROM discord_replies WHERE message_id = ?').run(botPostId);

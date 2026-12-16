@@ -246,8 +246,6 @@ describe('two players at once', () => {
 
 describe('the user in a conversation', () => {
   const takeovers = {
-    'a reply to the player': ({ anna }) => ({ replyTo: anna.event.id }),
-    'a reply to the bot in that conversation': ({ anna }) => ({ replyTo: anna.posted[0] }),
     'a mention of the player': () => ({ content: `<@${ANNA}> try port 1234.` }),
     'a mention of the player, nickname form': () => ({ content: `<@!${ANNA}> try port 1234.` })
   };
@@ -255,8 +253,8 @@ describe('the user in a conversation', () => {
   for (const [name, extra] of Object.entries(takeovers)) {
     it(`ends the bot's part with ${name}`, async () => {
       const { core, model } = makeCore();
-      const anna = await say(core, 1);
-      await say(core, 2, { authorId: USER, content: 'Try port 1234 in the settings.', ...extra({ anna }) });
+      await say(core, 1);
+      await say(core, 2, { authorId: USER, content: 'Try port 1234 in the settings.', ...extra() });
 
       expect((await say(core, 3, { content: 'Port 1234 still does not work.' })).actions).toEqual([]);
       expect(model.checks).toHaveLength(1);
@@ -279,14 +277,6 @@ describe('the user in a conversation', () => {
 
     expect((await say(core, 2, { content: 'I am on version 3.11, how do I connect LM Studio?' })).actions).toEqual([]);
     expect(model.checks).toHaveLength(0);
-  });
-
-  it('holds a player who replies to one of the user\'s messages', async () => {
-    const { core } = makeCore();
-    const general = await say(core, 1, { authorId: USER, content: 'Reminder: update to 3.11 before reporting bugs.' });
-
-    expect((await say(core, 30, { content: 'Where do I download 3.11 from?', replyTo: general.event.id })).actions).toEqual([]);
-    expect((await say(core, 32, { content: 'Found it, but the installer will not start.' })).actions).toEqual([]);
   });
 
   it('keeps out after a late reply to an old answer, even when the player replies to that answer', async () => {

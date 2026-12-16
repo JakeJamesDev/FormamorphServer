@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { createRequire } from 'module';
 import { db } from './context.js';
+import { ANNA, BOT, HELP, QUESTION, START as NOW, USER } from './discordBotAdmissionFixtures.js';
 import { servingEmbedder } from './discordEmbedder.js';
 
 const require = createRequire(import.meta.url);
@@ -12,10 +13,6 @@ const DiscordLimit = require('../src/models/DiscordLimit');
 const DiscordUsage = require('../src/models/DiscordUsage');
 
 // The first ask comes before the operating gates, so a stay-out changes nothing they would.
-const HELP = '123456789012345678';
-const BOT = '323456789012345678';
-const ANNA = '423456789012345678';
-const NOW = Date.parse('2026-12-10T12:00:00.000Z');
 const SONNET = 'claude-sonnet-5-5';
 const HAIKU = 'claude-haiku-5-5';
 const PRICES = {
@@ -24,7 +21,7 @@ const PRICES = {
 };
 
 const configure = (changes) => Setting.set(DISCORD_BOT, {
-  ...DISCORD_BOT_DEFAULT, enabled: true, channelId: HELP, userId: '223456789012345678', prices: PRICES, dailyCeiling: 100,
+  ...DISCORD_BOT_DEFAULT, enabled: true, channelId: HELP, userId: USER, prices: PRICES, dailyCeiling: 100,
   limits: { perHour: 50, perDay: 50 }, ...changes
 });
 
@@ -75,7 +72,7 @@ describe('a stay-out before the operating gates', () => {
     expect([pauses(), alerts]).toEqual([[], []]);
 
     // The day is over the ceiling: a message that gets past the first ask pauses it.
-    await say(core, 'How do I connect LM Studio to Formamorph?');
+    await say(core, QUESTION);
     expect([pauses().length, alerts.length]).toEqual([1, 1]);
   });
 
@@ -85,11 +82,11 @@ describe('a stay-out before the operating gates', () => {
     DiscordIgnoredPlayer.toggle(ANNA, new Date(NOW).toISOString());
     const { core } = makeCore();
 
-    expect(await say(core, 'How do I connect LM Studio to Formamorph?')).toEqual([]);
+    expect(await say(core, QUESTION)).toEqual([]);
     expect(reactionRows()).toEqual([]);
 
     DiscordIgnoredPlayer.toggle(ANNA, new Date(NOW).toISOString());
-    expect(await say(core, 'How do I connect LM Studio to Formamorph?')).toMatchObject([{ type: 'react', emoji: '⏳' }]);
+    expect(await say(core, QUESTION)).toMatchObject([{ type: 'react', emoji: '⏳' }]);
     expect(reactionRows()).toHaveLength(1);
   });
 });
