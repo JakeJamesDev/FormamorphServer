@@ -88,34 +88,29 @@ const shownTranscription = ({ transcription, imageCount }) => transcription ?? (
 const withTranscription = (content, transcription) => [content, ...(transcription?.images ?? [])].filter(Boolean).join('\n');
 
 /**
- * Read a message's images with the check model, thinking off. A refusal counts as explicit; a `max_tokens`
- * stop, an error, or output that does not match the images is a failed read.
+ * Read a message's images as a metered call, thinking off. A model refusal counts as explicit; a `max_tokens`
+ * stop, an error, or output that does not match the images is a failed read; a gate refusal is `refused`.
  *
  * @param {Object} options
- * @param {{ complete: Function }} options.model
- * @param {string} options.modelId - The check model
+ * @param {{ call: Function }} options.meter
+ * @param {{ id: string, authorId: string }} options.message - The message the images belong to
  * @param {{ id?: string, url: string }[]} options.images - At most 4
  * @param {number} options.moreImages - Supported images beyond them
- * @param {Function} options.record - `(result)` stores the call's usage
  * @param {Function} [options.log]
- * @returns {Promise<{ status: 'read', transcription: { images: string[], notRead: number, ids?: string[] } }|{ status: 'explicit' }|{ status: 'failed' }>}
+ * @returns {Promise<{ status: 'read', transcription: { images: string[], notRead: number, ids?: string[] } }|{ status: 'explicit' }|{ status: 'failed' }|{ status: 'refused' }>}
  */
-const readImages = async ({ model, modelId, images, moreImages, record, log = () => {} }) => {
-  let result;
-  try {
-    result = await model.complete({
-      model: modelId,
-      system: IMAGE_READ_SYSTEM,
-      messages: [{ role: 'user', content: imageReadContent(images) }],
-      schema: IMAGE_READ_SCHEMA,
-      maxTokens: IMAGE_READ_MAX_TOKENS,
-      thinking: { type: 'disabled' }
-    });
-  } catch (error) {
-    log(`Discord bot: the image read failed (${error.message}).`);
-    return { status: 'failed' };
-  }
-  record(result);
+const readImages = async ({ meter, message, images, moreImages, log = () => {} }) => {
+  const called = await meter.call({
+    role: 'imageRead',
+    subject: { message },
+    system: IMAGE_READ_SYSTEM,
+    messages: [{ role: 'user', content: imageReadContent(images) }],
+    schema: IMAGE_READ_SCHEMA,
+    maxTokens: IMAGE_READ_MAX_TOKENS,
+    thinking: { type: 'disabled' }
+  });
+  if (called.status !== 'done') return { status: called.status };
+  const { result } = called;
   if (result.stopReason === 'refusal') return { status: 'explicit' };
   const output = result.output;
   const read = Array.isArray(output?.images) ? output.images : null;

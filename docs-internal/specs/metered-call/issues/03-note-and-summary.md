@@ -21,5 +21,6 @@ See the note keeper and summary rows of "Callers", "Probe roles" and "A refused 
 - [ ] `mayRead` is gone, and nothing outside the meter calls `ceilingPaused`.
 - [ ] A refused note writes no note and no usage row.
 - [ ] A refused summary counts no try and sets no retry time, and the thread stays due or owed. (Bot core test that changes the setting after the probe)
+- [ ] The summary's screening keeps the `gated` stop that ticket 01 added for a refused check. With `mayRead` gone, a test now tells that stop apart.
 - [ ] All existing `discordBot*` test files stay green with no edit. A test that needs an edit is sent to the spec session, and work stops until it is answered.
 - [ ] The full suite time is reported before and after.

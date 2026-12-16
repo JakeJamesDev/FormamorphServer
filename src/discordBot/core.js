@@ -12,7 +12,6 @@ const DiscordThread = require('../models/DiscordThread');
 const { asShown, isPlayers, isScreenedClean, madeAt } = require('./conversations');
 const { createBotAdmission } = require('./admission');
 const DiscordLimit = require('../models/DiscordLimit');
-const { MODEL_ROLES } = require('../config/discordBot');
 const { RATINGS, SOLVED_AFTER, STAFF_DECISIONS, postButtons } = require('./buttons');
 const { ceilingPaused, liftCeiling } = require('./ceiling');
 const { LIMIT_EMOJI, overLimit } = require('./limits');
@@ -146,15 +145,6 @@ const createBotCore = ({
   /** Text as the models read it: the bot's mention as its name. */
   const named = (content) => selfMentions().reduce((text, mention) => text.replaceAll(mention, '@Morphie'), content);
 
-  /** Record a call. One whose message was erased while it ran is linked to nobody. */
-  const record = (event, kind, modelId, result, price) => {
-    const isLogged = DiscordHelpLog.get(event.id) !== undefined;
-    DiscordUsage.record({
-      createdAt: now().toISOString(), kind, model: modelId, playerId: isLogged ? event.authorId : null, messageId: isLogged ? event.id : null,
-      tokens: result.usage, price
-    });
-  };
-
   /** The message as the log holds it now: an edit before the reply is read, and a deleted message is null. */
   const storedText = (event) => DiscordHelpLog.get(event.id)?.content ?? null;
 
@@ -217,36 +207,29 @@ const createBotCore = ({
   };
 
   /** The answer to the text the check passed, never to a later edit of it. */
-  const answer = async (event, text, config, pack, { index, embed, hits, pastHits }, earlier, transcription, { from, userId, pingPlayer }) => {
+  const answer = async (event, text, pack, { index, embed, hits, pastHits }, earlier, transcription, { from, userId, pingPlayer }) => {
     // Only a player message the check read as clean reaches the answer model (HB-Q45).
     const seen = await screened(earlier);
-    if (ceilingPaused(now(), config.dailyCeiling, alert)) return { actions: [] };
     if (storedText(event) === null) return { actions: [] };
-    const modelId = config.models.answer;
     const tools = toolsFor({ index, embed, hits, pastHits });
-    let result;
-    try {
-      result = await model.complete({
-        model: modelId,
-        system: answerSystemPrompt(pack),
-        messages: [{
-          role: 'user',
-          content: questionContent(hits.map(sectionBlock).join('\n\n'), named(text), seen, {
-            past: pastHits, note: DiscordNote.get(event.authorId)?.note ?? null, transcription, from
-          })
-        }],
-        schema: ANSWER_SCHEMA,
-        maxTokens: ANSWER_MAX_TOKENS,
-        tools: [READ_GUIDE_TOOL, SEARCH_PAST_ANSWERS_TOOL],
-        runTool: tools.run,
-        toolRounds: GUIDE_TOOL_ROUNDS
-      });
-    } catch (error) {
-      log(`Discord bot: the answer call failed (${error.message}).`);
-      return { actions: [] };
-    }
-    record(event, 'answer', modelId, result, config.prices[modelId]);
-    ceilingPaused(now(), config.dailyCeiling, alert);
+    const called = await meter.call({
+      role: 'answer',
+      subject: { message: { id: event.id, authorId: event.authorId } },
+      system: answerSystemPrompt(pack),
+      messages: [{
+        role: 'user',
+        content: questionContent(hits.map(sectionBlock).join('\n\n'), named(text), seen, {
+          past: pastHits, note: DiscordNote.get(event.authorId)?.note ?? null, transcription, from
+        })
+      }],
+      schema: ANSWER_SCHEMA,
+      maxTokens: ANSWER_MAX_TOKENS,
+      tools: [READ_GUIDE_TOOL, SEARCH_PAST_ANSWERS_TOOL],
+      runTool: tools.run,
+      toolRounds: GUIDE_TOOL_ROUNDS
+    });
+    if (called.status !== 'done') return { actions: [] };
+    const { result } = called;
 
     const reply = typeof result.output?.reply === 'string' ? stripWikiLinks(result.output.reply, index.wikiBase).trim() : '';
     const handoff = result.output?.handoff === true;
@@ -302,15 +285,14 @@ const createBotCore = ({
     };
   };
 
-  /** Whether a check or an image read may call the model now: enabled, not paused, priced, and under the ceiling. */
-  const mayRead = (config) => config.enabled && !config.paused && Boolean(config.prices[config.models.check])
-    && !ceilingPaused(now(), config.dailyCeiling, alert);
+  /** Whether a check may call the model now. */
+  const mayRead = () => meter.probe(['check']);
 
   /**
    * An image read of one logged message, for a pair or a summary (Q10, Q11): its images from `given`, or fetched from
-   * Discord for fresh links. A gated read, a failed fetch, or a first read that fails leaves the read owed to the hourly
-   * recheck, where a read that calls the model is the recheck's last. Resolves to `read` when it stored a transcription,
-   * `failed` when a later try may, or `none`.
+   * Discord for fresh links. A gated or refused read, a failed fetch, or a first read that fails leaves the read owed to
+   * the hourly recheck, where a read that calls the model is the recheck's last. Resolves to `read` when it stored a
+   * transcription, `failed` when a later try may, or `none`.
    *
    * @param {string} messageId
    * @param {Object} [options]
@@ -323,8 +305,7 @@ const createBotCore = ({
       if (row) DiscordHelpLog.setImageReadOwed(messageId, false);
       return 'none';
     }
-    const config = settings();
-    if (!mayRead(config)) {
+    if (!meter.probe(['imageRead'])) {
       DiscordHelpLog.setImageReadOwed(messageId, true);
       return 'failed';
     }
@@ -344,15 +325,16 @@ const createBotCore = ({
       DiscordHelpLog.setImageReadOwed(messageId, false);
       return 'none';
     }
-    const modelId = config.models.check;
     const read = await readImages({
-      model, modelId, images: found.images, moreImages: found.moreImages ?? 0, log,
-      record: (result) => record({ id: messageId, authorId: row.authorId }, 'check', modelId, result, config.prices[modelId])
+      meter, message: { id: messageId, authorId: row.authorId }, images: found.images, moreImages: found.moreImages ?? 0, log
     });
-    ceilingPaused(now(), config.dailyCeiling, alert);
+    if (read.status === 'refused') {
+      DiscordHelpLog.setImageReadOwed(messageId, true);
+      return 'failed';
+    }
     DiscordHelpLog.setImageReadOwed(messageId, read.status === 'failed' && !retry);
     // The operator's explicit images are left unread; a player's mark the message, so it leaves its pair (Q45).
-    if (read.status === 'explicit' && row.authorId !== config.userId) DiscordHelpLog.markExplicit(messageId);
+    if (read.status === 'explicit' && row.authorId !== settings().userId) DiscordHelpLog.markExplicit(messageId);
     if (read.status !== 'read') return read.status === 'failed' ? 'failed' : 'none';
     DiscordHelpLog.setPairTranscription(messageId, read.transcription);
 
@@ -362,7 +344,7 @@ const createBotCore = ({
   /** The reads the hourly recheck owes, oldest first, each once; a gated run leaves the rest owed. */
   const readOwed = async () => {
     for (const messageId of DiscordHelpLog.owedImageReads()) {
-      if (!mayRead(settings())) return;
+      if (!meter.probe(['imageRead'])) return;
       // A message that left every pair owes nothing.
       if (DiscordPair.holding(messageId).length === 0) {
         DiscordHelpLog.setImageReadOwed(messageId, false);
@@ -383,14 +365,12 @@ const createBotCore = ({
   const screenQuestions = async () => {
     for (const question of DiscordPair.unscreenedQuestions()) {
       if (question.screen !== 'explicit') {
-        const config = settings();
-        if (!mayRead(config)) return;
+        if (!meter.probe(['check'])) return;
         const row = DiscordHelpLog.get(question.messageId);
         // A question that holds nothing reaches no model, and its pair counts it as none.
         if (!row || isEmptyRow(row)) continue;
         // A recheck reads the stored transcription, never the images (Q3).
         await checkAlone(row);
-        ceilingPaused(now(), config.dailyCeiling, alert);
       }
       if (DiscordHelpLog.get(question.messageId)?.screen === 'explicit') DiscordPair.dropQuestions([question.messageId]);
     }
@@ -421,25 +401,25 @@ const createBotCore = ({
   const reading = new Map();
 
   /**
-   * The image read of a message (Q2, Q6, Q7): its transcription, stored whatever the text is now; `explicit`; or
-   * null when it has no images, the read failed, or an edit removed the images during the read.
+   * The image read of a message (Q2, Q6, Q7): its transcription, stored whatever the text is now; `explicit`;
+   * `refused`, which stores nothing; or null when it has no images, the read failed, or an edit removed the images
+   * during the read.
    */
-  const readOf = async (event, config) => {
+  const readOf = async (event) => {
     const images = event.images ?? [];
     if (images.length === 0) return null;
-    const modelId = config.models.check;
     reading.set(event.id, attachedOf(event));
     let read;
     let attached;
     try {
       read = await readImages({
-        model, modelId, images, moreImages: event.moreImages ?? 0, log,
-        record: (result) => record(event, 'check', modelId, result, config.prices[modelId])
+        meter, message: { id: event.id, authorId: event.authorId }, images, moreImages: event.moreImages ?? 0, log
       });
     } finally {
       attached = reading.get(event.id);
       reading.delete(event.id);
     }
+    if (read.status === 'refused') return 'refused';
     // Images an edit removed during the read are not judged.
     if (read.status === 'explicit') return DiscordHelpLog.markExplicit(event.id) ? 'explicit' : null;
     if (read.status !== 'read') return null;
@@ -462,7 +442,6 @@ const createBotCore = ({
    * Read the images, search, check, then route: the answer model sees only a support question that passes every flag.
    *
    * @param {Object} event
-   * @param {Object} config
    * @param {Object} pack
    * @param {Object[]} earlier - The conversation before the message
    * @param {Object} terms
@@ -472,11 +451,11 @@ const createBotCore = ({
    * @param {boolean} terms.pingPlayer - Whether the reply pings who wrote the message
    * @param {Object[]} [terms.discussion] - The channel's discussion around an uncalled channel message
    */
-  const route = async (event, config, pack, earlier, terms) => {
+  const route = async (event, pack, earlier, terms) => {
     const { from, called, discussion = [] } = terms;
     const passes = (text) => admission.passesBar(text, called);
-    const outcome = await readOf(event, config);
-    if (ceilingPaused(now(), config.dailyCeiling, alert)) return { actions: [] };
+    const outcome = await readOf(event);
+    if (outcome === 'refused' || !meter.probe()) return { actions: [] };
     if (outcome === 'explicit') return callUser(event, 'decline', terms);
     // A failed read leaves the typed text, when it is a question alone (Q13).
     if (outcome === null && !passes(event.content)) return { actions: [] };
@@ -501,21 +480,21 @@ const createBotCore = ({
     // An edit during the check gets one check of its own; a later edit is not read (Q46).
     const edited = DiscordHelpLog.get(event.id);
     const kept = edited ? afterEdit(transcription, edited.transcription) : transcription;
-    if (verdict && edited && (edited.content !== text || kept !== transcription) && !ceilingPaused(now(), config.dailyCeiling, alert)) {
+    if (verdict && edited && (edited.content !== text || kept !== transcription) && meter.probe()) {
       text = edited.content;
       transcription = kept;
       if (!transcription && !passes(text)) return { actions: [] };
       ({ verdict } = await check(event, text, found, context, transcription, from, discussion));
     }
-    // A check that reached the ceiling stops the route, whatever its verdict.
-    if (ceilingPaused(now(), config.dailyCeiling, alert) || !verdict) return { actions: [] };
+    // A check that reached the ceiling, or a switch-off or pause meanwhile, stops the route, whatever its verdict.
+    if (!meter.probe() || !verdict) return { actions: [] };
     if (verdict.explicit) return callUser(event, 'decline', terms);
     if (!verdict.isSupportQuestion) return { actions: [] };
     // Chat about a topic the channel already discusses, asking nothing.
     if (discussion.length > 0 && verdict.continuesDiscussion === true) return { actions: [] };
     const routed = verdict.needsHuman || !verdict.answerable
       ? callUser(event, 'handoff', terms)
-      : await answer(event, text, config, pack, found, earlier, transcription, terms);
+      : await answer(event, text, pack, found, earlier, transcription, terms);
 
     return { ...routed, title: verdict.title };
   };
@@ -742,9 +721,8 @@ const createBotCore = ({
     if (admitted.reason) return [];
     const { role, called, earlier, pingPlayer, toScreen } = admitted;
     const pack = helpPack();
-    if (!pack || config.paused) return [];
+    if (!pack || !meter.probe(['check', 'answer'])) return [];
     const at = now();
-    if (ceilingPaused(at, config.dailyCeiling, alert)) return [];
 
     const fromUser = role === 'user';
     const slot = { playerId: event.authorId, messageId: event.id, createdAt: at.toISOString() };
@@ -754,7 +732,6 @@ const createBotCore = ({
         ? [{ type: 'react', channelId: event.channelId, messageId: event.id, emoji: LIMIT_EMOJI }]
         : [];
     }
-    if (MODEL_ROLES.some((role) => !config.prices[config.models[role]])) return [];
 
     // Held before the model calls, so a burst of messages cannot pass the limit together.
     const slotId = fromUser ? null : DiscordLimit.claim({ ...slot, kind: 'answer' });
@@ -765,8 +742,8 @@ const createBotCore = ({
       const before = toScreen.length > 0 ? await screened(toScreen) : [];
       joinIds = before.map(({ messageId }) => messageId);
       const discussion = admitted.discussion.map((row) => ({ ...row, content: named(row.content) }));
-      if (before.length === 0 || !ceilingPaused(now(), config.dailyCeiling, alert)) {
-        routed = await route(event, config, pack, [...earlier, ...before], {
+      if (before.length === 0 || meter.probe()) {
+        routed = await route(event, pack, [...earlier, ...before], {
           from: role,
           called,
           // A user who calls needs no ping.
@@ -801,8 +778,8 @@ const createBotCore = ({
 
     return inTurn(`thread:${threadId}`, async () => {
       if (admission.askThumbsDown({ messageId, userId }, threadId)) return [];
+      if (!meter.probe()) return [];
       const config = settings();
-      if (!config.enabled || config.paused || ceilingPaused(now(), config.dailyCeiling, alert)) return [];
       const line = callUser({ id: messageId, channelId, authorId: userId }, 'handoff', {
         userId: config.userId, pingPlayer: false, text: FIXED_REPLIES.missed
       });
