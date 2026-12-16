@@ -1,7 +1,7 @@
 # Spec: Metered Call
 
 Status: ready-for-agent
-Spec session: architecture review — Metered call (revised after adversarial review, 2026-12-16)
+Spec session: metered-call — spec
 
 Server work only. Uses the Discord bot words of GLOSSARY.md: Bot core, **Metered call**, Bot admission, Bot ceiling pause, Limit slot, Worth-answering check, Image read, Player note, Saved answer, Judgment, `/forget-me`. Comes from the 2026-12-16 architecture review, candidate 1.
 
