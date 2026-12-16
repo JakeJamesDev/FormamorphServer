@@ -1,6 +1,7 @@
 # Spec: Bot Admission
 
-Status: ready-for-agent
+Status: done
+Status note: Closed 2026-12-16. Tickets 01–05, last landing 0507f55. Review: spec text corrected; two comments fixed in d4ba778. Gates green on 2026-12-16: 5,710 tests in 67.6 s. Not deployed.
 Spec session: bot-admission — spec
 
 Server work only. Uses the Discord bot words of GLOSSARY.md: Bot core, **Bot admission**, Help thread, Held thread, Call to the bot, Hand-off mark, Asker, Rating, `/ignore-me`, Limit slot, Bot ceiling pause. Comes from the 2026-12-16 architecture review, candidate 1.
@@ -98,10 +99,10 @@ Bot admission gets three things at creation:
 | Given | Why |
 |---|---|
 | The settings reader | The user's id |
-| A reader of the bot's own mentions | The call test needs the bot's account id and role id. The Bot core learns them only when it is ready. |
+| A reader of the bot itself: its account id and the strings that mention it | The call test needs them. The Bot core learns them only when it is ready. |
 | A reader of the messages still waiting their turn | The post-model held check reads them |
 
-Each ask also reads its message event: the content, the images, the reply target and who wrote the reply target.
+Each ask also reads its message event: its id, author, channel and parent, the content, the images, the reply target and who wrote the reply target.
 
 ### Three asks
 
@@ -161,7 +162,7 @@ Each stay-out returns one short code. The Bot core does not log them and does no
 
 ### What moves, what stays
 
-- **Moves into Bot admission:** the asker and Held thread test (`admitted`), the ignored test, the call test, the short-message bar, the post-model silence test, the waiting-message lookup, the older-message ping test, the choice of `toScreen` and `discussion`, and the who-checks of the 👎 hand-off.
+- **Moves into Bot admission:** the asker and Held thread test, the ignored test, the call test, the short-message bar, the post-model silence test, the waiting-message lookup, the older-message ping test, the choice of `toScreen` and `discussion`, and the who-checks of the 👎 hand-off.
 - **Moves from the conversation helpers:** the Held thread test, and the decision that a channel run is held.
 - **Changes in the conversation helpers:** the channel run reports two facts in place of its `held` flag. The facts are "the user is in this run" and "the message replies to the user". Bot admission reads them and decides `held`. The helpers keep building `earlier` and the discussion, and Bot admission calls them. No run-building code is copied.
 - **Stays in the Bot core:** the pre-log filters, the switches, the admin pause, the Bot ceiling pause, the help pack check, the price check, the Limit slot, the screening call, the routing, the 👎's turn order and the rating's operating gates.
