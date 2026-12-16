@@ -2,7 +2,7 @@ const Changelog = require('../models/Changelog');
 const World = require('../models/World');
 const User = require('../models/User');
 const ListingEdit = require('../models/ListingEdit');
-const { canModerate, isAdmin } = require('../config/roles');
+const { canModerate } = require('../config/roles');
 
 /** An entry's title: long enough for "New for v2 — the drowned quarter", short enough to stay one line. */
 const TITLE_MAX = 120;
@@ -50,10 +50,6 @@ const resolveListing = (req) => {
 
   if (!world || !World.isVisibleTo(world, req.user)) {
     return { refusal: { status: 404, error: 'World not found' } };
-  }
-
-  if (req.user.status === 'suspended' && !isAdmin(req.user)) {
-    return { refusal: { status: 403, error: 'Suspended users cannot change a changelog' } };
   }
 
   if (world.author_id !== req.user.id && !canModerate(req.user, User.findById(world.author_id))) {

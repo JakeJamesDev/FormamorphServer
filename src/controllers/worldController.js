@@ -665,14 +665,6 @@ exports.createWorld = async (req, res, next) => {
   try {
     if (refuseInvalid(req, res)) return;
 
-    // Check if user is suspended
-    if (req.user.status === 'suspended') {
-      return res.status(403).json({
-        success: false,
-        error: 'Suspended users cannot upload worlds'
-      });
-    }
-
     // Extract data from request body. `contestEventId` rides top level rather than inside `contentData`:
     // entering is what the publisher is doing, not part of the world they are publishing, and putting it
     // in the content would change the shape of every exported file for a flag the game never reads.
@@ -875,14 +867,6 @@ exports.updateWorld = async (req, res, next) => {
       return res.status(404).json({
         success: false,
         error: 'World not found'
-      });
-    }
-
-    // Check if user is suspended and not an admin
-    if (req.user.status === 'suspended' && !isAdmin(req.user)) {
-      return res.status(403).json({
-        success: false,
-        error: 'Suspended users cannot update worlds'
       });
     }
 

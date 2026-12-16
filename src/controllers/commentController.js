@@ -1,5 +1,5 @@
 const Comment = require('../models/Comment');
-const { canModerate, isAdmin } = require('../config/roles');
+const { canModerate } = require('../config/roles');
 const World = require('../models/World');
 const User = require('../models/User');
 const AuditLog = require('../models/AuditLog');
@@ -102,14 +102,6 @@ exports.createComment = async (req, res, next) => {
       });
     }
 
-    // Check if user is suspended
-    if (req.user.status === 'suspended') {
-      return res.status(403).json({
-        success: false,
-        error: 'Suspended users cannot post comments'
-      });
-    }
-
     // Nobody comments on something in quarantine, admins and the author included: it is out of
     // circulation while it is fixed, and a thread growing underneath it would outlive the listing.
     if (world.quarantined_at) {
@@ -165,14 +157,6 @@ exports.updateComment = async (req, res, next) => {
       return res.status(404).json({
         success: false,
         error: 'Comment not found'
-      });
-    }
-
-    // Check if user is suspended and not an admin
-    if (req.user.status === 'suspended' && !isAdmin(req.user)) {
-      return res.status(403).json({
-        success: false,
-        error: 'Suspended users cannot update comments'
       });
     }
 

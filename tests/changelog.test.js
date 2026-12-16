@@ -133,16 +133,6 @@ describe('adding an entry', () => {
     expect(rowsFor(id)).toHaveLength(0);
   });
 
-  it('refuses a suspended author', async () => {
-    const { author, id } = await seed();
-    suspend(author);
-
-    const response = await add(author, id, entry());
-
-    expect(response.status).toBe(403);
-    expect(rowsFor(id)).toHaveLength(0);
-  });
-
   it('lets a moderator through, as moderation reaches everywhere else', async () => {
     const { id } = await seed();
 
@@ -335,6 +325,27 @@ describe('deleting an entry', () => {
     await request(app).delete(`/api/worlds/${id}`).set(authHeader(author));
 
     expect(rowsFor(id)).toHaveLength(0);
+  });
+});
+
+describe('a suspended author', () => {
+  const writes = [
+    ['add', (author, id) => add(author, id, entry())],
+    ['rewrite', (author, id, entryId) => edit(author, id, entryId, entry({ title: 'Rewritten' }))],
+    ['delete', (author, id, entryId) => remove(author, id, entryId)]
+  ];
+
+  it.each(writes)('cannot %s an entry', async (_label, write) => {
+    const { author, id } = await seed();
+    const entryId = (await add(author, id, entry())).body.data.id;
+    const before = rowsFor(id);
+    suspend(author);
+
+    const response = await write(author, id, entryId);
+
+    expect(response.status).toBe(403);
+    expect(response.body.error).toBe('Your account has been suspended');
+    expect(rowsFor(id)).toEqual(before);
   });
 });
 
