@@ -382,26 +382,6 @@ describe('usage and cost', () => {
     }]);
   });
 
-  it.each([SONNET, HAIKU])('answers nothing when %s has no price', async (unpriced) => {
-    const { [unpriced]: _, ...rest } = PRICES;
-    // The validator refuses this row; a hand-edited database could still hold it.
-    db.prepare('UPDATE settings SET value = ? WHERE key = ?').run(JSON.stringify(enabled({ prices: rest })), DISCORD_BOT);
-    const { core, model } = makeCore();
-
-    expect(await core.handle(message())).toEqual([]);
-    expect(model.calls).toHaveLength(0);
-  });
-
-  it('answers nothing with no ceiling set', async () => {
-    // The validator refuses this row; a hand-edited database could still hold it.
-    db.prepare('UPDATE settings SET value = ? WHERE key = ?').run(JSON.stringify(enabled({ dailyCeiling: null })), DISCORD_BOT);
-    const { core, model, alerts } = makeCore();
-
-    expect(await core.handle(message())).toEqual([]);
-    expect(model.calls).toHaveLength(0);
-    expect(alerts).toEqual([]);
-  });
-
   it('maps the SDK usage, and uses output only from a finished turn', async () => {
     const response = (stop_reason, text) => ({
       stop_reason,
@@ -449,21 +429,6 @@ describe('the daily ceiling', () => {
   const CHECK_MICROS = 2000;
   const MESSAGE_MICROS = CHECK_MICROS + 6000;
 
-  it('pauses the bot when the day reaches it, and alerts the admins once', async () => {
-    Setting.set(DISCORD_BOT, enabled({ dailyCeiling: (2 * MESSAGE_MICROS) / 1e6 }));
-    const { core, model, alerts } = makeCore();
-
-    expect(repliesIn(await core.handle(message()))).toHaveLength(1);
-    expect(alerts).toEqual([]);
-    expect(repliesIn(await core.handle(message()))).toHaveLength(1);
-    expect(alerts).toEqual([PAUSE_ALERT]);
-    expect(await core.handle(message())).toEqual([]);
-    expect(await core.handle(message())).toEqual([]);
-
-    expect(model.answers).toHaveLength(2);
-    expect(alerts).toHaveLength(1);
-  });
-
   it('counts the check call, and stops before the answer model when the check reaches it', async () => {
     Setting.set(DISCORD_BOT, enabled({ dailyCeiling: CHECK_MICROS / 1e6 }));
     const { core, model, alerts } = makeCore();
@@ -471,6 +436,15 @@ describe('the daily ceiling', () => {
     expect(await core.handle(message())).toEqual([]);
     expect(model.checks).toHaveLength(1);
     expect(model.answers).toHaveLength(0);
+    expect(alerts).toEqual([PAUSE_ALERT]);
+  });
+
+  it('posts no decline when the check that found explicit text reaches it', async () => {
+    Setting.set(DISCORD_BOT, enabled({ dailyCeiling: CHECK_MICROS / 1e6 }));
+    const { core, model, alerts } = makeCore({ model: fakeModel(undefined, () => ({ output: { ...ANSWERABLE, explicit: true } })) });
+
+    expect(await core.handle(message())).toEqual([]);
+    expect(model.checks).toHaveLength(1);
     expect(alerts).toEqual([PAUSE_ALERT]);
   });
 

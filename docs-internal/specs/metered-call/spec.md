@@ -243,7 +243,7 @@ A good test asserts what a caller sees: the result of a call or the probe, usage
   - a refused hourly image read stays owed;
   - a refused summary counts no try and sets no retry time.
 - **Moving cases (step 4).** A Bot core ceiling, alert or price case is deleted only when a meter row covers the same rule and outcome, and every assertion in the case is that rule. Keep at least one Bot core test per entry point that proves a gated bot gives no reply: a message, a 👎, the note keeper, the summary, an owed image read, question screening, and the image read of a new pair.
-- **Keep** the Bot core test that a check crossing the ceiling posts no decline. It proves `route` still asks the probe.
+- **Add** a Bot core test that a check crossing the ceiling with an explicit verdict posts no decline. No such test existed before this work. It proves `route` still asks the probe.
 - **Mutation checks.** Each once, and confirm that a test goes red:
 
 | Remove or change | Goes red |

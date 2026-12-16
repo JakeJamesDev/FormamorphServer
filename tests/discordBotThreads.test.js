@@ -692,19 +692,6 @@ describe('another member in a thread', () => {
     expect(earlierSeen(model.answers[1])).toEqual([`asker: ${QUESTION}`, 'morphie: Answer 1']);
   });
 
-  it('gets no answer made when the check of their post reaches the spend ceiling', async () => {
-    const bot = makeCore();
-    const { event } = await say(bot, 1);
-    await say(bot, 2, inThread(event.id, { authorId: BEN, content: 'Same problem here, which port is it?' }));
-    // Room for the next message's own check, and not for one more.
-    const [{ spent }] = db.prepare('SELECT SUM(cost_micros) AS spent FROM discord_usage').all();
-    const [{ cost }] = db.prepare("SELECT cost_micros AS cost FROM discord_usage WHERE kind = 'check'").all();
-    Setting.set(DISCORD_BOT, { ...Setting.get(DISCORD_BOT), dailyCeiling: (spent + 2 * cost) / 1e6 });
-    const next = await say(bot, 3, inThread(event.id, { content: 'Port 1234 is refused, what now?' }));
-
-    expect([next.actions, bot.model.checks.length, bot.model.answers.length]).toEqual([[], 3, 1]);
-  });
-
   it('leaves out a post deleted while the models ran', async () => {
     let bot;
     let ben;

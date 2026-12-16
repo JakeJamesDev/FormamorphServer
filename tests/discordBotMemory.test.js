@@ -340,16 +340,6 @@ describe('the player note', () => {
     expect(after.actions).toEqual([]);
   });
 
-  it('is not written while the day is over the ceiling', async () => {
-    configure({ dailyCeiling: 0.00024 });
-    const { core, model } = makeCore();
-    await say(core, 1);
-    await advance(12);
-
-    expect(model.notes).toHaveLength(0);
-    expect(rows('discord_notes')).toEqual([]);
-  });
-
   it('never reads a message the bot declined as explicit', async () => {
     const model = fakeModel({ verdict: (request) => ({ ...ANSWERABLE, explicit: userTurn(request).includes('EXPLICIT') }) });
     const { core } = makeCore(model);
