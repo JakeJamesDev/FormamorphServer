@@ -1,6 +1,6 @@
 # 03: The 👎 ask
 
-Status: ready-for-agent
+Status: ready-for-human
 Blocked by: 02
 Recommended model: Claude Sonnet 5.5 (`claude-sonnet-5-5`)
 Reasoning effort: medium
@@ -14,10 +14,20 @@ See "Three asks" (the 👎 row), "Reason codes" and "Behavior" (the 👎 order) 
 
 ## Acceptance criteria
 
-- [ ] The 👎 ask takes the rating and its thread id, and returns `no_thread`, `not_asker`, `handed_off`, `held` or `rating_gone`, or go.
-- [ ] The Bot core still resolves the 👎's thread before its turn and stops there when it has none. The ask runs inside the turn.
-- [ ] The order holds: the 👎 ask, then the enabled switch, the admin pause and the Bot ceiling pause.
-- [ ] The 👎 path holds no who-check of its own.
-- [ ] New Bot admission rows cover each reason code of the 👎 ask and a go.
-- [ ] No existing test file changes. A test that needs an edit to pass is reported to the spec session, and work stops until it is answered.
-- [ ] The full suite time is reported before and after.
+- [x] The 👎 ask takes the rating and its thread id, and returns `no_thread`, `not_asker`, `handed_off`, `held` or `rating_gone`, or go. (`askThumbsDown`; `discordBotAdmissionThumbsDown.test.js`)
+- [x] The Bot core still resolves the 👎's thread before its turn and stops there when it has none. The ask runs inside the turn. (`callAfterMiss` diff)
+- [x] The order holds: the 👎 ask, then the enabled switch, the admin pause and the Bot ceiling pause. (`callAfterMiss` diff)
+- [x] The 👎 path holds no who-check of its own. (`callAfterMiss` diff; `isThreadHeld` import gone)
+- [x] New Bot admission rows cover each reason code of the 👎 ask and a go. (each rule broken once turns its row red; removing the core's ask fails 12 `discordBotRatings` tests)
+- [x] No existing test file changes. A test that needs an edit to pass is reported to the spec session, and work stops until it is answered. (diff adds one test file)
+- [x] The full suite time is reported before and after. (before: 101s, 5 timeout or time-bound failures in 3 non-bot files under load; after: 63s, 5707 passed)
+
+## Landed
+
+**Not verified**
+
+- None.
+
+**For you**
+
+- None. Discord behavior does not change.

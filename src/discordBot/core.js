@@ -9,7 +9,7 @@ const DiscordBotData = require('../models/DiscordBotData');
 const DiscordPair = require('../models/DiscordPair');
 const DiscordSavedAnswer = require('../models/DiscordSavedAnswer');
 const DiscordThread = require('../models/DiscordThread');
-const { asShown, isPlayers, isScreenedClean, isThreadHeld, madeAt } = require('./conversations');
+const { asShown, isPlayers, isScreenedClean, madeAt } = require('./conversations');
 const { createBotAdmission } = require('./admission');
 const DiscordLimit = require('../models/DiscordLimit');
 const { MODEL_ROLES } = require('../config/discordBot');
@@ -798,11 +798,8 @@ const createBotCore = ({
     if (threadId === null) return [];
 
     return inTurn(`thread:${threadId}`, async () => {
+      if (admission.askThumbsDown({ messageId, userId }, threadId)) return [];
       const config = settings();
-      const thread = DiscordThread.get(threadId);
-      if (!thread || thread.askerId !== userId || thread.handedOff || isThreadHeld(threadId, config.userId)) return [];
-      // Taken back while it waited.
-      if (!DiscordReaction.has({ messageId, userId, emoji: RATINGS.down })) return [];
       if (!config.enabled || config.paused || ceilingPaused(now(), config.dailyCeiling, alert)) return [];
       const line = callUser({ id: messageId, channelId, authorId: userId }, 'handoff', {
         userId: config.userId, pingPlayer: false, text: FIXED_REPLIES.missed

@@ -1,7 +1,9 @@
 const DiscordHelpLog = require('../models/DiscordHelpLog');
 const DiscordIgnoredPlayer = require('../models/DiscordIgnoredPlayer');
+const DiscordReaction = require('../models/DiscordReaction');
 const DiscordReply = require('../models/DiscordReply');
 const DiscordThread = require('../models/DiscordThread');
+const { RATINGS } = require('./buttons');
 const { channelDiscussion, conversationOf, isThreadHeld, messagesBefore, threadConversation } = require('./conversations');
 const { isTooShort } = require('./text');
 
@@ -94,7 +96,26 @@ const createBotAdmission = ({ settings, self, waitingMessages }) => {
     return { role, called, earlier, discussion, pingPlayer, toScreen, after: askAfter(event, threadId, called, userId) };
   };
 
-  return { ask, isCall, passesBar };
+  /**
+   * The 👎 ask: may a rating call the user?
+   *
+   * @param {{ messageId: string, userId: string }} rating - The 👎 on a post of the bot's
+   * @param {string} threadId - The thread of the answer
+   * @returns {{ reason: string }|null} A stay-out reason, or null to go
+   */
+  const askThumbsDown = ({ messageId, userId }, threadId) => {
+    const thread = DiscordThread.get(threadId);
+    if (!thread) return stayOut('no_thread');
+    if (thread.askerId !== userId) return stayOut('not_asker');
+    if (thread.handedOff) return stayOut('handed_off');
+    if (isThreadHeld(threadId, settings().userId)) return stayOut('held');
+    // Taken back while it waited.
+    if (!DiscordReaction.has({ messageId, userId, emoji: RATINGS.down })) return stayOut('rating_gone');
+
+    return null;
+  };
+
+  return { ask, askThumbsDown, isCall, passesBar };
 };
 
 module.exports = { createBotAdmission };

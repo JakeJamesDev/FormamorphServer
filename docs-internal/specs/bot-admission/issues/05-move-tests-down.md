@@ -18,5 +18,6 @@ See "Testing Decisions" in the spec, from "Moving tests down" to "Mutation check
 - [ ] At least one Bot core test per ask proves the core acts on a stay-out and on a go.
 - [ ] Every Bot core test that changes rows during a fake model call stays: one each for deleted, held, handed off and ignored.
 - [ ] The two order tests from ticket 01 stay.
+- [ ] The Bot admission test files share one set of fixture helpers. Ticket 02 copied a few from the first-ask file.
 - [ ] No production file changes.
 - [ ] The full suite time is reported before and after.
