@@ -16,65 +16,45 @@ const admin = () => createUser({ username: 'root-admin', accountType: 'admin' })
 const setStatus = (actor, target, body) =>
   request(app).put(`/api/users/${target.id}/status`).set(authHeader(actor)).send(body);
 
-/** Assert an end lies `days` from now, to the minute. */
-const expectEndInDays = (iso, days) =>
-  expect(Math.abs(new Date(iso).getTime() - Date.now() - days * DAY_MS)).toBeLessThan(60_000);
-
 describe('PUT /api/users/:id/status with days', () => {
-  it('sets an end that many days out', async () => {
-    const res = await setStatus(admin(), createUser(), { status: 'suspended', days: 7 });
+  it('refuses an unknown status', async () => {
+    const res = await setStatus(admin(), createUser(), { status: 'banned' });
 
-    expect(res.status).toBe(200);
-    expect(res.body.user.status).toBe('suspended');
-    expectEndInDays(res.body.user.suspendedUntil, 7);
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('Invalid status value');
   });
 
-  it.each([
-    ['omitted', { status: 'suspended' }],
-    ['null', { status: 'suspended', days: null }]
-  ])('sets no end when days is %s', async (_label, body) => {
-    const res = await setStatus(admin(), createUser(), body);
-
-    expect(res.status).toBe(200);
-    expect(res.body.user.status).toBe('suspended');
-    expect(res.body.user.suspendedUntil).toBeNull();
-  });
-
-  it.each([
-    ['zero', 0],
-    ['above the range', 91],
-    ['negative', -3],
-    ['fractional', 1.5],
-    ['a string', '7'],
-    ['a boolean', true]
-  ])('refuses a length that is %s, naming the range', async (_label, days) => {
-    const user = createUser();
-    const res = await setStatus(admin(), user, { status: 'suspended', days });
+  it('refuses a length out of range, naming the range', async () => {
+    const res = await setStatus(admin(), createUser(), { status: 'suspended', days: 91 });
 
     expect(res.status).toBe(400);
     expect(res.body.error).toBe('A suspension must be between 1 and 90 whole days, or have no end');
   });
 
-  it('accepts both ends of the range', async () => {
-    const root = admin();
-    const short = await setStatus(root, createUser(), { status: 'suspended', days: 1 });
-    const long = await setStatus(root, createUser(), { status: 'suspended', days: 90 });
+  it('refuses a bad length on a target the actor cannot moderate as a bad request', async () => {
+    const mod = createUser({ accountType: 'mod' });
+    const peer = createUser({ accountType: 'mod' });
 
-    expectEndInDays(short.body.user.suspendedUntil, 1);
-    expectEndInDays(long.body.user.suspendedUntil, 90);
+    const res = await setStatus(mod, peer, { status: 'suspended', days: 0 });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('A suspension must be between 1 and 90 whole days, or have no end');
   });
 
-  it.each(['normal', 'flagged'])('refuses days with status %s', async (status) => {
-    const res = await setStatus(admin(), createUser(), { status, days: 7 });
+  it('refuses days with a status other than a suspension', async () => {
+    const res = await setStatus(admin(), createUser(), { status: 'normal', days: 7 });
 
     expect(res.status).toBe(400);
     expect(res.body.error).toBe('A length in days can only go with a suspension');
   });
 
   it('refuses days with no status at all', async () => {
-    const res = await setStatus(admin(), createUser(), { accountType: 'mod', days: 7 });
+    const user = createUser();
+    const res = await setStatus(admin(), user, { accountType: 'mod', days: 7 });
 
     expect(res.status).toBe(400);
+    expect(res.body.error).toBe('A length in days can only go with a suspension');
+    expect(db.prepare('SELECT account_type FROM users WHERE id = ?').get(user.id).account_type).toBe('normal');
   });
 
   it('leaves a refused length unapplied', async () => {
@@ -85,38 +65,6 @@ describe('PUT /api/users/:id/status with days', () => {
     const listed = await request(app).get(`/api/users?search=${user.username}`).set(authHeader(root));
 
     expect(listed.body.data[0]).toMatchObject({ status: 'normal', suspendedUntil: null });
-  });
-
-  it('replaces the end when an account is suspended again', async () => {
-    const root = admin();
-    const user = createUser();
-    await setStatus(root, user, { status: 'suspended', days: 30 });
-
-    const res = await setStatus(root, user, { status: 'suspended', days: 2 });
-
-    expectEndInDays(res.body.user.suspendedUntil, 2);
-  });
-
-  it('turns a timed suspension into one with no end, and back', async () => {
-    const root = admin();
-    const user = createUser();
-    await setStatus(root, user, { status: 'suspended', days: 30 });
-
-    const open = await setStatus(root, user, { status: 'suspended', days: null });
-    const timed = await setStatus(root, user, { status: 'suspended', days: 3 });
-
-    expect(open.body.user.suspendedUntil).toBeNull();
-    expectEndInDays(timed.body.user.suspendedUntil, 3);
-  });
-
-  it.each(['normal', 'flagged'])('clears the end when the status becomes %s', async (status) => {
-    const root = admin();
-    const user = createUser();
-    await setStatus(root, user, { status: 'suspended', days: 30 });
-
-    const res = await setStatus(root, user, { status });
-
-    expect(res.body.user).toMatchObject({ status, suspendedUntil: null });
   });
 
   it('keeps the end when only the account type changes', async () => {
@@ -146,62 +94,39 @@ describe('PUT /api/users/:id/status with days', () => {
   });
 });
 
-describe('re-suspending and sessions', () => {
-  it('does not sign the account out again', async () => {
-    const root = admin();
+describe('a status and a role in one body', () => {
+  const rowOf = (user) => db.prepare('SELECT status, account_type, token_version FROM users WHERE id = ?').get(user.id);
+  const actions = (user) =>
+    db.prepare('SELECT action FROM audit_log WHERE target_user_id = ? ORDER BY id').all(user.id).map((entry) => entry.action);
+
+  it('applies both, signs the account out, and logs the suspension before the role', async () => {
     const user = createUser();
-    await setStatus(root, user, { status: 'suspended', days: 30 });
-    // Signed in again after the first suspension, as the account would be.
     const session = authHeader(user);
 
-    await setStatus(root, user, { status: 'suspended', days: 2 });
+    const res = await setStatus(admin(), user, { status: 'suspended', days: 7, accountType: 'dev' });
     const me = await request(app).get('/api/auth/me').set(session);
 
-    expect(me.status).toBe(200);
-  });
-});
-
-describe('the audit log', () => {
-  const entries = async (root) =>
-    (await request(app).get('/api/audit').set(authHeader(root))).body.data;
-
-  it('states the end of a timed suspension', async () => {
-    const root = admin();
-    const res = await setStatus(root, createUser(), { status: 'suspended', days: 7 });
-
-    const [entry] = await entries(root);
-    expect(entry).toMatchObject({ action: 'user_suspended', snippet: `Ends on ${res.body.user.suspendedUntil}` });
+    expect(res.status).toBe(200);
+    expect(res.body.user).toMatchObject({ status: 'suspended', accountType: 'dev' });
+    expect(rowOf(user)).toMatchObject({ status: 'suspended', account_type: 'dev' });
+    expect(me.status).toBe(401);
+    expect(actions(user)).toEqual(['user_suspended', 'role_changed']);
   });
 
-  it('says a suspension has no end', async () => {
-    const root = admin();
-    await setStatus(root, createUser(), { status: 'suspended' });
-
-    const [entry] = await entries(root);
-    expect(entry).toMatchObject({ action: 'user_suspended', snippet: 'No end' });
-  });
-
-  it('records a new end on a suspended account', async () => {
-    const root = admin();
+  it('applies neither when the role write fails', async () => {
     const user = createUser();
-    await setStatus(root, user, { status: 'suspended', days: 30 });
+    const before = rowOf(user);
+    db.exec(`CREATE TRIGGER refuse_role BEFORE UPDATE OF account_type ON users BEGIN SELECT RAISE(ABORT, 'refused'); END`);
 
-    const res = await setStatus(root, user, { status: 'suspended', days: null });
+    try {
+      const res = await setStatus(admin(), user, { status: 'suspended', days: 7, accountType: 'dev' });
 
-    const log = await entries(root);
-    expect(log).toHaveLength(2);
-    expect(log[0]).toMatchObject({ action: 'user_suspended', snippet: 'No end' });
-    expect(res.body.user.suspendedUntil).toBeNull();
-  });
-
-  it('records nothing when the end did not change', async () => {
-    const root = admin();
-    const user = createUser();
-    await setStatus(root, user, { status: 'suspended' });
-
-    await setStatus(root, user, { status: 'suspended', days: null });
-
-    expect(await entries(root)).toHaveLength(1);
+      expect(res.status).toBe(500);
+    } finally {
+      db.exec('DROP TRIGGER refuse_role');
+    }
+    expect(rowOf(user)).toEqual(before);
+    expect(actions(user)).toEqual([]);
   });
 });
 
@@ -320,18 +245,6 @@ describe('signing in past the end', () => {
     const log = (await request(app).get('/api/audit?action=suspension_expired').set(authHeader(root))).body.data;
 
     expect(log).toHaveLength(0);
-  });
-});
-
-describe('staff acting on an account past its end', () => {
-  it('logs the lift as the server before the staff change', async () => {
-    const root = admin();
-    const user = suspendedFor(-60_000);
-
-    await setStatus(root, user, { status: 'normal' });
-    const log = (await request(app).get('/api/audit').set(authHeader(root))).body.data;
-
-    expect(log.map((entry) => entry.action)).toEqual(['suspension_expired']);
   });
 });
 

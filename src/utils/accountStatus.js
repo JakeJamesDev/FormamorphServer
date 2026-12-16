@@ -1,3 +1,4 @@
+const db = require('../config/db');
 const User = require('../models/User');
 const AuditLog = require('../models/AuditLog');
 const { DAY_MS } = require('../config/time');
@@ -105,6 +106,67 @@ const liftAllDue = (now = new Date().toISOString()) => {
 
 const startLiftSweeper = () => hourly(liftAllDue);
 
+const STATUSES = ['normal', 'flagged', 'suspended'];
+
+/** The ways a requested status change can be wrong, in the order they are checked. */
+const STATUS_CHANGE_ERRORS = Object.freeze({
+  UNKNOWN_STATUS: 'unknown_status',
+  LENGTH_WITHOUT_SUSPENSION: 'length_without_suspension',
+  BAD_LENGTH: 'bad_length'
+});
+
+/**
+ * Check a status change before anything is written. Either part may be absent.
+ *
+ * @param {string} [status] - The requested status
+ * @param {*} [days] - The requested length; undefined is absent, and null with a suspension means no end
+ * @returns {string|null} One of `STATUS_CHANGE_ERRORS`, or null when the change may go ahead
+ */
+const checkStatusChange = (status, days) => {
+  if (status && !STATUSES.includes(status)) return STATUS_CHANGE_ERRORS.UNKNOWN_STATUS;
+  if (days !== undefined && status !== 'suspended') return STATUS_CHANGE_ERRORS.LENGTH_WITHOUT_SUSPENSION;
+  if (days !== undefined && days !== null && !validSuspensionDays(days)) return STATUS_CHANGE_ERRORS.BAD_LENGTH;
+  return null;
+};
+
+/**
+ * Change status: apply a checked change for staff, and log it.
+ *
+ * @param {Object} change
+ * @param {Object} change.actor - The staff member making it
+ * @param {Object} change.user - The target's users row
+ * @param {string} change.status - A status `checkStatusChange` passed
+ * @param {number|null} [change.days] - A checked length for a suspension, or null for no end
+ * @param {string} [change.now] - ISO instant, for tests
+ * @returns {Object} The row as it now stands
+ */
+const changeStatus = db.transaction(({ actor, user, status, days = null, now = new Date().toISOString() }) => {
+  // An ended suspension is lifted first, so the log credits the server with the lift, not staff.
+  const before = readAccount(user, now);
+  const after = User.update(before.id, {
+    status,
+    suspended_until: status === 'suspended' ? suspensionEnd(days, Date.parse(now)) : null
+  });
+
+  // A changed end on a live suspension keeps the account signed in.
+  if (isSuspended(after) && !isSuspended(before)) User.revokeSessions(after.id);
+
+  const unchanged = after.status === before.status && after.suspended_until === before.suspended_until;
+  const action = isSuspended(after) ? 'user_suspended' : (isSuspended(before) ? 'user_unsuspended' : null);
+  if (!unchanged && action) {
+    AuditLog.tryRecord({
+      action,
+      actor,
+      targetUser: after,
+      targetKind: 'account',
+      targetName: after.username,
+      ...(action === 'user_suspended' ? { snippet: after.suspended_until ? `Ends on ${after.suspended_until}` : 'No end' } : {})
+    });
+  }
+
+  return after;
+});
+
 module.exports = {
   MIN_SUSPENSION_DAYS,
   MAX_SUSPENSION_DAYS,
@@ -115,5 +177,8 @@ module.exports = {
   readAccount,
   notSuspendedNow,
   liftAllDue,
-  startLiftSweeper
+  startLiftSweeper,
+  STATUS_CHANGE_ERRORS,
+  checkStatusChange,
+  changeStatus
 };

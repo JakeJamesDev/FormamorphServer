@@ -11,7 +11,16 @@ const Follow = require('../models/Follow');
 const InstallClaim = require('../models/InstallClaim');
 const { NO_INSTALL, installIdFrom } = require('../config/anonymousLikes');
 const { recordSignal } = require('../utils/recordSignal');
-const { MIN_SUSPENSION_DAYS, MAX_SUSPENSION_DAYS, validSuspensionDays, suspensionEnd, readAccount, liftAllDue } = require('../utils/accountStatus');
+const db = require('../config/db');
+const {
+  MIN_SUSPENSION_DAYS,
+  MAX_SUSPENSION_DAYS,
+  STATUS_CHANGE_ERRORS,
+  checkStatusChange,
+  changeStatus,
+  readAccount,
+  liftAllDue
+} = require('../utils/accountStatus');
 const { shownPublicly, pickByName } = require('../utils/accountByName');
 const Signal = require('../models/Signal');
 const AddressBlock = require('../models/AddressBlock');
@@ -305,6 +314,14 @@ exports.getUserWorlds = async (req, res, next) => {
   }
 };
 
+/** A refused status change, worded as the staff tools expect. */
+const STATUS_CHANGE_REFUSALS = {
+  [STATUS_CHANGE_ERRORS.UNKNOWN_STATUS]: 'Invalid status value',
+  [STATUS_CHANGE_ERRORS.LENGTH_WITHOUT_SUSPENSION]: 'A length in days can only go with a suspension',
+  [STATUS_CHANGE_ERRORS.BAD_LENGTH]:
+    `A suspension must be between ${MIN_SUSPENSION_DAYS} and ${MAX_SUSPENSION_DAYS} whole days, or have no end`
+};
+
 /**
  * @desc    Update user status and account type
  * @route   PUT /api/users/:id/status
@@ -332,24 +349,9 @@ exports.updateUserStatus = async (req, res, next) => {
       });
     }
 
-    // Validate status
-    if (status && !['normal', 'flagged', 'suspended'].includes(status)) {
-      return res.status(400).json({
-        success: false,
-        error: 'Invalid status value'
-      });
-    }
-
-    // Omitted and null both mean no end, so an older build's Suspend button keeps meaning what it did.
-    if (days !== undefined && status !== 'suspended') {
-      return res.status(400).json({ success: false, error: 'A length in days can only go with a suspension' });
-    }
-    const lengthGiven = status === 'suspended' && days !== undefined && days !== null;
-    if (lengthGiven && !validSuspensionDays(days)) {
-      return res.status(400).json({
-        success: false,
-        error: `A suspension must be between ${MIN_SUSPENSION_DAYS} and ${MAX_SUSPENSION_DAYS} whole days, or have no end`
-      });
+    const statusError = checkStatusChange(status, days);
+    if (statusError) {
+      return res.status(400).json({ success: false, error: STATUS_CHANGE_REFUSALS[statusError] });
     }
 
     // Staff moderate the room, not each other: a dev or a mod reaches ordinary accounts only, an admin
@@ -384,70 +386,38 @@ exports.updateUserStatus = async (req, res, next) => {
       }
     }
 
-    // Update user
-    const updateData = {};
-    if (status) {
-      updateData.status = status;
-      // Only a suspension has an end; every other status clears it.
-      updateData.suspended_until = status === 'suspended' ? suspensionEnd(lengthGiven ? days : null) : null;
-    }
-    if (accountType) updateData.account_type = accountType;
-
-    // Only update if there are changes
-    if (Object.keys(updateData).length === 0) {
+    if (!status && !accountType) {
       return res.status(400).json({
         success: false,
         error: 'No update data provided'
       });
     }
 
-    const previousRole = roleOf(user);
-    const updatedUser = User.update(req.params.id, updateData);
+    // Status and role apply together or not at all.
+    const updatedUser = db.transaction(() => {
+      let updated = status ? changeStatus({ actor: req.user, user, status, days }) : user;
+      if (!accountType) return updated;
 
-    // A moderation action has to reach the sessions the account already has open. Without this, a
-    // suspension only took hold once the offender's token expired, and a demoted moderator kept the
-    // powers they were demoted for — for up to a day, from a tab nobody can see.
-    const suspending = status === 'suspended' && user.status !== 'suspended';
-    const roleChanged = Boolean(accountType) && accountType !== previousRole;
-    if (suspending || roleChanged) {
-      User.revokeSessions(req.params.id);
-    }
+      const previousRole = roleOf(user);
+      updated = User.update(user.id, { account_type: accountType });
 
-    // Only a real change to the status is worth an entry — re-saving the same one is not an event, and
-    // an account type change is left out until the log is meant to cover it. A new end on a suspended
-    // account is a real change.
-    const endChanged = status === 'suspended' && updatedUser.suspended_until !== user.suspended_until;
-    if (status && (status !== user.status || endChanged)) {
-      const action = status === 'suspended'
-        ? 'user_suspended'
-        : (user.status === 'suspended' ? 'user_unsuspended' : null);
-
-      if (action) {
+      // Only a real change is an event; re-saving the role somebody already has is not.
+      if (accountType !== previousRole) {
+        // A demoted moderator must lose the powers at once, not when an open tab's token expires.
+        User.revokeSessions(user.id);
         AuditLog.tryRecord({
-          action,
+          action: 'role_changed',
           actor: req.user,
-          targetUser: updatedUser,
+          targetUser: updated,
           targetKind: 'account',
-          targetName: updatedUser.username,
-          ...(action === 'user_suspended'
-            ? { snippet: updatedUser.suspended_until ? `Ends on ${updatedUser.suspended_until}` : 'No end' }
-            : {})
+          targetName: updated.username,
+          // Both ends, because "made a mod" reads differently depending on what they were before.
+          snippet: `${previousRole} to ${accountType}`
         });
       }
-    }
 
-    // Only a real change is an event; re-saving the role somebody already has is not.
-    if (accountType && accountType !== previousRole) {
-      AuditLog.tryRecord({
-        action: 'role_changed',
-        actor: req.user,
-        targetUser: updatedUser,
-        targetKind: 'account',
-        targetName: updatedUser.username,
-        // Both ends, because "made a mod" reads differently depending on what they were before.
-        snippet: `${previousRole} to ${accountType}`
-      });
-    }
+      return updated;
+    })();
 
     res.status(200).json({
       success: true,
