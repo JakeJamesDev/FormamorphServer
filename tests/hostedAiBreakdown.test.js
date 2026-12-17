@@ -91,14 +91,15 @@ afterEach(() => {
 });
 
 describe('the prompt type list', () => {
-  it('holds the 24 prompt types', () => {
+  it('holds the 25 prompt types', () => {
     expect(new Set(PROMPT_TYPES)).toEqual(new Set([
       'narration', 'moveCheck', 'narratedMove', 'thinking', 'director', 'character', 'storyboard', 'choices',
       'statUpdates', 'locationChange', 'entityLocation', 'discoverEntity', 'timePassed', 'openingTime', 'weather', 'sceneTags',
       'inventory', 'summary', 'milestoneSelect', 'diary',
-      'help', 'descriptionSummary', 'descriptionBridge', 'imageTags'
+      'help', 'descriptionSummary', 'descriptionBridge', 'imageTags',
+      'statPick'
     ]));
-    expect(PROMPT_TYPES).toHaveLength(24);
+    expect(PROMPT_TYPES).toHaveLength(25);
   });
 });
 
@@ -109,12 +110,13 @@ describe('the prompt type header', () => {
     const statuses = [
       (await send(user, 'narration')).status,
       (await send(user, 'statUpdates')).status,
+      (await send(user, 'statPick')).status,
       (await send(user, 'notAType')).status,
       (await send(user)).status
     ];
 
-    expect(statuses).toEqual([200, 200, 200, 200]);
-    expect(storedTypes()).toEqual(['narration', 'statUpdates', null, null]);
+    expect(statuses).toEqual([200, 200, 200, 200, 200]);
+    expect(storedTypes()).toEqual(['narration', 'statUpdates', 'statPick', null, null]);
   });
 
   it('never reaches the upstream', async () => {
@@ -231,6 +233,6 @@ describe('the breakdown in the admin spend read', () => {
     const { data } = (await adminSpend('p-nobody')).body;
 
     expect(Object.values(data.breakdown).every((share) => share === 0)).toBe(true);
-    expect(Object.keys(data.breakdown)).toHaveLength(25);
+    expect(Object.keys(data.breakdown)).toHaveLength(26);
   });
 });
