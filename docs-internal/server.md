@@ -1770,6 +1770,12 @@ The scheduled task in the Claude desktop app, weekly on Monday at 06:00 local, b
 
 ## Deploy log
 
+- **2026-12-19** — deployed `250d1b8`: Bot admission, Account status and Metered call refactors; Stat Pick and
+  Item Pick prompt types; Contributor Agreement matches the hosted CLA Assistant. Tests: 5805 pass, 59 s wall. No
+  schema or env change, so no backup. The agreement was published with no re-accept (`--agreement`): the dry run's
+  `-` lines all matched the git diff, the write printed `published acceptance_version=1`, and a second dry run
+  printed `unchanged`. Both units active, `NRestarts=0`, `/api/events/active` 200. Morphie loaded the v3.11.1 help
+  pack with MiniLM, reconnected and read #help history.
 - **2026-12-15** — deployed `0b510cf`: Morphie knows both query models (MiniLM and LEAF, ahead of the app release
   with LEAF), hands off when her answer is unusable, and stays out of channel chat she already answered; the
   `moveCheck` prompt type is recorded. Tests: 5657 pass, 95 s wall. No schema, policy or env change, so no backup.
