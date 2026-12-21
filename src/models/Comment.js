@@ -1,4 +1,5 @@
 const db = require('../config/db');
+const Report = require('./Report');
 const { authorPayload } = require('../utils/authorPayload');
 const { v4: uuidv4 } = require('uuid');
 
@@ -216,48 +217,24 @@ const Comment = {
   },
 
   /**
-   * Delete a comment
+   * Delete a comment, whoever asked. Its listing's count and its open Reports change in the same transaction.
    * @param {string} id - Comment ID
    * @returns {boolean} True if comment was deleted successfully
    */
-  delete: (id) => {
-    try {
-      // Get the world_id before deleting the comment
-      const comment = Comment.findById(id);
-      
-      if (!comment) {
-        return false;
-      }
-      
-      // Start a transaction
-      db.prepare('BEGIN TRANSACTION').run();
-      
-      try {
-        // Delete comment from database
-        const result = db.prepare('DELETE FROM comments WHERE id = ?').run(id);
-        
-        // Decrement comment_count in worlds table if comment was deleted
-        if (result.changes > 0) {
-          db.prepare(`
-            UPDATE worlds
-            SET comment_count = MAX(0, comment_count - 1)
-            WHERE id = ?
-          `).run(comment.world_id);
-        }
-        
-        // Commit the transaction
-        db.prepare('COMMIT').run();
-        
-        return result.changes > 0;
-      } catch (err) {
-        // Rollback the transaction if an error occurs
-        db.prepare('ROLLBACK').run();
-        throw err;
-      }
-    } catch (error) {
-      throw error;
-    }
-  },
+  delete: db.transaction((id) => {
+    const comment = Comment.findById(id);
+    if (!comment) return false;
+
+    db.prepare('DELETE FROM comments WHERE id = ?').run(id);
+    db.prepare(`
+      UPDATE worlds
+      SET comment_count = MAX(0, comment_count - 1)
+      WHERE id = ?
+    `).run(comment.world_id);
+    Report.flagTargetGone('comment', id);
+
+    return true;
+  }),
 
   /**
    * Check if a user is the author of a comment

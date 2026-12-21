@@ -49,6 +49,15 @@ const addPlacement = (worldId, authorName) => {
   `).run(worldId, authorName, now);
 };
 
+/** File one report on a profile through the route. */
+const reportProfile = async (reporter, id) => {
+  const res = await request(app).post('/api/reports').set(authHeader(reporter))
+    .send({ targetKind: 'profile', targetId: id, category: 'spam' });
+  expect(res.status).toBe(201);
+};
+
+const reportOn = (id) => db.prepare('SELECT status, target_gone_at FROM reports WHERE target_id = ?').get(id);
+
 /** Two accounts of one author, with a reader who follows both, and each account having liked the other. */
 const seedPair = async () => {
   const main = createUser({ username: 'wren_hallow' });
@@ -83,9 +92,30 @@ describe('a dry run', () => {
     expect(summary.placements).toBe(1);
     expect(snapshot()).toBe(before);
   });
+
+  it('flags no report', async () => {
+    const { main, spare, reader } = await seedPair();
+    await reportProfile(reader, spare.id);
+
+    await mergeUsers(spare.username, main.username);
+
+    expect(reportOn(spare.id).target_gone_at).toBeNull();
+  });
 });
 
 describe('a merge', () => {
+  it('flags the open report on the profile that went away, and not the one on the kept profile', async () => {
+    const { main, spare, reader } = await seedPair();
+    await reportProfile(reader, spare.id);
+    await reportProfile(reader, main.id);
+
+    await mergeUsers(spare.username, main.username, { dryRun: false });
+
+    expect(reportOn(spare.id).status).toBe('open');
+    expect(reportOn(spare.id).target_gone_at).toBeTruthy();
+    expect(reportOn(main.id).target_gone_at).toBeNull();
+  });
+
   it('moves the listings and comments to the kept account', async () => {
     const { main, spare, spareWorld } = await seedPair();
 
@@ -138,6 +168,19 @@ describe('a merge', () => {
 });
 
 describe('a refused merge', () => {
+  it('changes nothing when the report flag cannot be written', async () => {
+    const { main, spare, reader } = await seedPair();
+    await reportProfile(reader, spare.id);
+    const before = snapshot();
+    db.exec("CREATE TEMP TRIGGER fail_flag BEFORE UPDATE OF target_gone_at ON reports BEGIN SELECT RAISE(ABORT, 'disk full'); END");
+    try {
+      await expect(mergeUsers(spare.username, main.username, { dryRun: false })).rejects.toThrow('disk full');
+      expect(snapshot()).toBe(before);
+    } finally {
+      db.exec('DROP TRIGGER fail_flag');
+    }
+  });
+
   it('stops on a foreign key it has no rule for, before changing anything', async () => {
     const { main, spare } = await seedPair();
     db.exec('CREATE TABLE scratch_refs (user_id TEXT REFERENCES users (id) ON DELETE CASCADE)');

@@ -447,6 +447,52 @@ describe('the schema step', () => {
     legacy.close();
   });
 
+  it('flags each open report whose target is gone, and no other, once', () => {
+    const legacy = oldestDatabase();
+    legacy.exec(`
+      INSERT INTO users (id, username, password) VALUES ('u-live', 'author', 'x');
+      INSERT INTO worlds (id, name, description, author_id, thumbnail_file, preview_data, content_file)
+        VALUES ('w-live', 'Sedge Landing', 'd', 'u-live', 't', '', 'c');
+      INSERT INTO comments (id, content, world_id, author_id) VALUES ('c-live', 'A remark', 'w-live', 'u-live');
+    `);
+    const insert = legacy.prepare(`
+      INSERT INTO reports (id, target_kind, target_id, category, status, target_gone_at, created_at)
+      VALUES (?, ?, ?, 'spam', ?, ?, '2026-08-01T00:00:00.000Z')
+    `);
+    // A missing target carries the id of a live row of another kind, so a lookup in the wrong table shows.
+    insert.run('gone-listing', 'listing', 'c-live', 'open', null);
+    insert.run('gone-comment', 'comment', 'u-live', 'open', null);
+    insert.run('gone-profile', 'profile', 'w-live', 'open', null);
+    insert.run('live-listing', 'listing', 'w-live', 'open', null);
+    insert.run('live-comment', 'comment', 'c-live', 'open', null);
+    insert.run('live-profile', 'profile', 'u-live', 'open', null);
+    insert.run('resolved', 'listing', 'w-gone', 'resolved', null);
+    insert.run('flagged', 'listing', 'w-gone', 'open', '2026-08-02T00:00:00.000Z');
+    const before = new Date().toISOString();
+
+    expect(migrate(legacy)).toContain('reportTargetsGone');
+
+    const flags = () => Object.fromEntries(legacy.prepare('SELECT id, target_gone_at FROM reports').all()
+      .map((row) => [row.id, row.target_gone_at]));
+    const after = flags();
+    for (const id of ['gone-listing', 'gone-comment', 'gone-profile']) {
+      expect(after[id] >= before && after[id] <= new Date().toISOString(), id).toBe(true);
+    }
+    expect(after).toMatchObject({
+      'live-listing': null,
+      'live-comment': null,
+      'live-profile': null,
+      resolved: null,
+      flagged: '2026-08-02T00:00:00.000Z'
+    });
+    expect(legacy.prepare("SELECT DISTINCT status FROM reports WHERE id <> 'resolved'").all()).toEqual([{ status: 'open' }]);
+
+    expect(migrate(legacy)).toEqual([]);
+    expect(flags()).toEqual(after);
+
+    legacy.close();
+  });
+
   it('runs the podium rebuild before the framing column, or the rebuild would drop it', () => {
     // The one pair of steps with an order between them: the podium step rebuilds `events` from a fixed
     // column list, so a column added to that table before it goes with the old table.

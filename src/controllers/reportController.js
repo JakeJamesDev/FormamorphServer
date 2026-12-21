@@ -299,28 +299,6 @@ exports.resolveTargetReports = async (req, res, next) => {
 };
 
 /**
- * Flag every open report on a target whose content has just been deleted by its own author.
- *
- * Called from the delete routes rather than left to a cascade, because a cascade would delete exactly
- * the tickets still owed an answer. Self-removal neither punishes nor absolves: the report stays open,
- * the snapshot says what was there, and staff still close the loop.
- *
- * Never throws — the deletion it follows has already happened.
- *
- * @param {string} targetKind - One of `Report.TARGET_KINDS`
- * @param {string} targetId - The deleted target's ID
- * @returns {number} How many reports were flagged
- */
-exports.flagDeletedTarget = (targetKind, targetId) => {
-  try {
-    return Report.flagTargetGone(targetKind, targetId);
-  } catch (error) {
-    console.error('Failed to flag reports on a deleted target:', targetKind, targetId, error);
-    return 0;
-  }
-};
-
-/**
  * Flag every open report on a listing *and* on the comments that went down with it.
  *
  * `comments.world_id` cascades, so deleting a listing silently takes its whole thread with it. Without

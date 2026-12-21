@@ -240,9 +240,9 @@ const Report = {
   /**
    * Mark every open report on a target as reporting something that is no longer there.
    *
-   * The ticket stays open. An author deleting what was reported is neither a punishment nor a pardon —
-   * staff can still act on the account, and the reporters are still owed an answer — so the only thing
-   * that changes is that the queue says the content is gone and leans on the snapshot to say what it was.
+   * The ticket stays open, whoever removed the target: staff can still act on the account, and the
+   * reporters are still owed an answer. The only thing that changes is that the queue says the content is
+   * gone and leans on the snapshot to say what it was.
    *
    * @param {string} targetKind - One of `TARGET_KINDS`
    * @param {string} targetId - The target's ID

@@ -3,6 +3,7 @@ if (require.main === module) require('../config/loadEnv');
 
 const db = require('../config/db');
 const User = require('../models/User');
+const Report = require('../models/Report');
 const AuditLog = require('../models/AuditLog');
 const { PLACEHOLDER_ID } = require('../config/accountDeletion');
 const { deleteAvatar } = require('./fileStorage');
@@ -145,6 +146,7 @@ const mergeRows = db.transaction((from, into, dryRun) => {
 
   // Last, so the rows left on the old account are only the ones this merge meant to drop.
   db.prepare('DELETE FROM users WHERE id = ?').run(from.id);
+  Report.flagTargetGone('profile', from.id);
 
   const broken = db.prepare('PRAGMA foreign_key_check').all().length - brokenBefore;
   if (broken > 0) throw new Error(`Merge left ${broken} broken references`);

@@ -1,13 +1,17 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import { createRequire } from 'module';
 import { app, request, db } from './context.js';
 import { createUser, authHeader, worldPayload } from './helpers.js';
+
+const require = createRequire(import.meta.url);
+const Comment = require('../src/models/Comment');
 
 /**
  * Content Reports — the room telling staff about something, and staff closing the loop.
  *
  * A Report is one-shot. Filed once per target while one is open, resolved once per *target* rather than
  * once per report, and never replied to. Everything below is that lifecycle: the duplicate guard, the
- * fan-out, who may close what, and the flag on a target its own author took away — plus the one property
+ * fan-out, who may close what, and the flag on a target that is gone — plus the one property
  * the whole design rests on, that nothing here is ever visible to the person who was reported.
  */
 
@@ -547,6 +551,67 @@ describe('a target its own author took away', () => {
 
     expect(res.status).toBe(200);
     expect((await inbox(reporter)).body.data).toHaveLength(1);
+  });
+});
+
+describe('a deleted comment', () => {
+  const commentCount = (worldId) => db.prepare('SELECT comment_count FROM worlds WHERE id = ?').get(worldId).comment_count;
+
+  /** A comment with one open report on it. */
+  const seedReported = async () => {
+    const seeded = await seedComment('Buy cheap boots at example.invalid');
+    await file(named('reporter'), { targetKind: 'comment', targetId: seeded.commentId, category: 'spam' });
+    return seeded;
+  };
+
+  it('flags the open report when staff delete it, and leaves reports on other targets alone', async () => {
+    const { worldId, commentId } = await seedReported();
+    await file(named('reporter'), listingReport({ targetId: worldId }));
+
+    const res = await request(app).delete(`/api/comments/${commentId}`)
+      .set(authHeader(named('mod', { accountType: 'mod' }))).send();
+
+    expect(res.status).toBe(200);
+    const [row] = rowsFor(commentId);
+    expect(row.status).toBe('open');
+    expect(row.target_gone_at).toBeTruthy();
+    expect(row.target_snippet).toContain('cheap boots');
+    expect(rowsFor(worldId)[0].target_gone_at).toBeNull();
+    expect(commentCount(worldId)).toBe(0);
+  });
+
+  it('keeps the comment and its count when the flag cannot be written', async () => {
+    const { worldId, commentId } = await seedReported();
+    db.exec("CREATE TEMP TRIGGER fail_flag BEFORE UPDATE ON reports BEGIN SELECT RAISE(ABORT, 'disk full'); END");
+    // The error middleware logs what it answers with a 500.
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    try {
+      const res = await request(app).delete(`/api/comments/${commentId}`)
+        .set(authHeader(named('mod', { accountType: 'mod' }))).send();
+
+      expect(res.status).toBe(500);
+      expect(Comment.findById(commentId)).toBeTruthy();
+      expect(commentCount(worldId)).toBe(1);
+      expect(db.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'comment_deleted'").get().n).toBe(0);
+    } finally {
+      db.exec('DROP TRIGGER fail_flag');
+      logged.mockRestore();
+    }
+  });
+
+  it('takes the delete, the count and the flag back with the caller’s transaction', async () => {
+    const { worldId, commentId } = await seedReported();
+
+    expect(() => db.transaction(() => {
+      expect(Comment.delete(commentId)).toBe(true);
+      expect(rowsFor(commentId)[0].target_gone_at).toBeTruthy();
+      throw new Error('caller failed');
+    })()).toThrow('caller failed');
+
+    expect(Comment.findById(commentId)).toBeTruthy();
+    expect(commentCount(worldId)).toBe(1);
+    expect(rowsFor(commentId)[0].target_gone_at).toBeNull();
   });
 });
 
