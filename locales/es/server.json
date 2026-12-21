@@ -27,7 +27,7 @@
         "listing": "Gracias por reportar una publicación. La revisamos y tomamos medidas.",
         "comment": "Gracias por reportar un comentario. Lo revisamos y tomamos medidas.",
         "profile": "Gracias por reportar un perfil. Lo revisamos y tomamos medidas.",
-        "content": "Gracias por reportar un contenido. Lo revisamos y tomamos medidas."
+        "content": "Gracias por reportar contenido. Lo revisamos y tomamos medidas."
       }
     },
     "dismissed": {
@@ -42,7 +42,7 @@
         "listing": "Gracias por reportar una publicación. La revisamos y no encontramos nada que incumpla las reglas.",
         "comment": "Gracias por reportar un comentario. Lo revisamos y no encontramos nada que incumpla las reglas.",
         "profile": "Gracias por reportar un perfil. Lo revisamos y no encontramos nada que incumpla las reglas.",
-        "content": "Gracias por reportar un contenido. Lo revisamos y no encontramos nada que incumpla las reglas."
+        "content": "Gracias por reportar contenido. Lo revisamos y no encontramos nada que incumpla las reglas."
       }
     }
   },
