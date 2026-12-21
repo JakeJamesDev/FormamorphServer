@@ -1770,6 +1770,9 @@ The scheduled task in the Claude desktop app, weekly on Monday at 06:00 local, b
 
 ## Deploy log
 
+- **2026-12-21** — deployed `24e6ef5`: corrected German, Spanish and Russian server and status text. Tests: 5805
+  pass, 70 s wall. No schema, policy or env change, so no backup. Both units active, `NRestarts=0`,
+  `/api/events/active` 200. Morphie loaded the v3.12.0 help pack with LEAF and reconnected.
 - **2026-12-19** — deployed `250d1b8`: Bot admission, Account status and Metered call refactors; Stat Pick and
   Item Pick prompt types; Contributor Agreement matches the hosted CLA Assistant. Tests: 5805 pass, 59 s wall. No
   schema or env change, so no backup. The agreement was published with no re-accept (`--agreement`): the dry run's
