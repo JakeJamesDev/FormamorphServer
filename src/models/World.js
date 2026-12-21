@@ -67,6 +67,19 @@ const approveWhere = (id, clause) => {
 const LIKE_LIST_LIMIT = 500;
 
 /**
+ * Quarantined listings whose deadline has passed. Compared as raw ISO strings rather than through
+ * `datetime()`, which truncates to whole seconds — the same trap the unread badge had to work around.
+ */
+const EXPIRED_QUARANTINES = `
+  SELECT w.*, u.username AS author_username
+  FROM worlds w
+  LEFT JOIN users u ON u.id = w.author_id
+  WHERE w.quarantined_at IS NOT NULL
+    AND w.quarantine_expires_at IS NOT NULL
+    AND w.quarantine_expires_at <= ?
+`;
+
+/**
  * Orders the catalog may be asked for. A whitelist: the value is interpolated into the ORDER BY.
  *
  * Maps to the expression rather than a bare name, because `likes` is computed on the select and carries
@@ -1003,36 +1016,20 @@ const World = {
   /**
    * Every quarantined listing whose deadline has passed, with its author's name for the log entry.
    *
-   * Compared as raw ISO strings rather than through `datetime()`, which truncates to whole seconds — the
-   * same trap the unread badge had to work around.
-   *
    * @param {string} [now] - The instant to compare against, for tests
    * @returns {Array<Object>} The rows due for deletion
    */
-  expiredQuarantines: (now = new Date().toISOString()) => db.prepare(`
-    SELECT w.*, u.username AS author_username
-    FROM worlds w
-    LEFT JOIN users u ON u.id = w.author_id
-    WHERE w.quarantined_at IS NOT NULL
-      AND w.quarantine_expires_at IS NOT NULL
-      AND w.quarantine_expires_at <= ?
-  `).all(now),
+  expiredQuarantines: (now = new Date().toISOString()) => db.prepare(EXPIRED_QUARANTINES).all(now),
 
   /**
-   * Delete a world
+   * One listing as `expiredQuarantines` reads it.
+   *
    * @param {string} id - World ID
-   * @returns {boolean} True if world was deleted successfully
+   * @param {string} [now] - The instant to compare against, for tests
+   * @returns {Object|undefined} The row, or undefined when it is gone, released or not yet due
    */
-  delete: (id) => {
-    try {
-      // Delete world from database
-      const result = db.prepare('DELETE FROM worlds WHERE id = ?').run(id);
-      
-      return result.changes > 0;
-    } catch (error) {
-      throw error;
-    }
-  },
+  expiredQuarantineById: (id, now = new Date().toISOString()) =>
+    db.prepare(`${EXPIRED_QUARANTINES} AND w.id = ?`).get(now, id),
 
   /**
    * Downloads summed over all listings, per UTC day, from `firstDay` on.

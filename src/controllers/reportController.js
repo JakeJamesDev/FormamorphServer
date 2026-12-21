@@ -297,27 +297,3 @@ exports.resolveTargetReports = async (req, res, next) => {
     next(error);
   }
 };
-
-/**
- * Flag every open report on a listing *and* on the comments that went down with it.
- *
- * `comments.world_id` cascades, so deleting a listing silently takes its whole thread with it. Without
- * this a report on one of those comments sits in the queue looking live — offering a moderator a "view
- * in context" onto a listing that is not there — while its reporters wait on an answer.
- *
- * The reports carry the comment ids themselves, so nothing has to be read before the delete: the ones to
- * flag are exactly the open comment reports whose recorded parent is this listing.
- *
- * Never throws — the deletion it follows has already happened.
- *
- * @param {string} worldId - The deleted listing's ID
- * @returns {number} How many reports were flagged, the listing's own included
- */
-exports.flagDeletedListing = (worldId) => {
-  try {
-    return Report.flagTargetGone('listing', worldId) + Report.flagChildrenGone(worldId);
-  } catch (error) {
-    console.error('Failed to flag reports on a deleted listing:', worldId, error);
-    return 0;
-  }
-};

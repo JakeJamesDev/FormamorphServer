@@ -1,9 +1,7 @@
 const { hourly } = require('./hourly');
 const World = require('../models/World');
 const AuditLog = require('../models/AuditLog');
-const PendingUpdate = require('../models/PendingUpdate');
-const { deleteWorldContent, deleteThumbnail } = require('./fileStorage');
-const { clearListingCache } = require('./supporterProcessing');
+const { removeRows, removeFiles } = require('../models/ListingRemoval');
 
 /**
  * Delete every quarantined listing whose deadline has passed.
@@ -26,29 +24,32 @@ const sweepQuarantine = async (now = undefined) => {
   try {
     const due = World.expiredQuarantines(now);
 
-    for (const world of due) {
+    for (const { id } of due) {
       try {
-        if (world.content_file) await deleteWorldContent(world.content_file);
-        if (world.thumbnail_file) await deleteThumbnail(world.thumbnail_file);
-        const pendingFiles = PendingUpdate.filesFor([world.id]);
-        World.delete(world.id);
-        await PendingUpdate.deleteFiles(pendingFiles);
-        if (world.supporter_only) await clearListingCache(world.id);
+        // Staff can release a listing, or another sweep can remove it, while an earlier one's files go. No
+        // await may come between this read and the removal.
+        const current = World.expiredQuarantineById(id, now);
+        if (!current) continue;
+
+        const removal = removeRows([id]);
+        const [removed] = removal.rows;
+        if (!removed) continue;
 
         // The actor is the server itself, so the entry carries no username — the log's own wording says
         // "expired" rather than naming somebody who did not do it.
         AuditLog.tryRecord({
           action: 'quarantine_expired',
           actor: null,
-          targetUser: world.author_id ? { id: world.author_id, username: world.author_username } : null,
-          targetKind: world.kind || 'world',
-          targetName: world.name,
-          snippet: world.description
+          targetUser: removed.author_id ? { id: removed.author_id, username: current.author_username } : null,
+          targetKind: removed.kind || 'world',
+          targetName: removed.name,
+          snippet: removed.description
         });
 
         deleted += 1;
+        await removeFiles(removal);
       } catch (error) {
-        console.error(`Failed to delete expired quarantine ${world.id}:`, error);
+        console.error(`Failed to delete expired quarantine ${id}:`, error);
       }
     }
   } catch (error) {

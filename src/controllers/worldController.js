@@ -2,7 +2,7 @@ const World = require('../models/World');
 const User = require('../models/User');
 const { STAFF_PROTECTED, canModerate, canEditListing, isAdmin, isStaff } = require('../config/roles');
 const { refuseInvalid } = require('../utils/codedError');
-const { saveWorldContent, saveThumbnail, deleteWorldContent, deleteThumbnail, getThumbnailBase64 } = require('../utils/fileStorage');
+const { saveWorldContent, saveThumbnail, getThumbnailBase64 } = require('../utils/fileStorage');
 const { DEFAULT_KIND, rulesFor } = require('../config/kinds');
 const { kindFromQuery } = require('../utils/kindQuery');
 const { placeholderFor } = require('../config/placeholderThumbnails');
@@ -17,7 +17,6 @@ const {
 } = require('../utils/bundledFingerprint');
 const { v4: uuidv4 } = require('uuid');
 const AuditLog = require('../models/AuditLog');
-const { flagDeletedListing } = require('./reportController');
 const { approveOnRelease } = require('./reviewController');
 const Changelog = require('../models/Changelog');
 const Event = require('../models/Event');
@@ -47,6 +46,7 @@ const Compatibility = require('../models/Compatibility');
 const { judgingContest, contestLockedBody } = require('../utils/judgingContest');
 const { submissionFor, reviewEnabled } = require('../utils/listingReview');
 const ListingEdit = require('../models/ListingEdit');
+const { removeRows, removeFiles } = require('../models/ListingRemoval');
 const { MODERATION_STATES, isApproved } = require('../config/listingReview');
 const PendingUpdate = require('../models/PendingUpdate');
 const MarkPicks = require('../models/MarkPicks');
@@ -1780,42 +1780,29 @@ exports.deleteWorld = async (req, res, next) => {
       });
     }
 
-    // Delete content file
-    if (world.content_file) {
-      await deleteWorldContent(world.content_file);
+    const removal = removeRows([world.id]);
+    const [removed] = removal.rows;
+
+    // Another process can remove the row after the read above.
+    if (!removed) {
+      return res.status(404).json({
+        success: false,
+        error: 'World not found'
+      });
     }
-
-    // Delete thumbnail file
-    if (world.thumbnail_file) {
-      await deleteThumbnail(world.thumbnail_file);
-    }
-
-    // Read before the row goes: the pending update cascades with it.
-    const pendingFiles = PendingUpdate.filesFor([world.id]);
-
-    // Delete world from database
-    World.delete(req.params.id);
-    await PendingUpdate.deleteFiles(pendingFiles);
-    if (world.supporter_only) await clearListingCache(world.id);
-
-    // An author taking their own listing down neither punishes nor absolves them: any open report on it
-    // stays open, flagged, leaning on the snapshot to say what was there. A staff takedown is a
-    // moderation act they will resolve, so only the author's own removal needs saying.
-    //
-    // Reports on its *comments* are flagged too: the thread cascaded away with the listing, so without
-    // this they would sit in the queue looking live and pointing at a listing that is gone.
-    if (world.author_id === req.user.id) flagDeletedListing(world.id);
 
     // Logged whoever did it: an author tidying up and an admin taking something down are the same
     // disappearance to anyone asking where it went, and the entry says which it was.
     AuditLog.tryRecord({
       action: 'listing_deleted',
       actor: req.user,
-      targetUser: world.author_id === req.user.id ? null : User.findById(world.author_id),
-      targetKind: world.kind || 'world',
-      targetName: world.name,
-      snippet: world.description
+      targetUser: removed.author_id === req.user.id ? null : User.findById(removed.author_id),
+      targetKind: removed.kind || 'world',
+      targetName: removed.name,
+      snippet: removed.description
     });
+
+    await removeFiles(removal);
 
     res.status(200).json({
       success: true,

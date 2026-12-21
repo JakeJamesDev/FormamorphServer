@@ -4,7 +4,7 @@ const sharp = require('sharp');
 const WatermarkMark = require('../models/WatermarkMark');
 const pool = require('./markLayerPool');
 const {
-  saveSupporterFile, readSupporterFile, deleteSupporterFilesWithPrefix
+  saveSupporterFile, readSupporterFile, deleteSupporterFilesWithPrefix, listSupporterFiles
 } = require('./fileStorage');
 
 /**
@@ -356,6 +356,9 @@ const cacheName = (listing, userId) => `${currentPrefix(listing)}${userId}.json`
 /** Remove every cached copy of one listing. */
 const clearListingCache = (listingId) => deleteSupporterFilesWithPrefix(cachePrefix(listingId));
 
+/** The names of every cached copy of one listing. */
+const listingCacheFiles = (listingId) => listSupporterFiles(cachePrefix(listingId));
+
 /** Remove every cached copy made for one account, across all listings. */
 const clearAccountCache = (userId) =>
   deleteSupporterFilesWithPrefix(CACHE_PREFIX, { keep: (file) => !file.endsWith(`-${userId}.json`) });
@@ -392,4 +395,4 @@ const processForAccount = async ({ userId, listing, content, cached = true, pick
   return processed;
 };
 
-module.exports = { processForAccount, clearListingCache, clearAccountCache, PROCESSING_VERSION, CACHE_PREFIX };
+module.exports = { processForAccount, clearListingCache, listingCacheFiles, clearAccountCache, PROCESSING_VERSION, CACHE_PREFIX };

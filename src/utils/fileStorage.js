@@ -537,11 +537,29 @@ const deleteSupporterFile = (fileName) => deleteImageAsset(fileName, {
   noun: 'supporter file'
 });
 
+/** The names of the private Supporter files that start with `prefix`. */
+const listSupporterFiles = async (prefix) =>
+  (await fs.promises.readdir(supporterStorageDir)).filter((name) => name.startsWith(prefix));
+
 /** Delete the private Supporter files whose names start with `prefix`, except those `keep` accepts. */
 const deleteSupporterFilesWithPrefix = async (prefix, { keep = () => false } = {}) => {
-  const names = await fs.promises.readdir(supporterStorageDir);
-  await Promise.all(names.filter((name) => name.startsWith(prefix) && !keep(name)).map(deleteSupporterFile));
+  const names = await listSupporterFiles(prefix);
+  await Promise.all(names.filter((name) => !keep(name)).map(deleteSupporterFile));
 };
+
+// Deletes that throw on a real failure, for a caller that logs its own. A file already gone is not one.
+const deleteStoredOrThrow = async (filePath) => {
+  try {
+    await fs.promises.unlink(filePath);
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+};
+
+const deleteWorldContentOrThrow = (fileName) => deleteStoredOrThrow(liveContentPath(fileName));
+const deleteThumbnailOrThrow = (fileName) => deleteStoredOrThrow(storedPath(thumbnailsStorageDir, fileName));
+const deletePendingFileOrThrow = (fileName) => deleteStoredOrThrow(storedPath(pendingStorageDir, fileName));
+const deleteSupporterFileOrThrow = (fileName) => deleteStoredOrThrow(storedPath(supporterStorageDir, fileName));
 
 /** Whether a private Supporter file exists. */
 const supporterFileExists = (fileName) =>
@@ -562,6 +580,11 @@ module.exports = {
   readSupporterFile,
   deleteSupporterFile,
   deleteSupporterFilesWithPrefix,
+  listSupporterFiles,
+  deleteWorldContentOrThrow,
+  deleteThumbnailOrThrow,
+  deletePendingFileOrThrow,
+  deleteSupporterFileOrThrow,
   supporterFileExists,
   supporterStorageDir,
   savePendingContent,
