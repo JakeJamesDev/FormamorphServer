@@ -2,13 +2,12 @@ import { describe, it, expect } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 import { createRequire } from 'module';
-import { app, request, db, paths, scratchDir } from './context.js';
+import { app, request, db, paths } from './context.js';
 import { createUser, authHeader, worldPayload, TINY_PNG } from './helpers.js';
 
 const require = createRequire(import.meta.url);
 const { sweepQuarantine } = require('../src/utils/sweepQuarantine');
 const { eraseUser } = require('../src/utils/eraseUser');
-const { backupPending, restorePending } = require('../src/utils/backupRestore');
 
 /**
  * Pending updates: an author's edit to an approved listing waits for a mod while players keep the
@@ -500,19 +499,5 @@ describe('deleting a listing with a pending update', () => {
       expect(fs.existsSync(path.join(paths.WORLDS_DIR, `${gone.id}.json`))).toBe(false);
     }
     expect((await readOne(approvedId, person('player'))).status).toBe(200);
-  });
-});
-
-describe('backup and restore', () => {
-  it('carry the pending directory', async () => {
-    await seedUpdate();
-    const held = pendingFiles();
-    const backupDir = scratchDir('fms-backup-');
-
-    await backupPending(backupDir);
-    for (const name of held) fs.unlinkSync(path.join(paths.PENDING_DIR, name));
-    await restorePending(backupDir);
-
-    expect(pendingFiles()).toEqual(held);
   });
 });

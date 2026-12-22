@@ -62,20 +62,6 @@ describe('a database path with no file behind it', () => {
     expect(fs.existsSync(file)).toBe(false);
   });
 
-  it('stops a backup before it writes one without the database', () => {
-    const dir = scratchDir('fms-dbpath-');
-    const backups = path.join(dir, 'backups');
-
-    const { code, output } = run('src/utils/runBackup.js', {
-      env: { DB_PATH: path.join(dir, 'typo.db'), BACKUPS_DIR: backups, STORAGE_ROOT: path.join(dir, 'storage') },
-      cwd: dir
-    });
-
-    expect(code).toBe(1);
-    expect(output).toContain('refusing a backup without it');
-    expect(fs.existsSync(backups)).toBe(false);
-  });
-
   it('is created by init-db, the one command allowed to', () => {
     const dir = scratchDir('fms-dbpath-');
     const file = path.join(dir, 'data', 'fresh.db');

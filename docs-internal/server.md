@@ -277,7 +277,7 @@ a rollback cannot clear, so this deploy needs a database backup.
    ```
 
    `n` is the number the first boot flags. Look at those accounts first if it is not what you expect.
-2. **Deploy with a backup.** Run `npm run backup` on the server first, then deploy as above. With `n` above
+2. **Deploy with a backup.** Take the database copy in the deploy skill's **schema change** branch first, then deploy as above. With `n` above
    0, expect `Schema: reservedNames flagged <n> accounts for rename` in the journal. With `n` at 0, the
    step logs nothing.
 
@@ -298,7 +298,7 @@ wider address pause, the refused-request counts and the proxy access log. The po
 
 1. **Deploy part 1 with a database backup.** Part 1 is Abuse Limits tickets 01 to 05: the limits, the reserved
    names, the query keys and the policy text. Follow [Reserved names deploy](#reserved-names-deploy-once). It
-   counts the holders, runs `npm run backup`, then deploys. The policy text changes nothing a reader sees until
+   counts the holders, takes the database copy, then deploys. The policy text changes nothing a reader sees until
    step 2.
 2. **Publish the policy version** from the part 1 checkout. Read the dry run first:
 
@@ -478,7 +478,7 @@ right after it. The privacy policy then names the device language and the AI Lan
 The deploy that carries Telemetry Summary ticket 04 adds the `tierHistory` schema step and the `tier_history` setting. Do it in this order:
 
 1. **Publish the policy** that states the recording (the Linking Patreon section and the retention line). Read the dry run of `npm run publish-policy` first. Whether this version needs `--reaccept` is the owner's call.
-2. **Deploy with a backup.** Run `npm run backup` on the server first. Boot applies `tierHistory`, which adds `tier_changes` and `supporter_totals`.
+2. **Deploy with a backup.** Take the database copy in the deploy skill's **schema change** branch first. Boot applies `tierHistory`, which adds `tier_changes` and `supporter_totals`.
 3. **Only after that,** turn on `tier_history` (see Changing configuration).
 
 ### Member status on links deploy (once)
@@ -486,7 +486,7 @@ The deploy that carries Telemetry Summary ticket 04 adds the `tierHistory` schem
 The deploy that carries Member Status ticket 03 adds the `linkMemberStatus` schema step. It stores each link's Member status and Paid-through date. Do it in this order:
 
 1. **Publish the policy** that names the two fields (the Linking Patreon list and the AI assistant paragraph). Read the dry run of `npm run publish-policy` first. Whether this version needs `--reaccept` is the owner's call.
-2. **Deploy with a backup.** Run `npm run backup` on the server first. Boot applies `linkMemberStatus`, which adds `member_status` and `paid_through` to `patreon_links`. The next hourly reconcile fills them.
+2. **Deploy with a backup.** Take the database copy in the deploy skill's **schema change** branch first. Boot applies `linkMemberStatus`, which adds `member_status` and `paid_through` to `patreon_links`. The next hourly reconcile fills them.
 
 ### Address pauses deploy (once)
 
@@ -1030,8 +1030,7 @@ The script does, in order:
 
 So there are three layers: DB history (local and offsite, 14 days), offsite file mirror (current), and
 offsite history of removed files (14 days). There is no local copy of uploads since 2026-09-09: it doubled
-disk use, peaked at three copies during the run, and only reached one day back. `npm run backup` still
-exists for a manual full copy, and also uses the online backup API; `npm run restore` only applies to a directory it made.
+disk use, peaked at three copies during the run, and only reached one day back.
 
 The backup does not copy the security log (`/var/log/caddy/api-access.log`). A restored server starts it empty.
 
@@ -1061,7 +1060,6 @@ rclone size r2:formamorph-files
   sudo systemctl start formamorph-api && sleep 6 && sudo systemctl start formamorph-discord-bot
   ```
 
-  `npm run restore` removes the two files itself. Stop and start the units around it in the same order.
 - **Lost upload files**: `rclone sync r2:formamorph-files /srv/formamorph/storage`. Note the direction.
 - **Lost host**: new box, install Node 24 + Caddy + rclone, recreate both units and the Caddyfile above, restore the env
   file from `.env.production`, restore the rclone config, then run the two rclone restores.

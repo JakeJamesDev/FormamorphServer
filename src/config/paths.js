@@ -3,8 +3,8 @@ const path = require('path');
 /**
  * Every on-disk location the server reads or writes, in one place.
  *
- * One module rather than a copy per consumer: fileStorage, the thumbnails route, deleteUser, backupRestore,
- * and worldSnapshot all read from here, so the directories can't drift apart. Each is overridable by an
+ * One module rather than a copy per consumer: fileStorage, the thumbnails route, deleteUser and
+ * worldSnapshot all read from here, so the directories can't drift apart. Each is overridable by an
  * environment variable so user data can live outside the source tree (the defaults put uploads under
  * `src/`, which a redeploy or a clean checkout can wipe) and so tests can point at a scratch directory.
  *
@@ -43,7 +43,7 @@ const EVENT_POSTERS_DIR = path.join(STORAGE_ROOT, 'event-posters');
 /** Supporter-only content. No route serves this directory; only the storage interface reaches it. */
 const SUPPORTER_PRIVATE_DIR = path.join(STORAGE_ROOT, 'supporter-private');
 
-/** Local database snapshots and `npm run backup` copies. Overridable so tests can use a scratch directory. */
+/** Local database snapshots, from the nightly job and before deploys. Overridable so tests can use a scratch directory. */
 const BACKUPS_DIR = process.env.BACKUPS_DIR || path.join(PROJECT_ROOT, 'backups');
 
 /** Daily files of routine request lines. Not in the journal, so they are kept by age and not by size. */

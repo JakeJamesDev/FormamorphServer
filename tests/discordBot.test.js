@@ -27,15 +27,6 @@ const childEnv = (dir, env = {}) => {
 
 const runNode = (dir, args, env) => spawnSync(process.execPath, args, { cwd: dir, env: childEnv(dir, env), encoding: 'utf8', timeout: 15000 });
 
-/** A database file with every step applied, as the API leaves it. */
-const migratedFile = (dir, name = 'live.db') => {
-  const file = path.join(dir, name);
-  const live = new Database(file);
-  migrate(live);
-  live.close();
-  return file;
-};
-
 describe('the discord_bot setting', () => {
   const complete = {
     ...DISCORD_BOT_DEFAULT,
@@ -259,43 +250,5 @@ describe('the bot process', () => {
     expect(after.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map(({ name }) => name)).toEqual(['users']);
     after.close();
     expect(output).toContain(`schema 0, need ${SCHEMA_VERSION}`);
-  });
-});
-
-describe('backup and restore under WAL', () => {
-  /** Write rows the WAL file still holds when the process ends, as a killed server leaves them. */
-  const writeUncheckpointed = (dir, file, username) => {
-    const script = `const db=require('better-sqlite3')(process.argv[1]);db.pragma('journal_mode = WAL');db.pragma('wal_autocheckpoint = 0');`
-      + `db.prepare("INSERT INTO users (id, username, password) VALUES (?, ?, 'x')").run(process.argv[2], process.argv[2]);process.exit(0)`;
-    const result = spawnSync(process.execPath, ['-e', script, file, username], { cwd: ROOT, encoding: 'utf8' });
-    expect(result.status, result.stderr).toBe(0);
-    expect(fs.statSync(`${file}-wal`).size).toBeGreaterThan(0);
-  };
-
-  const usernames = (file) => {
-    const read = new Database(file, { readonly: true });
-    const names = read.prepare("SELECT username FROM users WHERE username IN ('in-wal', 'after-backup') ORDER BY username").all().map(({ username }) => username);
-    read.close();
-    return names;
-  };
-
-  it('backs up the rows still in the WAL file, and a restore never replays a stale one', () => {
-    const dir = scratchDir('fms-bot-backup-');
-    const file = migratedFile(dir);
-    writeUncheckpointed(dir, file, 'in-wal');
-    const env = { DB_PATH: file, BACKUPS_DIR: path.join(dir, 'backups'), STORAGE_ROOT: path.join(dir, 'storage') };
-    // The upload folders a running server always has.
-    for (const sub of ['worlds', 'thumbnails', 'avatars', 'pending', 'supporter-private']) {
-      fs.mkdirSync(path.join(dir, 'storage', sub), { recursive: true });
-    }
-
-    const backup = runNode(dir, [path.join(ROOT, 'src/utils/runBackup.js'), 'kept'], env);
-    expect(backup.status, backup.stdout + backup.stderr).toBe(0);
-    expect(usernames(path.join(dir, 'backups', 'kept', 'database', 'exotic-dangerous.db'))).toEqual(['in-wal']);
-
-    writeUncheckpointed(dir, file, 'after-backup');
-    const restore = runNode(dir, [path.join(ROOT, 'src/utils/runRestore.js'), 'kept'], env);
-    expect(restore.status, restore.stdout + restore.stderr).toBe(0);
-    expect(usernames(file)).toEqual(['in-wal']);
   });
 });
