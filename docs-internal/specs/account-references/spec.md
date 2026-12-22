@@ -1,6 +1,7 @@
 # Spec: Account References
 
-Status: ready-for-agent
+Status: done
+Status note: Closed 2026-12-22. Tickets 01–05, last landing 6b80223. Review: no fault in the code; two missing tests added in dab1722, spec text corrected. Gates green on 2026-12-22: 6,047 tests in 57.8 s. Not deployed.
 Spec session: account-references — spec
 
 Uses the GLOSSARY.md words **Account reference**, **Erasure**, **Placeholder**, **Podium**, **Place**, **Entry**, **Contest**, **Judging**, **Decided** and **Notice**. Comes from the 2026-12-21 architecture review, candidate 2. The work is on the server only.
@@ -89,6 +90,7 @@ Each Place on a Podium stores its author's account ID, so a name that changes ha
 - A rule can hand the work to the model that owns the table, as Erasure does today for Formamorph AI usage, translation corrections, accepted coref contributions and the Patreon link. Those rules don't change.
 - The list also names account columns that no operation changes, such as the Audit log and the admin who lifted a Formamorph AI pause, with that as their rule.
 - Files, caches and Audit log lines stay with the callers. So do the Listing removal and the choice to keep content, which are about Listings.
+- An Erasure with content deleted gives nothing to the Placeholder. If the caller left a Listing behind, the Erasure fails whole at the foreign key, as before.
 - The checks on who may rename, merge or be erased stay with the callers.
 
 ### Transactions
@@ -159,7 +161,8 @@ Each Place on a Podium stores its author's account ID, so a name that changes ha
 - Only this step adds the column. A fresh database and one from before the Podium also get it from this step, after their old winners are in the table. So that boot is the one that adds the column.
 - The same step fills the account IDs in results Notices that store values. An entry takes the ID of the Place with the same Listing name and author name. In the boot that adds the column, an entry with no such Place takes the account with exactly that name. Production has no such Notice today, but the live Contest can be announced before this ships.
 - When an entry holds the ID of an account that no longer exists, every boot gives it the Placeholder's ID and name, and counts it as linked. An older release leaves such an ID when it erases an account after a rollback. Its merge tool refuses, so the account was always erased.
-- The step logs how many Places and Notice entries it linked and how many it couldn't, with the IDs of those Notices. It logs in the boot that adds the column, if there are any, and later only in a boot that links at least one. A Place or an entry that stays unlinked doesn't log again at every boot.
+- The step logs how many Places and Notice entries it linked and how many it couldn't, with the IDs of those Notices. It logs in the boot that adds the column, if there are any, and later only in a boot that links at least one. A Place or an entry that stays unlinked doesn't log again at every boot. A boot that links only Places also logs the entries that it couldn't link, because an older release can have written "[deleted user]" on their Place.
+- When an older release wrote "[deleted user]" on a Place itself, the old name in a plain-text Notice stands on no Place. The boot can't find or log it. The rollback section of the server docs has a query that lists that Notice.
 - It is additive, so a rollback needs no restore. While the older release runs, its merge tool refuses every merge, because it doesn't know the new column.
 
 ### Privacy Policy
@@ -227,7 +230,7 @@ The user approved this text. In **Deleting your account**, it replaces the parag
 **The list**
 
 - Every foreign key to an account in the live schema has an entry. So does every other column whose name suggests an account, unless a short list of exceptions names it, such as Discord user IDs.
-- The test can't find free text or stored values by a column name. Those entries are in the list by hand.
+- The test can't find free text or stored values by a column name. Those entries are in the list by hand. It also misses a column with no foreign key whose name doesn't suggest an account, such as `judge`.
 - Every entry names a column that exists.
 - For a rule that relies on the foreign key's delete rule, the live schema has that delete rule.
 - The test is shown to fail: a temporary table with an unnamed account column turns it red.

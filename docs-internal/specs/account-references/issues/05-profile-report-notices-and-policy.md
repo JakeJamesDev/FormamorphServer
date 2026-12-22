@@ -1,6 +1,6 @@
 # 05: Profile Report Notices and the Privacy Policy
 
-Status: ready-for-human
+Status: done
 Blocked by: 04
 Recommended model: Claude Sonnet 5.6 (`claude-sonnet-5-6`)
 Reasoning effort: medium
