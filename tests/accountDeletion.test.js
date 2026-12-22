@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 import { createRequire } from 'module';
@@ -288,6 +288,69 @@ describe('the grace period', () => {
 
     expect(userRow(author.id)).toBeUndefined();
     expect((await readListing(listing.id)).status).toBe(404);
+  });
+});
+
+describe('a deletion canceled while the sweep is erasing another account', () => {
+  /**
+   * Two due accounts, and `meanwhile(second)` runs while the sweep waits on the first one's content file.
+   * The older request sorts first.
+   */
+  const sweepWhile = async (meanwhile) => {
+    const staff = createUser({ username: 'root-admin', accountType: 'admin' });
+    const first = createUser({ username: 'first_leaver' });
+    const firstListing = (await publish(first, { name: 'First Landing' })).body.data;
+    const { author: second, listing } = await seedAuthor();
+    for (const user of [first, second]) await askToDelete(user, { password: user.password, deleteContent: true });
+    backdateRequest(first, GRACE_PERIOD_DAYS + 2);
+    backdateRequest(second, GRACE_PERIOD_DAYS + 1);
+
+    const firstFile = worldRow(firstListing.id).content_file;
+    const unlink = fs.promises.unlink.bind(fs.promises);
+    let during;
+    vi.spyOn(fs.promises, 'unlink').mockImplementation(async (file) => {
+      if (String(file).endsWith(firstFile)) during = await meanwhile(second);
+      return unlink(file);
+    });
+    const logged = vi.spyOn(console, 'error');
+
+    const erased = await sweepDeletions();
+
+    expect(during, 'the sweep never reached the first file').toBeDefined();
+    return { staff, first, second, listing, during, erased, logged };
+  };
+
+  const expectKept = async ({ staff, first, second, listing, erased, logged }) => {
+    expect(erased).toBe(1);
+    expect(logged).not.toHaveBeenCalled();
+    expect(userRow(first.id)).toBeUndefined();
+    expect(userRow(second.id)).toBeTruthy();
+    expect((await readListing(listing.id)).status).toBe(200);
+    expect((await readComments(listing.id)).body.data).toHaveLength(1);
+    const deleted = (await auditEntries(staff)).filter((e) => e.action === 'account_deleted');
+    expect(deleted.map((e) => e.targetUser.username)).toEqual(['first_leaver']);
+  };
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it('keeps the account whose owner signs in and is told so', async () => {
+    const run = await sweepWhile((second) => login(second));
+
+    expect(run.during.body.deletionCanceled).toBe(true);
+    await expectKept(run);
+  });
+
+  it('gives a request made again after that its full Grace Period', async () => {
+    const run = await sweepWhile(async (second) => {
+      await login(second);
+      return askToDelete(second, { password: second.password, deleteContent: true });
+    });
+
+    expect(run.during.status).toBe(200);
+    await expectKept(run);
+    expect(await sweepDeletions(new Date(Date.now() + (GRACE_PERIOD_DAYS - 1) * DAY_MS).toISOString())).toBe(0);
+    expect(await sweepDeletions(new Date(Date.now() + (GRACE_PERIOD_DAYS + 1) * DAY_MS).toISOString())).toBe(1);
+    expect(userRow(run.second.id)).toBeUndefined();
   });
 });
 

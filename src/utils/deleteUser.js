@@ -27,6 +27,9 @@ async function deleteUser(username, { keepContent = false } = {}) {
 
     const erased = await eraseUser(user, { removeContent: !keepContent });
 
+    // Another process erased the account after the lookup.
+    if (!erased) return { success: false, error: `User '${username}' not found` };
+
     return {
       success: true,
       message: `Successfully deleted user '${username}' and all associated data`,

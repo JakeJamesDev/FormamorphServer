@@ -19,7 +19,11 @@ const { MODERATION_STATES } = require('../config/listingReview');
  * Nothing in here is async, which is what makes the transaction a transaction. Immediate, so it waits for
  * the Discord bot's write lock instead of failing.
  */
-const eraseRows = db.transaction((user, removeContent) => {
+const eraseRows = db.transaction((id, removeContent, requestedAt) => {
+  const user = db.prepare('SELECT * FROM users WHERE id = ?').get(id);
+  // The owner can sign in between the sweep's read and this write, which cancels the request.
+  if (!user || (requestedAt && user.deletion_requested_at !== requestedAt)) return null;
+
   const worlds = db.prepare('SELECT id, moderation_state FROM worlds WHERE author_id = ?').all(user.id);
   const comments = db.prepare('SELECT id FROM comments WHERE author_id = ?').all(user.id);
 
@@ -82,6 +86,7 @@ const eraseRows = db.transaction((user, removeContent) => {
   db.prepare('DELETE FROM users WHERE id = ?').run(user.id);
 
   return {
+    username: user.username,
     worlds: worlds.length,
     comments: comments.length,
     listingRemoval,
@@ -121,18 +126,21 @@ const removeQuietly = async (remove, files, username) => {
  * the database is either wholly erased or untouched, and the worst a failed unlink leaves behind is a file
  * nothing points at.
  *
- * @param {Object} user - The whole user row; `id`, `username` and `avatar_file` are read
+ * @param {Object} user - The account's row; only `id` is read, the rest comes from a read in the transaction
  * @param {Object} [options]
  *   `removeContent` — true to delete their listings and comments, false to reassign both to the placeholder
- * @returns {Promise<Object>} `{ username, removedContent, worlds, comments }`, counted before the erasure
+ *   `requestedAt` — the deletion request that made the account due; omit for an erasure with no request
+ * @returns {Promise<Object|null>} `{ username, removedContent, worlds, comments }`, counted before the
+ *   erasure, or null when the account is gone or that request no longer stands
  * @throws {Error} When asked to erase the reserved account, or when the row work fails
  */
-const eraseUser = async (user, { removeContent = false } = {}) => {
+const eraseUser = async (user, { removeContent = false, requestedAt } = {}) => {
   if (user.id === PLACEHOLDER_ID) {
     throw new Error('The reserved placeholder account cannot be erased');
   }
 
-  const erased = eraseRows(user, removeContent);
+  const erased = eraseRows(user.id, removeContent, requestedAt);
+  if (!erased) return null;
 
   // The moment the transaction commits the account is gone, so the entry saying so is written before
   // anything that could fail. A trail that only records the erasures whose files happened to unlink is
@@ -140,20 +148,20 @@ const eraseUser = async (user, { removeContent = false } = {}) => {
   AuditLog.tryRecord({
     action: 'account_deleted',
     actor: null,
-    targetUser: { id: user.id, username: user.username },
+    targetUser: { id: user.id, username: erased.username },
     targetKind: 'account',
-    targetName: user.username,
+    targetName: erased.username,
     snippet: removeContent ? 'content deleted' : 'content kept'
   });
 
   // Past the commit, so nothing here can undo it.
   await removeFiles(erased.listingRemoval);
-  await removeQuietly(deletePendingFile, erased.pendingFiles, user.username);
-  await removeQuietly(deleteAvatar, erased.avatarFile ? [erased.avatarFile] : [], user.username);
-  await removeQuietly(clearAccountCache, [user.id], user.username);
+  await removeQuietly(deletePendingFile, erased.pendingFiles, erased.username);
+  await removeQuietly(deleteAvatar, erased.avatarFile ? [erased.avatarFile] : [], erased.username);
+  await removeQuietly(clearAccountCache, [user.id], erased.username);
 
   return {
-    username: user.username,
+    username: erased.username,
     removedContent: removeContent,
     worlds: erased.worlds,
     comments: erased.comments

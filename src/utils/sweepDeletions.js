@@ -24,8 +24,11 @@ const sweepDeletions = async (now = undefined) => {
 
     for (const user of due) {
       try {
-        await eraseUser(user, { removeContent: user.deletion_removes_content === 1 });
-        erased += 1;
+        const done = await eraseUser(user, {
+          removeContent: user.deletion_removes_content === 1,
+          requestedAt: user.deletion_requested_at
+        });
+        if (done) erased += 1;
       } catch (error) {
         console.error(`Failed to erase account ${user.username}:`, error);
       }
