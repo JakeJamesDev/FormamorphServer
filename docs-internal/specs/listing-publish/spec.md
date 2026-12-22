@@ -1,6 +1,7 @@
 # Spec: Listing Publish
 
-Status: ready-for-agent
+Status: done
+Status note: Closed 2026-12-21. Tickets 01–03, last landing 841b880. Review clean; one test gap fixed in 75c9612. Gates green on 2026-12-21: 5,873 tests in 73.1 s. Not deployed.
 Spec session: listing-publish — spec
 
 Uses the GLOSSARY.md words **Listing publish**, **Listing edit**, **Listing removal**, **Supporter-only**, **Pending listing** and **Auto-approval**. Comes from the 2026-12-21 architecture review, candidate 2. All of the work is on the server. The Formamorph client does not change.
