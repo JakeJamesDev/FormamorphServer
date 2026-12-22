@@ -1,6 +1,7 @@
 # Spec: Event Transitions
 
-Status: ready-for-agent
+Status: done
+Status note: Closed 2026-12-22. Tickets 01–04, last landing 1496f26; ticket 04 is 0b64b989d in the formamorph repo. Review clean; two weak tests fixed in 6615e6b. Gates green on 2026-12-22: 5,923 tests in 90.5 s. Not deployed.
 Spec session: event-transitions — spec
 
 Uses the GLOSSARY.md words **Event**, **Event transition**, **Contest**, **Judging**, **Decided**, **Entry**, **Podium**, **Poster** and **Notice**. Comes from the 2026-12-21 architecture review, candidate 1. The work is on the server, plus one small change to the app's Event form.
@@ -116,7 +117,7 @@ One **Event transitions** module holds start, end, cancel and announce, and save
 
 ### Edit
 
-- The route checks the shape of the body first, as today, so an invalid body gets `400`. The module then checks everything that depends on the stored Event: the cancel, the type, the start, the end and the overlap.
+- The route checks the shape of the body first, as today, so an invalid body gets `400`, also for an Event that doesn't exist. The module then checks everything that depends on the stored Event: the cancel, the type, the start, the end and the overlap.
 - A canceled Event answers `409` to every valid edit. This check comes before the others in the module.
 - An end that differs from the stored one, on an Event whose end has passed, answers `400`. This matches the rule for a moved start.
 - The app always sends the end, and its field has no seconds. An end in the same minute as the stored one counts as unchanged, and the stored end stays.
@@ -161,7 +162,7 @@ New texts use American spelling. Texts that exist today don't change.
 ### The app
 
 - The Event form shows the end as read-only once it has passed, with a hint like the one for the start. The form decides this when it opens, so a changed end is never dropped without a message. If the end passes while the form is open, the server's refusal shows.
-- The form then leaves the end out of the edit, as it does with the start.
+- The form then leaves the end out of the edit, as it does with the start. It also skips its check that the end comes after the start, because a "close now" can put both in one minute.
 - The app offers Edit until a Contest is Decided or an announcement ends, as today. A later correction goes through the API.
 - The server works with the released app, so either side can ship first.
 

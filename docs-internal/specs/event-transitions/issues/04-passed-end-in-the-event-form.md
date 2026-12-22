@@ -1,6 +1,6 @@
 # 04: Passed end in the Event form
 
-Status: ready-for-human
+Status: done
 Base: e155d457c
 Blocked by: None (can start immediately)
 Recommended model: Claude Sonnet 5.6 (`claude-sonnet-5-6`)
