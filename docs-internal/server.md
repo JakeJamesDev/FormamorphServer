@@ -1106,6 +1106,27 @@ Staff reworded that Notice, so the old name can stand outside the exact phrase. 
 
 A recalled Notice can't be edited, and only staff can still read it. Change its text in the database.
 
+### Notices about a profile Report
+
+The reporter of a profile gets a Notice with the username. An **Erasure** takes that name out of the sent ones, in the
+same transaction. A rename and a merge leave them as sent. The Report itself keeps the username as filed.
+
+| Notice | What changes |
+|---|---|
+| 🌐 **As sent**, with stored values | The name leaves the values and the stored English text. |
+| ✏️ **Plain text**, edited or written by staff | Only the exact phrase `the profile "name"` becomes `a profile`, in the subject and the body. |
+
+- The reports are the ones whose author is the erased account, also after a merge. The Notice is found by the reporter
+  and the stored username.
+- A reporter with Notices about two accounts that had the same username loses the name in both.
+- The staff note stays as it is, and the change is quiet.
+- A Report that is resolved after its profile is erased or merged away sends the text without a name.
+
+**When the log names a Notice:** `Notice <id> can still hold an erased account's name.`
+
+Staff edited that message, or the name also stands outside the phrase. Find it under the reporter in the sent messages, and remove the name by hand. A recalled
+one can only be changed in the database.
+
 ### The `placementAuthors` schema step
 
 The step adds the column. It links the Places that have no ID, and the entries in results Notices with stored values:

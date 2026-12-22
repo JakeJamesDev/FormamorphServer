@@ -118,4 +118,4 @@ const changeAuthor = (database, from, to) => {
   return changed + changePlainTexts(database, places, { name: to.username, oldNames: [from.username] });
 };
 
-module.exports = { changeAuthor, changePlainTexts, storeValues, noticesWithValues };
+module.exports = { changeAuthor, changePlainTexts, storeValues, noticesWithValues, holdsName };

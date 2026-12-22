@@ -1,6 +1,7 @@
 const db = require('../config/db');
 const { PLACEHOLDER_ID, PLACEHOLDER_USERNAME } = require('../config/accountDeletion');
 const resultsNotice = require('../utils/resultsNotice');
+const reportNotices = require('../utils/reportNotices');
 const CorefContribution = require('./CorefContribution');
 const HostedRefusal = require('./HostedRefusal');
 const HostedUsage = require('./HostedUsage');
@@ -128,9 +129,13 @@ const REFERENCES = {
   'messages.notice_params': loose(
     changeResultsNotices,
     (from, into) => ({ notices: changeResultsNotices(from, into) }),
-    (account) => changeResultsNotices(account, PLACEHOLDER)
+    // Results Notices, then the Notices about a Report on the profile.
+    (account) => {
+      changeResultsNotices(account, PLACEHOLDER);
+      reportNotices.unnameProfile(db, account.id);
+    }
   ),
-  // The rule for the values above also writes the text.
+  // The rules for the values above also write the text.
   'messages.body': loose(KEEP, KEEP, KEEP),
 
   'event_placements.author_id': {

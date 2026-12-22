@@ -11,6 +11,7 @@
  * moderation record.
  */
 const { text, ENGLISH } = require('./serverText');
+const { holdsName } = require('./resultsNotice');
 
 /** The composer's caps, which these have to respect as much as a hand-written message does. */
 const SUBJECT_MAX = 120;
@@ -62,7 +63,7 @@ const dismissedOpening = (language, targetKind, name) => {
 /**
  * A resolution notice's text in one language.
  *
- * Named from the snapshot rather than from the target, so the notice reads the same after the content is gone.
+ * Named from the stored values rather than from the target, so the notice still reads after the content is gone.
  *
  * @param {{ outcome: string, targetKind: string, targetName: string|null, note: string|null }} params - Stored values
  * @param {string} language - A catalog language
@@ -108,4 +109,50 @@ const resolutionNotice = (report, outcome, note = null) => {
   };
 };
 
-module.exports = { resolutionNotice, renderResolution, REPORT_NOTICE, SUBJECT_MAX, BODY_MAX };
+/**
+ * Take an erased account's name out of the Notices sent to the people who reported its profile. A Notice that
+ * staff edited is plain text, where only the exact phrase changes.
+ *
+ * None is marked as edited, and nobody's read or dismissed state changes. Logs each plain-text Notice that can
+ * still hold the name, without the name.
+ *
+ * @param {Object} database - The connection
+ * @param {string} accountId - The account that is erased
+ */
+const unnameProfile = (database, accountId) => {
+  const reports = database.prepare(`
+    SELECT DISTINCT reporter_id, target_name FROM reports
+    WHERE target_kind = 'profile' AND target_author_id = ?
+      AND reporter_id IS NOT NULL AND target_name IS NOT NULL
+  `).all(accountId);
+  const sentTo = database.prepare(`
+    SELECT id, subject, body, notice_kind, notice_params, edited_at FROM messages
+    WHERE recipient_id = ? AND (notice_kind = ? OR notice_kind IS NULL)
+  `);
+  const store = database.prepare('UPDATE messages SET subject = ?, body = ?, notice_params = ? WHERE id = ?');
+  const rewrite = database.prepare('UPDATE messages SET subject = ?, body = ? WHERE id = ?');
+
+  for (const { reporter_id: reporterId, target_name: name } of reports) {
+    for (const notice of sentTo.all(reporterId, REPORT_NOTICE)) {
+      if (notice.notice_kind) {
+        const params = JSON.parse(notice.notice_params);
+        if (params.targetKind !== 'profile' || params.targetName !== name) continue;
+        const unnamed = { ...params, targetName: null };
+        const { subject, body } = renderResolution(unnamed, ENGLISH);
+        store.run(subject, body, JSON.stringify(unnamed), notice.id);
+        continue;
+      }
+
+      // Fixed here: a text that was sent doesn't follow the catalog.
+      const texts = [notice.subject, notice.body].map((old) => old.replaceAll(`the profile "${name}"`, 'a profile'));
+      const changed = texts[0] !== notice.subject || texts[1] !== notice.body;
+      if (changed) rewrite.run(...texts, notice.id);
+      // A reworded Notice is an edited one, so an unedited staff message without the phrase is not logged.
+      if ((changed || notice.edited_at) && texts.some((kept) => holdsName(kept, name, []))) {
+        console.warn(`Notice ${notice.id} can still hold an erased account's name.`);
+      }
+    }
+  }
+};
+
+module.exports = { resolutionNotice, renderResolution, unnameProfile, REPORT_NOTICE, SUBJECT_MAX, BODY_MAX };

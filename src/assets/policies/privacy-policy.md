@@ -1,4 +1,4 @@
-**Last updated: 12 December 2026**
+**Last updated: 22 December 2026**
 
 This policy says what Formamorph stores about you, why, for how long, and who else handles it. It covers the community server: accounts, published worlds, comments, likes, follows, and feedback. It also covers a daily send that counts active installs, and Formamorph AI, if you choose to use it. It covers the help bot in our Discord server too. The game runs on your device. Unless you use Formamorph AI, nothing about a playthrough reaches us.
 
@@ -28,7 +28,7 @@ You must be **at least 18 years old**, and of legal age to view adult content wh
 
 **Timestamps.** Everything above records when it happened. Your account records when you created it, when it last changed, and when you last opened your notification feed.
 
-**Moderation records.** When staff act on an account or a listing, the audit log records who acted, on whom, what they removed, and when. It keeps usernames.
+**Moderation records.** When staff act on an account or a listing, the audit log records who acted, on whom, what they removed, and when. It keeps usernames. It also records contest results, username changes, and account deletions.
 
 **Your app version.** Every request carries which version of Formamorph you run and which build it is: browser, Windows, Linux, macOS, or Android. The server uses it to tell you when a feature needs a newer version than the one you have. It is written to the request log with the rest of the request line.
 
@@ -226,7 +226,7 @@ You choose once **whether your published worlds and comments go too**. If you ke
 
 A **seven-day Grace Period** follows. Nothing is hidden during it. **Logging back in cancels the deletion**, and the app tells you that it canceled. After seven days we erase the account and everything attached to it, Signals included. You do not have to come back to finish it.
 
-**Moderation records keep your username afterwards.** If staff acted on your account, the audit row that names you survives the deletion. Erasure is not total, and this policy will not pretend otherwise.
+**Staff records keep your username afterwards.** The audit log keeps the entries that name you. Examples are what staff did to your account or your work, contest results, a change of your username, and the deletion itself. A report about your profile, your worlds, or your comments keeps the username it was filed with. Only staff can read these records. Erasure is not total, and this policy will not pretend otherwise.
 
 **The security log and the refused-request counts stay until their 30 days end.** They hold no account, but staff can match the log to one by the time of a request.
 

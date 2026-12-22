@@ -123,7 +123,9 @@ Each Place on a Podium stores its author's account ID, so a name that changes ha
 
 - When a Report on a profile is resolved after its account is gone, the reporter gets the text without a name. That text exists in every language.
 - Erasure takes the name out of the Notices already sent about that profile. It takes each profile Report whose author's account ID is this account, and finds the Notice by that Report's reporter and stored username. A merge moves that ID, so a Report on a profile that was merged into this account is found too.
-- In a Notice with stored values, it clears the name there and writes the stored English text again. In a plain-text Notice, it replaces the exact phrase `the profile "name"` with `a profile`.
+- In a Notice with stored values, it clears the name there and writes the stored English text again. In a plain-text Notice, it replaces the exact phrase `the profile "name"` with `a profile`, in the subject and the body. A message that staff wrote to that reporter with the same phrase changes too.
+- Nothing links a reworded Notice to its Report. So the server looks for the whole name in each plain-text message to that reporter that staff edited, or in which the phrase changed. If it finds the name, it logs the message's ID, without the name.
+- When one reporter reported two accounts that had the same username at different times, the Erasure of one clears the name in both Notices. Nothing in a Notice tells the two apart.
 - Rename and merge leave the sent ones as they are.
 - These changes don't mark the Notice as edited, and don't touch who read or dismissed it.
 

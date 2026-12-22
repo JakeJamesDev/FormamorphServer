@@ -259,6 +259,9 @@ exports.resolveTargetReports = async (req, res, next) => {
       note: note || null
     });
 
+    // A profile that was erased or merged away is not named. A merge moves the author ID, so ask by the target's.
+    const unnamed = targetKind === 'profile' && !User.findById(targetId);
+
     // One message each rather than one shared row, so a reporter's notice is theirs — receipted,
     // dismissible and recallable on its own, exactly as a direct message from an admin is.
     let notified = 0;
@@ -267,7 +270,7 @@ exports.resolveTargetReports = async (req, res, next) => {
 
       try {
         Message.create({
-          ...resolutionNotice(report, outcome, note || null),
+          ...resolutionNotice(unnamed ? { ...report, target_name: null } : report, outcome, note || null),
           senderId: req.user.id,
           recipientId: report.reporter_id
         });
