@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { app, request, db, Event, cancelEvent, migrate } from './context.js';
+import { app, request, db, Event, migrate } from './context.js';
 import { createUser, authHeader, worldPayload } from './helpers.js';
 
 /**
@@ -54,6 +54,11 @@ const idsOf = (response) => response.body.data.map((event) => event.id);
 
 const inbox = async (user) =>
   (await request(app).get('/api/messages').set(authHeader(user))).body.data;
+
+/** Cancel through the route, as staff do. */
+const cancel = (event) => request(app).post(`/api/events/${event.id}/cancel`)
+  .set(authHeader(createUser({ username: `canceler-${Math.random().toString(16).slice(2, 8)}`, accountType: 'admin' })))
+  .send({});
 
 const messageRow = (id) => db.prepare('SELECT * FROM messages WHERE id = ?').get(id);
 
@@ -327,7 +332,7 @@ describe('an event starting', () => {
   it('announces nothing for an event called off before it began', async () => {
     const player = reader();
     const event = makeEvent(WINDOWS.scheduled);
-    cancelEvent(Event.findById(event.id));
+    await cancel(event);
 
     await activeList();
 
@@ -406,7 +411,7 @@ describe('an event cancelled after it started', () => {
     await activeList();
     const pinned = Event.findById(event.id).start_message_id;
 
-    cancelEvent(Event.findById(event.id));
+    await cancel(event);
 
     expect(messageRow(pinned).recalled_at).toBeTruthy();
     expect((await inbox(player)).map((m) => m.subject)).toEqual(['Build-off has been cancelled']);
@@ -417,8 +422,8 @@ describe('an event cancelled after it started', () => {
     const event = makeEvent(WINDOWS.active);
     await activeList();
 
-    cancelEvent(Event.findById(event.id));
-    cancelEvent(Event.findById(event.id));
+    await cancel(event);
+    await cancel(event);
 
     expect(await inbox(player)).toHaveLength(1);
   });
@@ -430,7 +435,7 @@ describe('an event cancelled after it started', () => {
     const event = makeEvent({ ...WINDOWS.ended, type: 'contest', title: 'Build-off' });
     await activeList();
 
-    cancelEvent(Event.findById(event.id));
+    await cancel(event);
 
     expect((await inbox(player)).map((m) => m.subject)).toContain('Build-off has been cancelled');
   });
@@ -439,7 +444,7 @@ describe('an event cancelled after it started', () => {
     const player = reader();
     const event = makeEvent(WINDOWS.active);
     await activeList();
-    cancelEvent(Event.findById(event.id));
+    await cancel(event);
 
     await activeList();
 

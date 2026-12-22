@@ -985,6 +985,31 @@ the Mascot script (`npm run publish-supporter`) both use it. They check permissi
 
 > ⚠️ A process crash between the save and the commit leaves files with no listing. No sweep removes them.
 
+## Event transitions
+
+`src/models/EventTransitions.js` starts, ends and cancels **Events**. Each transition is one transaction: it saves
+everything, or nothing. Announcing results and editing still live in the Event routes.
+
+| Transition | What it saves |
+|---|---|
+| ▶️ **Start** | Posts the pinned **Notice** and records it. |
+| ⏹️ **End** | Takes the pinned Notice down. For a **Contest** it also posts the closing Notice. |
+| 🚫 **Cancel** | Stores the cancel, takes the pinned Notice down, posts the cancel Notice and releases the **Entries**. An Event with no start Notice posts nothing. |
+
+**Sweep.** Start and end run only from the sweep: at boot, every hour, before the Event read routes, and on create.
+A start or end that fails is logged with the Event's ID, and the next sweep tries it again. The other Events still run.
+An Event whose start failed doesn't end until it has started.
+
+**Cancel** answers:
+
+| Event | Answer |
+|---|---|
+| Scheduled, running, or in **Judging** | ✅ `200` |
+| Already canceled | ✅ `200`. Posts and logs nothing, and releases any Entry that is left. |
+| **Decided** Contest | ⛔ `409` |
+| Ended announcement | ⛔ `409` |
+| A write fails | 💥 `500`. Nothing changed, so a second Cancel works. |
+
 ## Listing edits
 
 `src/models/ListingEdit.js` takes every **Listing edit** and decides hold or apply: a full update, a spoiler,

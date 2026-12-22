@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 import { createRequire } from 'module';
 import path from 'path';
-import { app, request, db, Event } from './context.js';
+import { app, request, db, Event, sweepEvents } from './context.js';
 import { createUser, authHeader, worldPayload, fromItsOwnAddress } from './helpers.js';
 
 /**
@@ -13,7 +13,7 @@ import { createUser, authHeader, worldPayload, fromItsOwnAddress } from './helpe
 const require = createRequire(import.meta.url);
 const { setMailTransport, resetMailTransport, captureTransport } = require('../src/utils/mail');
 const { setCatalogRoots, resetCatalogRoots, DEFAULT_ROOTS, text } = require('../src/utils/serverText');
-const { startEvent, endEvent, announceResults } = require('../src/utils/sweepEvents');
+const { announceResults } = require('../src/utils/sweepEvents');
 
 const TEST_ROOT = path.resolve('tests/fixtures/serverLocales');
 
@@ -154,21 +154,28 @@ describe('report notice language', () => {
 });
 
 describe('event notice language', () => {
-  const contest = () => Event.create({
+  const contest = ({ endsIn = 3600000 } = {}) => Event.create({
     type: 'contest',
     title: 'Spring Build',
     bannerText: 'Build for spring.',
     body: 'Entries close soon.',
     startsAt: new Date(Date.now() - 3600000).toISOString(),
-    endsAt: new Date(Date.now() + 3600000).toISOString()
+    endsAt: new Date(Date.now() + endsIn).toISOString()
   });
+
+  /** A contest the sweep has started and closed. */
+  const closedContest = async () => {
+    const { id } = contest({ endsIn: -1000 });
+    await sweepEvents();
+    return Event.findById(id);
+  };
 
   it('renders one broadcast per reader', async () => {
     const byAccount = createUser({ username: name('account') });
     setAccountLanguage(byAccount, 'qaa');
     const byRequest = createUser({ username: name('request') });
     const english = createUser({ username: name('english') });
-    endEvent(startEvent(contest()));
+    await closedContest();
 
     const closing = (messages) => ({ subject: messages[0].subject, body: messages[0].body });
     const englishBody = 'Entries for Spring Build are closed and judging has begun. The results will be announced here.';
@@ -202,7 +209,7 @@ describe('event notice language', () => {
     const admin = createUser({ username: name('admin'), accountType: 'admin' });
     const reader = createUser({ username: name('edited') });
     setAccountLanguage(reader, 'qaa');
-    const event = endEvent(startEvent(contest()));
+    const event = await closedContest();
 
     await request(app).put(`/api/messages/sent/${event.end_message_id}`).set(authHeader(admin))
       .send({ subject: 'Spring Build is closed', body: 'Judging starts Monday.', severity: 'info', scope: 'new', senderAs: 'team' });

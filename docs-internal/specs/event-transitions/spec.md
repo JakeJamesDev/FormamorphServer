@@ -94,6 +94,7 @@ One **Event transitions** module holds start, end, cancel and announce, and save
 - Start posts the pinned Notice and records it.
 - End takes the pinned Notice down. For a Contest it also posts the closing Notice and records it.
 - An Event whose whole window passed while the server was down still starts and then ends, as today.
+- End waits until the start Notice is recorded. When a start fails, the sweep doesn't end that Event, and the next sweep does both in order. So an Event with no start Notice has told players nothing.
 - The sweep catches a failure for each Event, logs it with the Event's ID, and goes on.
 
 ### Announce
@@ -125,6 +126,19 @@ One **Event transitions** module holds start, end, cancel and announce, and save
 - The Poster is saved to disk between the checks and the write, and the Event can change in that time. So the route asks the module twice: the check before it saves the Poster, and the edit after it. The edit checks again and writes in one transaction.
 - If the edit is refused or fails, the route deletes the new Poster file and leaves the old one. If it succeeds, the route deletes the Poster that this write replaced, as the transaction read it.
 - An edit posts no Notice. After "close now", the closing Notice goes out at the next sweep. A read of the Events runs one.
+
+### Refusal texts
+
+New texts use American spelling. Texts that exist today don't change.
+
+| Case | Status | Text |
+|---|---|---|
+| Cancel a Decided Contest | `409` | That contest has already announced its results, so it cannot be canceled |
+| Cancel an ended announcement | `409` | That announcement has already ended, so it cannot be canceled |
+| Announce on a running or scheduled Contest | `409` | That contest has not ended yet, so its results cannot be announced |
+| Announce on a canceled Contest | `409` | That contest was canceled, so it has no results to announce |
+| Edit a canceled Event | `409` | A canceled event cannot be changed |
+| Move an end that has passed | `400` | An ended event cannot have its end moved |
 
 ### Notice order
 

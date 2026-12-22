@@ -4,7 +4,8 @@ const User = require('../models/User');
 const AuditLog = require('../models/AuditLog');
 const { isStaff } = require('../config/roles');
 const { isApproved } = require('../config/listingReview');
-const { sweepEvents, cancelEvent, announceResults: postResultsBroadcast } = require('../utils/sweepEvents');
+const { sweepEvents, announceResults: postResultsBroadcast } = require('../utils/sweepEvents');
+const EventTransitions = require('../models/EventTransitions');
 const { saveEventPoster, deleteEventPoster } = require('../utils/fileStorage');
 const { SUBJECT_MAX, BODY_MAX, byPlace } = require('../utils/eventBroadcasts');
 
@@ -500,27 +501,18 @@ exports.updateEvent = async (req, res, next) => {
 /**
  * Call an event off — the answer for anything that has already been announced.
  *
- * Idempotent, because the transition is: a second cancel keeps the first stamp and posts nothing more.
- * Entries are released here rather than left pointing at a dead event, so nothing downstream ever has
- * to ask whether the contest a world is entered in is still happening.
- *
  * @desc    Cancel an event
  * @route   POST /api/events/:id/cancel
  * @access  Admin
  */
 exports.cancelEventById = async (req, res, next) => {
   try {
-    const existing = Event.findById(req.params.id);
-    if (!existing) return res.status(404).json({ success: false, error: 'Event not found' });
+    const { event, changed, refusal } = EventTransitions.cancel(req.params.id);
+    if (refusal) return res.status(refusal.status).json({ success: false, error: refusal.error });
 
-    const alreadyCancelled = Boolean(existing.cancelled_at);
-    const cancelled = cancelEvent(existing);
+    if (changed) auditEvent('event_cancelled', req.user, event);
 
-    Event.clearEntries(existing.id);
-
-    if (!alreadyCancelled) auditEvent('event_cancelled', req.user, cancelled || existing);
-
-    res.status(200).json({ success: true, data: toDto(cancelled || Event.findById(existing.id)) });
+    res.status(200).json({ success: true, data: toDto(event) });
   } catch (error) {
     next(error);
   }

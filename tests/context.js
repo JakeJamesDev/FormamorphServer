@@ -51,7 +51,7 @@ export const { migrate } = require('../src/schema');
 export const { initStorage } = require('../src/utils/fileStorage');
 export const Event = require('../src/models/Event');
 export const Changelog = require('../src/models/Changelog');
-export const { sweepEvents, cancelEvent } = require('../src/utils/sweepEvents');
+export const { sweepEvents } = require('../src/utils/sweepEvents');
 
 /**
  * One listening server per worker, reached over kept-alive connections.

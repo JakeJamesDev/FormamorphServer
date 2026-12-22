@@ -1,0 +1,122 @@
+const db = require('../config/db');
+const Event = require('./Event');
+const Message = require('./Message');
+const { startBroadcast, endBroadcast, cancelBroadcast } = require('../utils/eventBroadcasts');
+
+/**
+ * Event transitions: start, end and cancel. Each one is a single immediate transaction that reads the
+ * Event again, takes the time once, checks the state, then writes. A failure leaves nothing behind.
+ */
+
+/** Post a Notice as the Event's creator, from the team, so staff can edit and recall it. */
+const post = (event, fields) => Message.create({
+  ...fields,
+  senderId: event.created_by || null,
+  recipientId: null
+});
+
+/** Post the pinned Notice and record it. */
+const start = db.transaction((id, now) => {
+  const event = Event.findById(id, now);
+  if (!event || event.cancelled_at || event.start_message_id || event.state === 'scheduled') return false;
+
+  const message = post(event, startBroadcast(event));
+  Event.setMessageId(id, 'start_message_id', message.id);
+  return true;
+}).immediate;
+
+/**
+ * Take the pinned Notice down, and for a Contest post the closing Notice and record it.
+ *
+ * An Event whose start failed is left alone, so the next sweep does both in order.
+ */
+const end = db.transaction((id, now) => {
+  const event = Event.findById(id, now);
+  if (!event || event.state !== 'ended' || !event.start_message_id) return false;
+
+  Message.recall(event.start_message_id);
+
+  if (event.type === 'contest' && !event.end_message_id) {
+    const message = post(event, endBroadcast(event));
+    Event.setMessageId(id, 'end_message_id', message.id);
+  }
+  return true;
+}).immediate;
+
+/**
+ * Call an Event off and release its Entries.
+ *
+ * An Event with no start Notice posts nothing, because nobody was told about it. The cancel Notice is
+ * recorded as the closing Notice.
+ *
+ * @param {string} id - Event ID
+ * @returns {{ event: Object, changed: boolean }|{ refusal: { status: number, error: string } }}
+ *   `changed` is false for an Event that was already canceled
+ */
+const cancel = db.transaction((id) => {
+  const now = new Date().toISOString();
+  const event = Event.findById(id, now);
+  const refuse = (status, error) => ({ refusal: { status, error } });
+
+  if (!event) return refuse(404, 'Event not found');
+
+  // Checked first, so a second cancel succeeds whatever has happened since.
+  if (event.cancelled_at) {
+    Event.clearEntries(id);
+    return { event, changed: false };
+  }
+
+  if (event.results_announced_at) {
+    return refuse(409, 'That contest has already announced its results, so it cannot be canceled');
+  }
+  if (event.type !== 'contest' && event.state === 'ended') {
+    return refuse(409, 'That announcement has already ended, so it cannot be canceled');
+  }
+
+  Event.cancel(id, now);
+  if (event.start_message_id) {
+    Message.recall(event.start_message_id);
+    const message = post(event, cancelBroadcast(event));
+    Event.setMessageId(id, 'end_message_id', message.id);
+  }
+  Event.clearEntries(id);
+
+  return { event: Event.findById(id, now), changed: true };
+}).immediate;
+
+/**
+ * Run every start and end whose moment has passed. Starts run first, so an Event whose whole window
+ * passed while the server was down still starts and then ends.
+ *
+ * Never throws: it runs on a timer and in front of requests about something else.
+ *
+ * @param {string} [now] - The instant to compare deadlines against, for tests
+ * @returns {Promise<{started: number, ended: number}>} How many Events each transition moved
+ */
+const sweep = async (now = undefined) => {
+  const moved = { started: 0, ended: 0 };
+
+  try {
+    for (const { id } of Event.dueToStart(now)) {
+      try {
+        if (start(id, now)) moved.started += 1;
+      } catch (error) {
+        console.error(`Failed to start event ${id}:`, error);
+      }
+    }
+
+    for (const { id } of Event.dueToEnd(now)) {
+      try {
+        if (end(id, now)) moved.ended += 1;
+      } catch (error) {
+        console.error(`Failed to end event ${id}:`, error);
+      }
+    }
+  } catch (error) {
+    console.error('Event sweep failed:', error);
+  }
+
+  return moved;
+};
+
+module.exports = { sweep, cancel };

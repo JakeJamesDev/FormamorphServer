@@ -1,13 +1,13 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { createRequire } from 'module';
-import { app, request, db, Event, cancelEvent } from './context.js';
+import { app, request, db, Event, sweepEvents } from './context.js';
 import { createUser, authHeader, worldPayload, fromItsOwnAddress } from './helpers.js';
 
 /** English mail and notice text, pinned byte for byte. */
 
 const require = createRequire(import.meta.url);
 const { setMailTransport, resetMailTransport, captureTransport } = require('../src/utils/mail');
-const { startEvent, endEvent, announceResults } = require('../src/utils/sweepEvents');
+const { announceResults } = require('../src/utils/sweepEvents');
 const { SITE_URL } = require('../src/config/mail');
 
 let mail;
@@ -118,19 +118,19 @@ describe('English report notices', () => {
 describe('English event notices', () => {
   const reader = () => createUser({ username: `reader-${Math.random().toString(16).slice(2, 8)}` });
 
-  const contest = () => Event.create({
+  const contest = ({ endsIn = 3600000 } = {}) => Event.create({
     type: 'contest',
     title: 'Spring Build',
     bannerText: 'Build for spring.',
     body: 'Entries close soon.',
     startsAt: new Date(Date.now() - 3600000).toISOString(),
-    endsAt: new Date(Date.now() + 3600000).toISOString()
+    endsAt: new Date(Date.now() + endsIn).toISOString()
   });
 
   it('writes the closing notice', async () => {
     const user = reader();
-    const event = contest();
-    endEvent(startEvent(event));
+    contest({ endsIn: -1000 });
+    await sweepEvents();
 
     const [closing] = await inbox(user);
     expect(textOf(closing)).toEqual({
@@ -142,8 +142,9 @@ describe('English event notices', () => {
   it('writes the cancel notice', async () => {
     const user = reader();
     const event = contest();
-    startEvent(event);
-    cancelEvent(Event.findById(event.id));
+    await sweepEvents();
+    const staff = createUser({ username: 'canceler', accountType: 'admin' });
+    await request(app).post(`/api/events/${event.id}/cancel`).set(authHeader(staff)).send({});
 
     const [cancelled] = await inbox(user);
     expect(textOf(cancelled)).toEqual({
