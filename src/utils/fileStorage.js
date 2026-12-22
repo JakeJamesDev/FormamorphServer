@@ -86,10 +86,14 @@ const moveWorldContent = (fileName, toSupporter) => {
   if (fs.existsSync(from)) fs.renameSync(from, to);
 };
 
+/** The name a listing's content is stored under. */
+const contentFileFor = (worldId) => `${worldId}.json`;
+
 // Save world content to a file. Supporter-only content is written to the private area.
 const saveWorldContent = async (worldId, content, { supporterOnly = false } = {}) => {
   try {
-    const filePath = path.join(contentDirFor(supporterOnly), `${worldId}.json`);
+    const fileName = contentFileFor(worldId);
+    const filePath = path.join(contentDirFor(supporterOnly), fileName);
 
     // Convert content to JSON string
     const contentString = JSON.stringify(content);
@@ -101,7 +105,7 @@ const saveWorldContent = async (worldId, content, { supporterOnly = false } = {}
     
     // Use a more memory-efficient approach for large files
     await fs.promises.writeFile(filePath, contentString);
-    return `${worldId}.json`;
+    return fileName;
   } catch (error) {
     console.error('Error saving world content:', error);
     throw error;
@@ -206,7 +210,16 @@ const saveImageAsset = async (base64Image, { directory, allowedTypes, maxBytes, 
     }
 
     const filename = `${uuidv4()}.${extension}`;
-    await fs.promises.writeFile(path.join(directory, filename), imageData);
+    const filePath = path.join(directory, filename);
+    try {
+      await fs.promises.writeFile(filePath, imageData);
+    } catch (error) {
+      // Only this function knows the name, so it deletes its own partial file.
+      await deleteStoredOrThrow(filePath).catch((deleteError) => {
+        console.error(`Could not delete the partial ${noun} ${filename}:`, deleteError);
+      });
+      throw error;
+    }
 
     return filename;
   } catch (error) {
@@ -598,6 +611,7 @@ module.exports = {
   restageThumbnail,
   moveStagedContent,
   pendingStorageDir,
+  contentFileFor,
   saveWorldContent,
   moveWorldContent,
   saveThumbnail,

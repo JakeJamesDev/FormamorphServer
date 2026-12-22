@@ -2,12 +2,10 @@ const World = require('../models/World');
 const User = require('../models/User');
 const { STAFF_PROTECTED, canModerate, canEditListing, isAdmin, isStaff } = require('../config/roles');
 const { refuseInvalid } = require('../utils/codedError');
-const { saveWorldContent, saveThumbnail, getThumbnailBase64 } = require('../utils/fileStorage');
+const { getThumbnailBase64 } = require('../utils/fileStorage');
 const { DEFAULT_KIND, rulesFor } = require('../config/kinds');
 const { kindFromQuery } = require('../utils/kindQuery');
-const { placeholderFor } = require('../config/placeholderThumbnails');
 const { CONTENT_SIZE_HEADER } = require('../config/contentSizeHeader');
-const { v4: uuidv4 } = require('uuid');
 const AuditLog = require('../models/AuditLog');
 const { approveOnRelease } = require('./reviewController');
 const Changelog = require('../models/Changelog');
@@ -32,11 +30,11 @@ const { networkClassifier } = require('../utils/networkClassifier');
 const { likesMarkers } = require('../utils/likesMarker');
 const { avatarUrlFor } = require('../utils/avatarUrl');
 const { checkContent } = require('../utils/contentChecks');
-const Dependency = require('../models/Dependency');
-const Compatibility = require('../models/Compatibility');
+const { contestEntryRefusal } = require('../utils/contestEntry');
 const { judgingContest, contestLockedBody } = require('../utils/judgingContest');
-const { submissionFor, reviewEnabled } = require('../utils/listingReview');
+const { reviewEnabled } = require('../utils/listingReview');
 const ListingEdit = require('../models/ListingEdit');
+const { publishListing } = require('../models/ListingPublish');
 const { removeRows, removeFiles } = require('../models/ListingRemoval');
 const { MODERATION_STATES, isApproved } = require('../config/listingReview');
 const PendingUpdate = require('../models/PendingUpdate');
@@ -46,7 +44,6 @@ const {
   readSchedule, scheduleRefusal, scheduleSnippet, schedulePayload, scheduleOrderRefusal
 } = require('../utils/supporterSchedule');
 const { processForAccount, clearListingCache } = require('../utils/supporterProcessing');
-const { createSupporterListing } = require('../utils/supporterListing');
 const { isSupporterOnlyNow, readEndDate, TIMED_KINDS } = require('../utils/supporterWindow');
 const { linkedImageRefusal } = require('../utils/linkedImages');
 const { refuseNewer } = require('../utils/formatGate');
@@ -202,39 +199,6 @@ const anonymousResult = (worldId, removed) => ({
 
 /** How much the author's first update buys them. Deliberately the same as the default quarantine. */
 const EXTENSION_DAYS = DEFAULT_QUARANTINE_DAYS;
-
-/**
- * Decide whether a publish may carry the contest entry it asked for.
- *
- * The id is named explicitly rather than inferred, so a publish that started while one contest was
- * running and landed after another had taken over is refused outright instead of being quietly entered
- * in the wrong place. One entry per person per contest, and a second one refuses the whole publish —
- * a listing the author only wanted in the contest must not appear outside it as a consolation.
- *
- * @param {string} eventId - The contest named in the body
- * @param {Object} user - The publishing user
- * @returns {Object|null} `{ status, code, error }` on refusal, otherwise null
- */
-const contestEntryRefusal = (eventId, user) => {
-  const active = Event.activeContest();
-
-  if (!active || active.id !== eventId) {
-    return {
-      status: 409,
-      code: 'CONTEST_NOT_ACTIVE',
-      error: 'That contest is not running. Refresh and try again.'
-    };
-  }
-
-  const existing = World.contestEntryFor(user.id, active.id);
-  if (!existing) return null;
-
-  return {
-    status: 409,
-    code: 'CONTEST_ALREADY_ENTERED',
-    error: `You have already entered "${existing.name}" in ${active.title}. Withdraw it first to enter something else.`
-  };
-};
 
 /**
  * Read the linked-content fields off a publish body and check them against the row they are for.
@@ -639,9 +603,7 @@ exports.createWorld = async (req, res, next) => {
 
     if (contestEventId) {
       const refusal = contestEntryRefusal(contestEventId, req.user);
-      if (refusal) {
-        return res.status(refusal.status).json({ success: false, code: refusal.code, error: refusal.error });
-      }
+      if (refusal) return res.status(refusal.status).json(refusal.body);
     }
 
     // Validate required fields
@@ -661,78 +623,51 @@ exports.createWorld = async (req, res, next) => {
       return res.status(linked.refusal.status).json(linked.refusal.body);
     }
 
-    // Generate UUID for the world
-    const worldId = uuidv4();
-
     try {
-      // A kind that can't promise an image falls back to its stand-in art, routed through the same save
-      // path so the row owns its own copy and per-row deletion still applies.
-      const thumbnailSource = thumbnail || placeholderFor(kind);
-      const thumbnailFile = await saveThumbnail(thumbnailSource);
+      const until = (schedule.provided ? schedule.until : endDate.until) || null;
+      const scheduleRows = schedule.provided ? schedule.rows : [];
 
-      // Save content to file
-      const contentFile = await saveWorldContent(worldId, contentData, { supporterOnly });
+      const { row, autoApproved, refusal } = await publishListing({
+        author: req.user,
+        fields: {
+          name,
+          // `description` is NOT NULL; an empty string satisfies it for the kinds that have none to give,
+          // which avoids a table rebuild on a live database just to relax the constraint.
+          description: description || '',
+          kind,
+          tags: fields.tags,
+          visibility: linked.visibility,
+          models: fields.models,
+          model_license: fields.modelLicense,
+          app_version: fields.appVersion,
+          format: fields.format
+        },
+        thumbnail,
+        content: contentData,
+        markPicks: MarkPicks.parse(req.body.markPicks),
+        dependencies: linked.sourceIds,
+        compatibleWorlds: linked.worldIds,
+        contestEventId,
+        supporter: supporterOnly ? { until, scheduleRows } : null
+      });
+      if (refusal) return res.status(refusal.status).json(refusal.body);
 
-      const submission = submissionFor(req.user);
-
-      const row = {
-        id: worldId,
-        name,
-        // `description` is NOT NULL; an empty string satisfies it for the kinds that have none to give,
-        // which avoids a table rebuild on a live database just to relax the constraint.
-        description: description || '',
-        author_id: req.user.id,
-        tags: fields.tags,
-        kind,
-        model_license: fields.modelLicense ?? null,
-        contest_event_id: contestEventId || null,
-        visibility: linked.visibility,
-        models: fields.models,
-        app_version: fields.appVersion ?? null,
-        format: fields.format,
-        placeholder: !thumbnail && Boolean(rules.flagsPlaceholder),
-        ...submission.columns
-      };
-      // Supporter-only from the first committed row: the content above went straight to the private area.
+      const audit = (action, extra) => AuditLog.tryRecord({
+        action, actor: req.user, targetKind: kind, targetName: name, targetId: row.id, ...extra
+      });
       if (supporterOnly) {
-        const until = (schedule.provided ? schedule.until : endDate.until) || null;
-        const scheduleRows = schedule.provided ? schedule.rows : [];
-        await createSupporterListing(row, contentFile, thumbnailFile, req.user, { until, scheduleRows });
+        audit('listing_supporter_only');
+        audit('listing_pinned');
         if (schedule.provided && !schedule.clear) {
-          AuditLog.tryRecord({
-            action: 'listing_supporter_schedule',
-            actor: req.user,
-            targetKind: kind,
-            targetName: name,
-            targetId: worldId,
-            snippet: scheduleSnippet(scheduleRows, until)
-          });
+          audit('listing_supporter_schedule', { snippet: scheduleSnippet(scheduleRows, until) });
         }
       }
-      else World.create(row, contentFile, thumbnailFile);
-
-      // Any world can be marked Supporter-only later, so every world keeps its picks.
-      if (kind === 'world') MarkPicks.set(worldId, MarkPicks.parse(req.body.markPicks));
-
-      if (submission.autoApproved) {
-        AuditLog.tryRecord({
-          action: 'listing_auto_approved',
-          actor: req.user,
-          targetKind: kind,
-          targetName: name,
-          targetId: worldId
-        });
-      }
-
-      // Declared in the same publish, so a world and what it requires appear together rather than a world
-      // appearing first with nothing behind it.
-      if (linked.sourceIds) Dependency.replaceFor(worldId, linked.sourceIds);
-      if (linked.worldIds) Compatibility.replaceFor(worldId, linked.worldIds);
+      if (autoApproved) audit('listing_auto_approved');
 
       recordSignal(req, req.user.id, 'publish');
 
       // Get full world data for response
-      const fullWorld = attachRelationships(await World.getContent(worldId, req.user), req.user);
+      const fullWorld = attachRelationships(await World.getContent(row.id, req.user), req.user);
       if (fullWorld.supporter_only) delete fullWorld.contentData;
 
       res.status(201).json({

@@ -962,6 +962,26 @@ Over the cap, the route answers `429` with `code: "REVIEW_FULL"` and `params: { 
 > ⚠️ A names-only Resubmission brings back its old files without a check, once per rejection. Only a mod's
 > reject can start it.
 
+## Listing publish
+
+`src/models/ListingPublish.js` stores every new listing complete, or stores nothing of it. The publish route and
+the Mascot script (`npm run publish-supporter`) both use it. They check permissions and content first.
+
+1. 📥 **Save.** The thumbnail is written, then the content. Supporter-only content goes straight to the private area.
+2. 🔍 **Check.** One transaction takes the write lock, then checks the contest rules again.
+3. ✅ **Store.** The same transaction writes the row, the Supporter-only flag, schedule and pin, the Mark picks,
+   the required dependencies and the compatible Worlds.
+4. 📝 **After the commit.** The caller writes the audit entries. The route also records the publish Signal.
+
+| Case | Result |
+|---|---|
+| 🔗 A linked listing is deleted during the save | The link is left out, and the publish succeeds. A **Listing edit** uses the same rule. |
+| 🏁 The contest ends, or another entry lands first | `409` with the contest code. No row or file stays. |
+| 💥 A failure part-way | Every row rolls back, and both files are deleted, a partly written one too. |
+| 🧹 A file that can't be deleted | The log names the listing and the file. The author still gets the original error. |
+
+> ⚠️ A process crash between the save and the commit leaves files with no listing. No sweep removes them.
+
 ## Listing edits
 
 `src/models/ListingEdit.js` takes every **Listing edit** and decides hold or apply: a full update, a spoiler,

@@ -167,6 +167,16 @@ const World = {
   },
 
   /**
+   * The IDs that still name a listing, in the order given. A link deleted before it was stored drops out.
+   * @param {string[]} ids - Listing IDs
+   * @returns {string[]} The ones that exist
+   */
+  existingIds: (ids) => {
+    const exists = db.prepare('SELECT 1 FROM worlds WHERE id = ?');
+    return ids.filter((id) => exists.get(id));
+  },
+
+  /**
    * Find a world by ID and populate with author data
    * @param {string} id - World ID
    * @param {Object} [viewer] - The reader, for `liked` and whether the count is theirs to see

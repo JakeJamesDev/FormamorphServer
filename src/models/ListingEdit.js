@@ -9,7 +9,7 @@ const Dependency = require('./Dependency');
 const { isApproved, skipsReview } = require('../config/listingReview');
 const { reviewEnabled } = require('../utils/listingReview');
 const {
-  pendingFilesExist, moveStagedThumbnail, restageThumbnail, moveStagedContent, deleteThumbnail,
+  contentFileFor, pendingFilesExist, moveStagedThumbnail, restageThumbnail, moveStagedContent, deleteThumbnail,
   savePendingThumbnail, savePendingContent, deletePendingFile
 } = require('../utils/fileStorage');
 
@@ -51,12 +51,6 @@ const heldFields = (fields, visibility) => {
   return kept;
 };
 
-/** The ids that still name a listing. A listing deleted while the edit waited drops out. */
-const existingIds = (ids) => {
-  const exists = db.prepare('SELECT 1 FROM worlds WHERE id = ?');
-  return ids.filter((id) => exists.get(id));
-};
-
 /**
  * Replay changelog operations in order. A create past the cap is skipped; an edit or delete whose entry
  * is gone changes nothing. An op only ever names this listing's entries: the routes check that.
@@ -84,7 +78,7 @@ const moveFiles = (world, { thumbnailFile, contentFile }) => {
   if (!contentFile) return;
 
   try {
-    moveStagedContent(contentFile, world.content_file || `${world.id}.json`, Boolean(world.supporter_only));
+    moveStagedContent(contentFile, world.content_file || contentFileFor(world.id), Boolean(world.supporter_only));
   } catch (error) {
     if (thumbnailFile) {
       try {
@@ -117,12 +111,12 @@ const apply = db.transaction((world, {
     data.placeholder = 0;
   }
 
-  const dependenciesChanged = dependencies ? Dependency.replaceFor(worldId, existingIds(dependencies)) : false;
+  const dependenciesChanged = dependencies ? Dependency.replaceFor(worldId, World.existingIds(dependencies)) : false;
   if (Object.keys(data).length > 0 || contentFile || dependenciesChanged) World.update(worldId, data);
   if (contentFile) MarkPicks.set(worldId, markPicks);
   if (visibility !== undefined) World.setVisibility(worldId, visibility);
   if (spoiler !== undefined && spoiler !== null) World.updateSpoilerStatus(worldId, spoiler);
-  if (compatibility) Compatibility.replaceFor(worldId, existingIds(compatibility));
+  if (compatibility) Compatibility.replaceFor(worldId, World.existingIds(compatibility));
   replayChangelog(worldId, changelog);
   moveFiles(world, { thumbnailFile, contentFile });
 

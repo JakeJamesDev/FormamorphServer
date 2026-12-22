@@ -1,12 +1,9 @@
 const sharp = require('sharp');
-const { v4: uuidv4 } = require('uuid');
-const World = require('../models/World');
+const AuditLog = require('../models/AuditLog');
+const { publishListing } = require('../models/ListingPublish');
 const User = require('../models/User');
 const { isAdmin } = require('../config/roles');
-const { MODERATION_STATES } = require('../config/listingReview');
 const { checkContent } = require('./contentChecks');
-const { saveWorldContent, saveThumbnail, deleteThumbnail } = require('./fileStorage');
-const { createSupporterListing } = require('./supporterListing');
 
 const KIND = 'mascot';
 
@@ -55,8 +52,7 @@ async function cleanThumbnail(bytes) {
 /**
  * Publish a Mascot card as a Supporter-only, pinned listing in one step.
  *
- * The content goes straight to the private area, and the row is created flagged and pinned in one
- * transaction, so no reader ever sees the listing public.
+ * The Listing publish module stores it private from its first row, so no reader ever sees it public.
  *
  * @param {Object} options
  * @param {Buffer} options.card - The Mascot tab export
@@ -78,27 +74,19 @@ async function publishSupporter({ card: cardBytes, thumbnail, author, name, desc
   const checked = checkContent({ contentData: card, kind: KIND, supporterOnly: true, publishing: true });
   if (checked.refusal) throw new Error(checked.refusal.body.error);
 
-  const id = uuidv4();
-  const thumbnailFile = await saveThumbnail(await cleanThumbnail(thumbnail || cardBytes));
-  let contentFile;
-  try {
-    contentFile = await saveWorldContent(id, card, { supporterOnly: true });
-  } catch (error) {
-    await deleteThumbnail(thumbnailFile).catch(() => {});
-    throw error;
+  const { row } = await publishListing({
+    author: user,
+    fields: {
+      name: listingName, description, kind: KIND, app_version: checked.fields.appVersion, format: checked.fields.format
+    },
+    thumbnail: await cleanThumbnail(thumbnail || cardBytes),
+    content: card,
+    supporter: { until: null, scheduleRows: [] }
+  });
+  for (const action of ['listing_supporter_only', 'listing_pinned']) {
+    AuditLog.tryRecord({ action, actor: user, targetKind: row.kind, targetName: row.name, targetId: row.id });
   }
-  await createSupporterListing({
-    id,
-    name: listingName,
-    description,
-    author_id: user.id,
-    tags: [],
-    kind: KIND,
-    app_version: checked.fields.appVersion ?? null,
-    format: checked.fields.format,
-    moderation_state: MODERATION_STATES.APPROVED
-  }, contentFile, thumbnailFile, user);
-  return World.findById(id);
+  return row;
 }
 
 module.exports = { publishSupporter, readMascotCard };
