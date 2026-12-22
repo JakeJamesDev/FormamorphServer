@@ -16,7 +16,7 @@ const { clearAccountCache } = require('./supporterProcessing');
  * @param {string} intoName - The account that stays
  * @param {Object} [options]
  *   `dryRun` — report the merge and change nothing (default true)
- * @returns {Promise<Object>} `{ from, into, dryRun, moved, dropped, selfFollows, selfLikes, selfVotes, selfFlags, blockClosed, placements }`
+ * @returns {Promise<Object>} `{ from, into, dryRun, moved, dropped, selfFollows, selfLikes, selfVotes, selfFlags, blockClosed, placements, notices }`
  * @throws {Error} When either account is missing, reserved, the same, or a rule refuses the merge
  */
 const mergeUsers = async (fromName, intoName, { dryRun = true } = {}) => {

@@ -1081,17 +1081,58 @@ the ID.
 | 🔀 **Merge** | The kept account's ID and name. The report counts these Places as `placements`. |
 | 🗑️ **Erasure** | The Placeholder's ID and `[deleted user]`, whether the content stays or goes |
 
-**The `placementAuthors` schema step** adds the column and links the Places that have no ID:
+### The results Notice
 
-| Boot | Links a Place by |
-|---|---|
-| The one that adds the column | Its Listing's author, or else the account with exactly the stored name |
-| Every later one | Its Listing's author only, because a new account can take an old name |
+The results **Notice** shows the same names as the Podium. `src/utils/resultsNotice.js` changes it in the same
+transaction, before the Places change. If the Notice can't be saved, nothing is.
 
-- A Place that matches nobody keeps an empty ID and its name.
-- A Place whose Listing belongs to the **Placeholder** also gets the name `[deleted user]`. No other name changes.
-- The journal shows `Schema: placementAuthors linked <n> Places to an account, and found none for <n>`. A boot that
-  links nothing logs nothing, except the one that adds the column when there are Places.
+| Notice | How it is found | What changes |
+|---|---|---|
+| 🌐 **As sent**, with stored values | By the author's account ID in those values, also when a Podium edit took the Place away | The ID and the name in the values, and the stored English text. Every reader keeps their own language. |
+| ✏️ **Edited by staff**, plain text | Through the account's Places | Only the exact phrase `<Listing> by <author>`, in the subject and the body. It uses the names stored on the Place. |
+
+- The change is quiet: a read Notice stays read, a dismissed one stays dismissed, and none shows as edited.
+- A recalled Notice changes too.
+- The merge report counts the changed Notices as `notices`.
+
+**When the log names a Notice:** `Results Notice <id> of Event <id> can still hold an account's old name.`
+
+Staff reworded that Notice, so the old name can stand outside the exact phrase. A dry run of a merge logs it too.
+
+1. 🔎 Find the Notice among the sent broadcasts in the admin panel, and compare its names with the Contest's Podium.
+2. ✏️ Correct an old name by hand. Don't notify the readers again.
+3. ✅ If the name is only the Event's title or a Listing's name, do nothing. A Listing can be named exactly like its
+   author, and the server logs that case to be safe.
+
+A recalled Notice can't be edited, and only staff can still read it. Change its text in the database.
+
+### The `placementAuthors` schema step
+
+The step adds the column. It links the Places that have no ID, and the entries in results Notices with stored values:
+
+| Boot | Links a Place by | Links a Notice entry by |
+|---|---|---|
+| The one that adds the column | Its Listing's author, or else the account with exactly the stored name | The Place with the same Listing name and author name, or else the account with exactly that name |
+| Every later one | Its Listing's author only, because a new account can take an old name | That Place only |
+
+- A Place or an entry that matches nobody keeps its name and has no ID.
+- A Place whose Listing belongs to the **Placeholder** also gets the name `[deleted user]`. So does its results Notice.
+- An entry with the ID of an account that is gone gets the Placeholder's ID and name. Only an Erasure by an older
+  release leaves one.
+- No other name changes.
+
+The journal shows one line for each kind:
+
+```
+Schema: placementAuthors linked <n> Places to an account, and found none for <n>
+Schema: placementAuthors linked <n> Notice entries to an account, and found none for <n> in <Notice IDs>
+```
+
+A boot that links nothing logs nothing, except the one that adds the column when there is something to link. A boot
+that links only Places also logs the entries that it couldn't link.
+
+⚠️ No later rename, merge or Erasure finds an entry that has no ID. Compare the Notices in the second line with the
+accounts, and correct them by hand.
 
 ### After a rollback past `placementAuthors`
 
@@ -1100,6 +1141,7 @@ The column is additive, so the older release runs on it and needs no restore. Un
 - ⛔ **Its merge tool refuses every merge** with `No merge rule for: event_placements.author_id`. Wait for the redeploy.
 - ✏️ Its rename leaves the old name on the Podium.
 - 🗑️ Its Erasure looks for the current name, so it misses the Place of an account that it renamed.
+- 📨 It never changes a name in a sent results Notice.
 
 The next boot of the newer release links the Places again through their Listings, but it can't correct every name.
 **Before the redeploy**, list the names that don't fit their account. Read-only, on the server:
@@ -1115,6 +1157,16 @@ cd /srv/formamorph/app && node -e "const d=new (require('better-sqlite3'))('/srv
 | `null` | The Place has no account and no Listing. | Look the stored name up in the audit log. Set `author_name` by hand: `[deleted user]` for an erased account, the current name for one that still exists. Set its `author_id` too. A stored `[deleted user]` is right as it is. |
 
 A Podium with a deleted Listing can't be saved again, so change its names by hand too.
+
+**Then compare the results Notices with the corrected Podiums.** This lists each Place whose phrase isn't in its
+Notice. Read-only, on the server:
+
+```bash
+cd /srv/formamorph/app && node -e "const d=new (require('better-sqlite3'))('/srv/formamorph/data/exotic-dangerous.db',{readonly:true});console.log(d.prepare('SELECT m.id AS notice, p.event_id, p.world_name, p.author_name FROM event_placements p JOIN events e ON e.id = p.event_id JOIN messages m ON m.id = e.results_message_id WHERE instr(m.body, p.world_name || ? || p.author_name) = 0').all(' by '))"
+```
+
+If a Notice on that list holds an old name, correct it by hand in the admin panel, before the redeploy. A Notice that
+staff reworded is on the list too, and can be right as it is.
 
 ## Listing edits
 

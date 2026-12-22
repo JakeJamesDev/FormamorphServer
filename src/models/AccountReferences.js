@@ -1,5 +1,6 @@
 const db = require('../config/db');
 const { PLACEHOLDER_ID, PLACEHOLDER_USERNAME } = require('../config/accountDeletion');
+const resultsNotice = require('../utils/resultsNotice');
 const CorefContribution = require('./CorefContribution');
 const HostedRefusal = require('./HostedRefusal');
 const HostedUsage = require('./HostedUsage');
@@ -43,6 +44,11 @@ const toPlaceholder = (table) => ({ id }, { keepContent }) => {
 
 const flagProfileGone = ({ id }) => { Report.flagTargetGone('profile', id); };
 
+/** What an erased account becomes on a Podium and in a results Notice. */
+const PLACEHOLDER = { id: PLACEHOLDER_ID, username: PLACEHOLDER_USERNAME };
+
+const changeResultsNotices = (from, to) => resultsNotice.changeAuthor(db, from, to);
+
 /** Give an account's Places on every Podium to another account, or to the same one under its new name. */
 const givePlaces = (from, to) => db
   .prepare('UPDATE event_placements SET author_id = ?, author_name = ? WHERE author_id = ?')
@@ -54,7 +60,7 @@ const givePlaces = (from, to) => db
  *
  * A function rule gets the account as it was read in the transaction. A rename and a merge also pass the
  * renamed or the kept account, and an Erasure passes its options. A merge rule can return counts for the
- * merge report.
+ * merge report. The rules run in this order.
  */
 const REFERENCES = {
   'worlds.author_id': key(NO_ACTION, MOVE, toPlaceholder('worlds')),
@@ -118,11 +124,20 @@ const REFERENCES = {
   'reports.target_id': loose(KEEP, flagProfileGone, flagProfileGone),
   'reports.target_name': loose(KEEP, KEEP, KEEP),
 
+  // Before the Places: a plain-text Notice is found through them, by the names that they still hold.
+  'messages.notice_params': loose(
+    changeResultsNotices,
+    (from, into) => ({ notices: changeResultsNotices(from, into) }),
+    (account) => changeResultsNotices(account, PLACEHOLDER)
+  ),
+  // The rule for the values above also writes the text.
+  'messages.body': loose(KEEP, KEEP, KEEP),
+
   'event_placements.author_id': {
     onDelete: SET_NULL,
     rename: givePlaces,
     merge: (from, into) => ({ placements: givePlaces(from, into) }),
-    erase: (account) => givePlaces(account, { id: PLACEHOLDER_ID, username: PLACEHOLDER_USERNAME })
+    erase: (account) => givePlaces(account, PLACEHOLDER)
   },
   // The rules for the ID above write the name with it.
   'event_placements.author_name': loose(KEEP, KEEP, KEEP),
@@ -134,11 +149,7 @@ const REFERENCES = {
   'audit_log.target_username': loose(KEEP, KEEP, KEEP),
   'audit_log.target_id': loose(KEEP, KEEP, KEEP),
   'audit_log.target_name': loose(KEEP, KEEP, KEEP),
-  'audit_log.snippet': loose(KEEP, KEEP, KEEP),
-
-  // A sent Notice can name an account in its text and in its stored values.
-  'messages.body': loose(KEEP, KEEP, KEEP),
-  'messages.notice_params': loose(KEEP, KEEP, KEEP)
+  'audit_log.snippet': loose(KEEP, KEEP, KEEP)
 };
 
 const accountRow = (id) => db.prepare('SELECT * FROM users WHERE id = ?').get(id);
@@ -284,7 +295,7 @@ const mergeRows = db.transaction((fromId, intoId, dryRun) => {
  * @param {Object} options
  *   `dryRun` — report the merge and change nothing
  * @returns {Object} `{ from, into, moved, dropped, selfFollows, selfLikes, selfVotes, selfFlags, blockClosed,
- *   placements }`; `from` and `into` are the rows as they were read in the transaction
+ *   placements, notices }`; `from` and `into` are the rows as they were read in the transaction
  * @throws {Error} When an account is gone, a foreign key has no rule, or a rule refuses the merge
  */
 const merge = (fromId, intoId, { dryRun }) => {

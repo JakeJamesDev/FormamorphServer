@@ -1,34 +1,17 @@
 import { describe, it, expect } from 'vitest';
 import { createRequire } from 'module';
-import { app, request, db, Event } from './context.js';
-import { createUser, authHeader, announceContest, fromItsOwnAddress } from './helpers.js';
+import { app, request, db } from './context.js';
+import { createUser } from './helpers.js';
+import { account, announce, editPodium, erase, rename } from './accountFlows.js';
 
 const require = createRequire(import.meta.url);
 const { mergeUsers } = require('../src/utils/mergeUsers');
-const { sweepDeletions } = require('../src/utils/sweepDeletions');
-const { PLACEHOLDER_ID, PLACEHOLDER_USERNAME, GRACE_PERIOD_DAYS } = require('../src/config/accountDeletion');
-const { DAY_MS } = require('../src/config/time');
+const { PLACEHOLDER_ID, PLACEHOLDER_USERNAME } = require('../src/config/accountDeletion');
 
 /**
  * A Podium after its winners are renamed, merged or erased. Each Place follows its author's account, so a
  * name that changes hands changes nothing on it.
  */
-
-const at = (offsetMinutes) => new Date(Date.now() + offsetMinutes * 60000).toISOString();
-
-/** An account that `announceContest` made, with the default password of `createUser`. */
-const account = (username) => ({
-  ...db.prepare('SELECT * FROM users WHERE username = ?').get(username), password: 'password123'
-});
-
-/** Announce a Contest through the route. Rows are `[place, Listing name, username]`. */
-const announce = async (...rows) => {
-  const event = Event.create({
-    type: 'contest', title: 'Autumn Ruins', bannerText: 'Banner', body: 'Body', startsAt: at(-60), endsAt: at(60)
-  });
-  await announceContest(event, rows.map(([place, world, author]) => ({ place, world, author })));
-  return event;
-};
 
 const readEvent = (event) => request(app).get(`/api/events/${event.id}`);
 
@@ -39,28 +22,6 @@ const podium = async (event) => (await readEvent(event)).body.data.placements
 const places = (event) => db
   .prepare('SELECT world_id, author_id, author_name FROM event_placements WHERE event_id = ? ORDER BY place, position')
   .all(event.id);
-
-const rename = async (user, username) => {
-  db.prepare('UPDATE users SET username_rename_required = 1 WHERE id = ?').run(user.id);
-  const res = await fromItsOwnAddress(
-    request(app).post('/api/auth/username').set(authHeader(user)).send({ username })
-  );
-  expect(res.status).toBe(200);
-};
-
-/** Ask for the deletion through the route, let the grace period pass, and sweep. */
-const erase = async (user, deleteContent = false) => {
-  const asked = await fromItsOwnAddress(
-    request(app).post('/api/auth/delete-account').set(authHeader(user)).send({ password: user.password, deleteContent })
-  );
-  expect(asked.status).toBe(200);
-  db.prepare('UPDATE users SET deletion_requested_at = ? WHERE id = ?')
-    .run(new Date(Date.now() - (GRACE_PERIOD_DAYS + 1) * DAY_MS).toISOString(), user.id);
-  expect(await sweepDeletions()).toBe(1);
-};
-
-const editPodium = (event, placements) => request(app).put(`/api/events/${event.id}/placements`)
-  .set(authHeader(createUser({ username: 'an_editor', accountType: 'admin' }))).send({ placements });
 
 describe('the author’s account on a Place', () => {
   it('is stored by an announce and by an edit, and is in no reply', async () => {

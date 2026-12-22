@@ -149,8 +149,8 @@ const cancelBroadcast = (event) => catalogNotice(EVENT_NOTICES.canceled, renderC
  *
  * The whole podium in one message rather than one per place, because it is one decision: a reader who
  * sees only gold has to guess whether the rest is coming. Built from the stored snapshots rather than
- * from the listings, so it reads the same a year later as the archive does — and keeps reading that way
- * if a listing is taken down afterwards.
+ * from the listings, so it reads as the archive does, also after a listing is taken down. Each author's account
+ * ID goes with the name, so `AccountReferences` can keep the name in step with the Podium.
  *
  * @param {Object} event - The event row
  * @param {Array<Object>} placements - The stored placement rows, gold first
@@ -158,8 +158,8 @@ const cancelBroadcast = (event) => catalogNotice(EVENT_NOTICES.canceled, renderC
  */
 const podiumBroadcast = (event, placements) => catalogNotice(EVENT_NOTICES.results, renderResults, {
   title: event.title,
-  placements: placements.map(({ place, world_name: worldName, author_name: authorName }) =>
-    ({ place, world_name: worldName, author_name: authorName }))
+  placements: placements.map(({ place, world_name: worldName, author_id: authorId, author_name: authorName }) =>
+    ({ place, world_name: worldName, author_id: authorId, author_name: authorName }))
 });
 
 module.exports = {
