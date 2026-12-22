@@ -1,6 +1,6 @@
 # 04: Neutral notice for a removed target
 
-Status: ready-for-human
+Status: done
 Base: b454d1c45
 Blocked by: None (can start immediately)
 Recommended model: Claude Sonnet 5.6 (`claude-sonnet-5-6`)

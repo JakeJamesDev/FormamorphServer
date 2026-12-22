@@ -1,6 +1,7 @@
 # Spec: Listing Removal
 
-Status: ready-for-agent
+Status: done
+Status note: Closed 2026-12-21. Tickets 01–04, last server landing e0c2b68, client landing 4fc0be9 in Formamorph. Review: one lock regression in the comment delete fixed in 923faf4; spec text corrected. Closed red on time under load (20 tests in 12 files, 183.9 s); those files pass alone. Not deployed.
 Spec session: listing-removal — spec
 
 Uses the GLOSSARY.md words **Listing removal**, **Listing edit**, **Pending update**, **Quarantine**, **Erasure**, **Report** and **Supporter-only**. Comes from the 2026-12-21 architecture review, candidate 1. The Formamorph client changes only the text of one notice. The rest is server work.
@@ -89,6 +90,7 @@ A new **Listing removal** module takes one or more listing IDs. It has two halve
 - It flags open Reports on the listing, and open Reports whose recorded parent is the listing.
 - A listing whose row was already gone is not in the result. It gives no files and flags nothing.
 - An error in any step rolls back all of them. No file is touched.
+- Its transaction takes the write lock at the start. It then waits while the Discord bot writes, and doesn't fail at once. The in-memory test database can't show this, so no test guards it.
 
 **Remove files**
 
@@ -137,7 +139,7 @@ Every caller runs Remove rows, writes its audit entry after the commit, then run
 **Comment delete route**
 
 - It flags open Reports on the comment for every delete, in the same transaction as the row and the comment count.
-- The comment model's delete moves to the shared transaction helper, because its hand-written one can't be nested. The flag is set inside it.
+- The comment model's delete moves to the shared transaction helper, because its hand-written one can't be nested. The flag is set inside it. It takes the write lock at the start, as Remove rows does.
 
 **Account merge**
 
