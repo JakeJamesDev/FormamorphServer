@@ -9,6 +9,7 @@ const require = createRequire(import.meta.url);
 const World = require('../src/models/World');
 const { removeRows, removeFiles } = require('../src/models/ListingRemoval');
 const { sweepQuarantine } = require('../src/utils/sweepQuarantine');
+const { eraseUser } = require('../src/utils/eraseUser');
 
 /** Listing removal: the module's rules first, then the wiring of the callers that run it. */
 
@@ -35,6 +36,7 @@ const report = async (targetKind, targetId, user) => {
 
 const rowOf = (id) => db.prepare('SELECT * FROM worlds WHERE id = ?').get(id);
 const isGone = (targetId) => Boolean(db.prepare('SELECT target_gone_at FROM reports WHERE target_id = ?').get(targetId).target_gone_at);
+const userRow = (id) => db.prepare('SELECT * FROM users WHERE id = ?').get(id);
 const removalEntries = (action) => db.prepare('SELECT * FROM audit_log WHERE action = ? ORDER BY id').all(action);
 const remove = (id, user) => request(app).delete(`/api/worlds/${id}`).set(authHeader(user));
 const expire = (id) => db.prepare('UPDATE worlds SET quarantined_at = ?, quarantine_expires_at = ? WHERE id = ?').run(EXPIRED, EXPIRED, id);
@@ -288,6 +290,79 @@ describe('the delete route', () => {
     await remove(id, author);
 
     expect(written).toBe(1);
+  });
+});
+
+describe('Erasure', () => {
+  /**
+   * An account with a reported profile, an approved and a pending listing that each carry a reported comment,
+   * and a reported comment on someone else's reported listing.
+   */
+  const leaver = async () => {
+    const elsewhere = await reported();
+    const approved = await reported();
+    const { author } = approved;
+    const pending = { id: await publish(author) };
+    const [commenter, reporter] = seedUsers(2, `reader-${pending.id}`);
+    pending.commentId = await comment(pending.id, commenter);
+    await report('listing', pending.id, reporter);
+    await report('comment', pending.commentId, reporter);
+    db.prepare("UPDATE worlds SET moderation_state = 'pending' WHERE id = ?").run(pending.id);
+    const ownComment = await comment(elsewhere.id, author);
+    await report('comment', ownComment, reporter);
+    await report('profile', author.id, reporter);
+
+    return { user: userRow(author.id), approved, pending, ownComment };
+  };
+
+  const flagged = () => db.prepare('SELECT target_id FROM reports WHERE target_gone_at IS NOT NULL')
+    .all().map((row) => row.target_id).sort();
+
+  it('flags the Reports on everything it deletes when the content goes', async () => {
+    const { user, approved, pending, ownComment } = await leaver();
+
+    await eraseUser(user, { removeContent: true });
+
+    expect(flagged()).toEqual(
+      [user.id, approved.id, approved.commentId, pending.id, pending.commentId, ownComment].sort()
+    );
+  });
+
+  it('flags the Reports on the profile and the unapproved listings only, when the content is kept', async () => {
+    const { user, approved, pending } = await leaver();
+
+    await eraseUser(user, { removeContent: false });
+
+    expect(flagged()).toEqual([user.id, pending.id, pending.commentId].sort());
+    expect(rowOf(approved.id)).toBeTruthy();
+    expect(rowOf(pending.id)).toBeUndefined();
+  });
+
+  it('writes its entry before the first file delete', async () => {
+    const author = createUser();
+    await publish(author);
+    let written;
+    onFirstFileDelete(() => { written = removalEntries('account_deleted').length; });
+
+    await eraseUser(userRow(author.id), { removeContent: true });
+
+    expect(written).toBe(1);
+  });
+
+  it('leaves rows, files and Reports as they were when it fails part way', async () => {
+    const { id, author, commentId, allFiles } = await withEveryFile();
+    const [reporter] = seedUsers(1, 'profile-reader');
+    await report('profile', author.id, reporter);
+    // The account row goes last, so every earlier step is there to roll back.
+    failOn(`DELETE ON users WHEN OLD.id = '${author.id}'`);
+    const user = userRow(author.id);
+
+    await expect(eraseUser(user, { removeContent: true })).rejects.toThrow('disk full');
+
+    expect(rowOf(id)).toBeTruthy();
+    expect(db.prepare('SELECT 1 FROM pending_updates WHERE world_id = ?').get(id)).toBeTruthy();
+    expect(existing(allFiles)).toHaveLength(6);
+    expect([id, commentId, author.id].map(isGone)).toEqual([false, false, false]);
   });
 });
 

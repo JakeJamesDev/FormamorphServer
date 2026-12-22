@@ -125,6 +125,7 @@ Every caller runs Remove rows, writes its audit entry after the commit, then run
 **Erasure**
 
 - It calls Remove rows inside its own transaction.
+- Its transaction takes the write lock at the start, as Remove rows does. An Erasure then waits while the Discord bot writes, and doesn't fail at once.
 - It calls Remove rows before its own Pending update cleanup. Otherwise the module finds no Pending update files.
 - With content removal, all the account's listings go through the module.
 - With content kept, only the listings that are not approved go through it. The approved ones move to the Placeholder, as today.

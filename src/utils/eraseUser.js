@@ -1,50 +1,43 @@
 const db = require('../config/db');
 const AuditLog = require('../models/AuditLog');
 const { PLACEHOLDER_ID, PLACEHOLDER_USERNAME } = require('../config/accountDeletion');
-const { deleteWorldContent, deleteThumbnail, deleteAvatar, deletePendingFile } = require('./fileStorage');
+const { deleteAvatar, deletePendingFile } = require('./fileStorage');
 const PendingUpdate = require('../models/PendingUpdate');
+const Report = require('../models/Report');
+const { removeRows, removeFiles } = require('../models/ListingRemoval');
 const HostedUsage = require('../models/HostedUsage');
 const HostedRefusal = require('../models/HostedRefusal');
 const CorefContribution = require('../models/CorefContribution');
 const PatreonLink = require('../models/PatreonLink');
 const TranslationModeration = require('../models/TranslationModeration');
-const { clearListingCache, clearAccountCache } = require('./supporterProcessing');
+const { clearAccountCache } = require('./supporterProcessing');
 const { MODERATION_STATES } = require('../config/listingReview');
 
 /**
  * Every row change, in one transaction, handing back the files the caller must remove afterwards.
  *
- * Nothing in here is async, which is what makes the transaction a transaction.
+ * Nothing in here is async, which is what makes the transaction a transaction. Immediate, so it waits for
+ * the Discord bot's write lock instead of failing.
  */
 const eraseRows = db.transaction((user, removeContent) => {
-  const worlds = db
-    .prepare('SELECT id, content_file, thumbnail_file, moderation_state, supporter_only FROM worlds WHERE author_id = ?')
-    .all(user.id);
-  const comments = db
-    .prepare('SELECT COUNT(*) AS count FROM comments WHERE author_id = ?')
-    .get(user.id).count;
-
-  const contentFiles = [];
-  const thumbnailFiles = [];
-  const pendingFiles = [];
-  const supporterListingIds = [];
+  const worlds = db.prepare('SELECT id, moderation_state FROM worlds WHERE author_id = ?').all(user.id);
+  const comments = db.prepare('SELECT id FROM comments WHERE author_id = ?').all(user.id);
 
   // Kept work is only what a mod approved: a listing still waiting or rejected goes, and so does every
   // pending update, so nothing unreviewed goes live after the account is gone.
   const removed = removeContent ? worlds : worlds.filter((world) => world.moderation_state !== MODERATION_STATES.APPROVED);
-  for (const world of removed) {
-    if (world.content_file) contentFiles.push(world.content_file);
-    if (world.thumbnail_file) thumbnailFiles.push(world.thumbnail_file);
-    if (world.supporter_only) supporterListingIds.push(world.id);
-  }
-  for (const update of PendingUpdate.filesFor(worlds.map((world) => world.id))) {
-    if (update.content_file) pendingFiles.push(update.content_file);
-    if (update.thumbnail_file) pendingFiles.push(update.thumbnail_file);
-  }
+  // Before the pending update cleanup below, or the removal finds no pending files.
+  const listingRemoval = removeRows(removed.map((world) => world.id));
+
+  const pendingFiles = PendingUpdate.filesFor(worlds.map((world) => world.id))
+    .flatMap((update) => [update.content_file, update.thumbnail_file])
+    .filter(Boolean);
   db.prepare('DELETE FROM pending_updates WHERE world_id IN (SELECT id FROM worlds WHERE author_id = ?)').run(user.id);
   db.prepare('DELETE FROM world_mark_picks WHERE held = 1 AND world_id IN (SELECT id FROM worlds WHERE author_id = ?)').run(user.id);
 
   if (removeContent) {
+    for (const { id } of comments) Report.flagTargetGone('comment', id);
+
     // Their comments on listings that are staying: each of those listings has to lose the count with them,
     // since the total is stored on the row rather than counted at read time.
     db.prepare(`
@@ -56,16 +49,15 @@ const eraseRows = db.transaction((user, removeContent) => {
     `).run({ author: user.id });
 
     db.prepare('DELETE FROM comments WHERE author_id = ?').run(user.id);
-    // Their own listings, and with them the comments, likes and changelog entries that cascade.
-    db.prepare('DELETE FROM worlds WHERE author_id = ?').run(user.id);
   } else {
-    db.prepare(`DELETE FROM worlds WHERE author_id = ? AND moderation_state <> '${MODERATION_STATES.APPROVED}'`).run(user.id);
-
     // The work stays where it is and only the name behind it changes. Both columns are NOT NULL, which is
     // why there is a reserved row to point them at rather than a null.
     db.prepare('UPDATE worlds SET author_id = ? WHERE author_id = ?').run(PLACEHOLDER_ID, user.id);
     db.prepare('UPDATE comments SET author_id = ? WHERE author_id = ?').run(PLACEHOLDER_ID, user.id);
   }
+
+  // The profile goes on both paths.
+  Report.flagTargetGone('profile', user.id);
 
   // A podium stores the author's name rather than joining it, so that name outlives the account unless it
   // is replaced here. Both paths do it: a placement is an archive either way, and the point of erasing an
@@ -91,14 +83,12 @@ const eraseRows = db.transaction((user, removeContent) => {
 
   return {
     worlds: worlds.length,
-    comments,
-    contentFiles,
-    thumbnailFiles,
+    comments: comments.length,
+    listingRemoval,
     pendingFiles,
-    supporterListingIds,
     avatarFile: user.avatar_file || null
   };
-});
+}).immediate;
 
 /**
  * Delete files, logging a failure instead of raising it.
@@ -157,12 +147,9 @@ const eraseUser = async (user, { removeContent = false } = {}) => {
   });
 
   // Past the commit, so nothing here can undo it.
-  await removeQuietly(deleteWorldContent, erased.contentFiles, user.username);
-  await removeQuietly(deleteThumbnail, erased.thumbnailFiles, user.username);
+  await removeFiles(erased.listingRemoval);
   await removeQuietly(deletePendingFile, erased.pendingFiles, user.username);
   await removeQuietly(deleteAvatar, erased.avatarFile ? [erased.avatarFile] : [], user.username);
-  // The account's own cached copies, and every copy of a listing that went with it.
-  await removeQuietly(clearListingCache, erased.supporterListingIds, user.username);
   await removeQuietly(clearAccountCache, [user.id], user.username);
 
   return {
