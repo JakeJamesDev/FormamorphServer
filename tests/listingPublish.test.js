@@ -161,13 +161,14 @@ describe('a contest entry that changes during the save', () => {
 });
 
 const PICKS = [{ entityId: 'e1', mediaId: 'start' }];
+const SCHEDULE = { days: { supporter_top: 5, supporter_plus: 5, supporter: 5 }, goPublic: true };
 
 describe('a step that fails inside the transaction', () => {
   // The second link fails, so the row, the picks and the first link are there to roll back.
   it.each([
     ['public World', createUser, { markPicks: PICKS }],
     ['Supporter-only World', admin, {
-      markPicks: PICKS, supporterOnly: true, supporterSchedule: { days: { supporter_top: 5, supporter_plus: 5, supporter: 5 }, goPublic: true }
+      markPicks: PICKS, supporterOnly: true, supporterSchedule: SCHEDULE
     }]
   ])('leaves nothing of a %s', async (_label, account, over) => {
     const links = [await component('A'), await component('B')];
@@ -205,7 +206,7 @@ describe('the audit entries of a publish', () => {
     const user = admin();
 
     const res = await post(user, {
-      supporterOnly: true, supporterSchedule: { days: { supporter_top: 5, supporter_plus: 5, supporter: 5 }, goPublic: true }
+      supporterOnly: true, supporterSchedule: SCHEDULE
     });
 
     expect(res.status).toBe(201);

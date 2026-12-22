@@ -65,6 +65,10 @@ describe('publishing a Supporter Mascot from the server', () => {
     expect(stored.pinned_at).toBeTruthy();
     expect(fs.existsSync(path.join(paths.SUPPORTER_PRIVATE_DIR, stored.content_file))).toBe(true);
     expect(fs.existsSync(path.join(paths.WORLDS_DIR, stored.content_file))).toBe(false);
+    expect(db.prepare('SELECT action, actor_id FROM audit_log WHERE target_id = ? ORDER BY id').all(created.id)).toEqual([
+      { action: 'listing_supporter_only', actor_id: author.id },
+      { action: 'listing_pinned', actor_id: author.id }
+    ]);
   });
 
   it('refuses the public content route and serves the gated route to a Supporter', async () => {
