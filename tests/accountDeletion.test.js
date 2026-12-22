@@ -518,6 +518,43 @@ describe('erasing an account that left its work behind', () => {
   });
 });
 
+describe('an Erasure that misses a listing it had to delete', () => {
+  it('fails whole rather than leave the listing public under the placeholder', async () => {
+    const { author, listing } = await seedAuthor();
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    db.exec('CREATE TEMP TRIGGER keep_world BEFORE DELETE ON worlds BEGIN SELECT RAISE(IGNORE); END');
+    try {
+      expect(await askAndSweep(author, true)).toBe(0);
+    } finally {
+      db.exec('DROP TRIGGER keep_world');
+      logged.mockRestore();
+    }
+
+    expect((await readListing(listing.id)).body.data.author.username).toBe('wren_hallow');
+    expect(userRow(author.id)).toBeTruthy();
+  });
+});
+
+describe('a Report about an erased account', () => {
+  it.each([true, false])('stays open under the username as filed, and the one on the profile is flagged as gone, content deleted: %s', async (deleteContent) => {
+    const reporter = createUser({ username: 'reporter' });
+    const { author, listing } = await seedAuthor();
+    for (const [targetKind, targetId] of [['profile', author.id], ['listing', listing.id]]) {
+      const filed = await request(app).post('/api/reports').set(authHeader(reporter)).send({ targetKind, targetId, category: 'spam' });
+      expect(filed.status).toBe(201);
+    }
+
+    await askAndSweep(author, deleteContent);
+
+    const staff = createUser({ username: 'root-admin', accountType: 'admin' });
+    const queue = (await request(app).get('/api/reports').set(authHeader(staff))).body.data;
+    expect(Object.fromEntries(queue.map((group) => [group.target_kind, [group.target_author_username, group.target_gone]]))).toEqual({
+      profile: ['wren_hallow', true],
+      listing: ['wren_hallow', deleteContent]
+    });
+  });
+});
+
 describe('the reserved placeholder account', () => {
   it('cannot be signed in as, whatever is offered', async () => {
     const attempts = await Promise.all(
@@ -610,6 +647,26 @@ describe('the command-line tool', () => {
       expect((await deleteUser(typed)).error, typed).toMatch(/not found/);
     }
     expect(userRow(user.id)).toBeDefined();
+  });
+});
+
+describe('an Erasure whose last write fails', () => {
+  it.each([true, false])('leaves the account and its work as they were, content deleted: %s', async (deleteContent) => {
+    const { author, listing } = await seedAuthor();
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    db.exec("CREATE TEMP TRIGGER fail_erase BEFORE DELETE ON users BEGIN SELECT RAISE(ABORT, 'disk full'); END");
+    try {
+      expect(await askAndSweep(author, deleteContent)).toBe(0);
+    } finally {
+      db.exec('DROP TRIGGER fail_erase');
+    }
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining('wren_hallow'), expect.objectContaining({ message: 'disk full' }));
+    logged.mockRestore();
+
+    expect((await readListing(listing.id)).body.data.author.username).toBe('wren_hallow');
+    expect((await readComments(listing.id)).body.data.map((c) => c.author.username)).toEqual(['wren_hallow']);
+    expect(onDisk(paths.WORLDS_DIR, worldRow(listing.id).content_file)).toBe(true);
+    expect(await sweepDeletions()).toBe(1);
   });
 });
 

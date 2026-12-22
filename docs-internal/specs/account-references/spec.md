@@ -87,7 +87,7 @@ Each Place on a Podium stores its author's account ID, so a name that changes ha
 - It holds one list. Every column that holds an account ID or a copy of a username has an entry, with a rule for each operation. This list replaces the merge tool's rule table and its separate list of columns without a foreign key.
 - The list also names the columns that a search by column name can't find: the target ID and target name of a Report on a profile, the Audit log's snippet, and a message's body and stored values.
 - A rule can hand the work to the model that owns the table, as Erasure does today for Formamorph AI usage, translation corrections, accepted coref contributions and the Patreon link. Those rules don't change.
-- The list also names account columns that no operation changes, such as the Audit log, with that as their rule.
+- The list also names account columns that no operation changes, such as the Audit log and the admin who lifted a Formamorph AI pause, with that as their rule.
 - Files, caches and Audit log lines stay with the callers. So do the Listing removal and the choice to keep content, which are about Listings.
 - The checks on who may rename, merge or be erased stay with the callers.
 
@@ -104,6 +104,7 @@ Each Place on a Podium stores its author's account ID, so a name that changes ha
 - A Place gets a new column for its author's account ID: a nullable foreign key to the account that becomes empty if the account goes.
 - Announce and the Podium edit store it from the Listing's author, beside the name.
 - Rename, merge and Erasure find Places by this ID only. No operation matches a Podium by name.
+- Ticket 02 comes before this column. Until ticket 03 lands, a rename leaves the Podium alone, and merge and Erasure keep today's match by name.
 - Erasure points the Place at the Placeholder and stores its name, whether the Listings stay or go. This matches what a kept Listing shows.
 - The public reply doesn't include the account ID.
 
@@ -135,7 +136,8 @@ Each Place on a Podium stores its author's account ID, so a name that changes ha
 ### Two Entries
 
 - Before it changes anything, a merge looks for a Contest that isn't Decided and has an Entry from both accounts. An Entry that is quarantined or waiting for review counts, as it does when a player publishes.
-- If there is one, the merge stops with an error that names the Contest and both Listings. The dry run stops the same way.
+- A canceled Contest doesn't count. It can have no results, and a cancel releases its Entries.
+- If there is one, the merge stops with an error that names the Contest and both Listings. If there are more, it names each one. The dry run stops the same way.
 - The operator then has one Entry withdrawn, by its author or by staff, and runs the merge again. The withdraw route allows this during Judging.
 - In a Decided Contest, both Entries and both Places stay.
 

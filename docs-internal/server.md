@@ -1040,6 +1040,35 @@ Notices of one second list the newest first, so the results read above the closi
 - **Two checks:** the route checks the edit, saves the Poster file, then edits. The edit checks again, because the Event can change in between.
 - **Poster files:** a refused or failed edit deletes the new file. A successful one deletes the file it replaced.
 
+## Account references
+
+`src/models/AccountReferences.js` holds one list of every place an account appears: each column with an account ID
+or a copy of a username. It renames, merges and erases an account through that list. Each operation is one
+transaction, and it reads the accounts again inside it.
+
+| Operation | Started by | What it does to the rows |
+|---|---|---|
+| ✏️ **Rename** | `POST /api/auth/username` | Stores the new name and clears the flag. |
+| 🔀 **Merge** | `node src/utils/mergeUsers.js <from> <into> [--apply]` | Moves the old account's rows to the kept one, then deletes the old account. |
+| 🗑️ **Erasure** | The deletion sweep and `deleteUser.js` | Gives the work that stays to the **Placeholder**, then deletes the account. |
+
+The callers keep the rest: who may do it, **Listing removal**, files, caches and the audit log.
+
+> ➕ **A new column that holds an account needs an entry in `REFERENCES`**, with a rule for each operation.
+> `tests/accountReferences.test.js` fails until it has one. The test finds foreign keys and column names. It can't
+> find a username in free text or in stored values, so add those by hand.
+
+A **merge refuses** and changes nothing in these cases. The dry run gives the same answer.
+
+| Refusal | What to do |
+|---|---|
+| `No merge rule for: …` | The database has a foreign key that the list doesn't name. Deploy the release that names it. |
+| `Both accounts have …; one would be lost` | Both have a Patreon link, or both have a **Mark number**. Decide by hand which one stays. |
+| `Both accounts have an Entry in a Contest that isn't Decided` | The error names each Contest and its Listings. Have one **Entry** withdrawn, by its author or by staff, then merge again. |
+
+A **Report** about the old account's work follows a merge to the kept account, so a mod can't close it when that
+account is staff. The username on the Report stays as filed.
+
 ## Listing edits
 
 `src/models/ListingEdit.js` takes every **Listing edit** and decides hold or apply: a full update, a spoiler,

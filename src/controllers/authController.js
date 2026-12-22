@@ -1,4 +1,5 @@
 const User = require('../models/User');
+const AccountReferences = require('../models/AccountReferences');
 const AccountToken = require('../models/AccountToken');
 const AuditLog = require('../models/AuditLog');
 const { avatarUrlFor } = require('../utils/avatarUrl');
@@ -345,19 +346,21 @@ exports.renameUsername = async (req, res, next) => {
 
     // The check and the write share one tick, so the catch covers another process only. The guarded write
     // changes no row when the flag was cleared since the read above.
+    let previous;
     try {
-      if (!User.renameFlagged(current.id, verdict.name)) return res.status(403).json(NO_RENAME_NEEDED);
+      previous = AccountReferences.rename(current.id, verdict.name);
     } catch (error) {
       if (error.code !== 'SQLITE_CONSTRAINT_UNIQUE') throw error;
       return res.status(400).json(usernameRefusal(USERNAME_TAKEN));
     }
+    if (!previous) return res.status(403).json(NO_RENAME_NEEDED);
 
     AuditLog.tryRecord({
       action: 'username_changed',
-      actor: current,
-      targetUser: current,
+      actor: previous,
+      targetUser: previous,
       targetKind: 'account',
-      targetName: current.username,
+      targetName: previous.username,
       snippet: verdict.name
     });
 

@@ -1,15 +1,11 @@
 const db = require('../config/db');
+const AccountReferences = require('../models/AccountReferences');
 const AuditLog = require('../models/AuditLog');
-const { PLACEHOLDER_ID, PLACEHOLDER_USERNAME } = require('../config/accountDeletion');
+const { PLACEHOLDER_ID } = require('../config/accountDeletion');
 const { deleteAvatar, deletePendingFile } = require('./fileStorage');
 const PendingUpdate = require('../models/PendingUpdate');
 const Report = require('../models/Report');
 const { removeRows, removeFiles } = require('../models/ListingRemoval');
-const HostedUsage = require('../models/HostedUsage');
-const HostedRefusal = require('../models/HostedRefusal');
-const CorefContribution = require('../models/CorefContribution');
-const PatreonLink = require('../models/PatreonLink');
-const TranslationModeration = require('../models/TranslationModeration');
 const { clearAccountCache } = require('./supporterProcessing');
 const { MODERATION_STATES } = require('../config/listingReview');
 
@@ -53,37 +49,9 @@ const eraseRows = db.transaction((id, removeContent, requestedAt) => {
     `).run({ author: user.id });
 
     db.prepare('DELETE FROM comments WHERE author_id = ?').run(user.id);
-  } else {
-    // The work stays where it is and only the name behind it changes. Both columns are NOT NULL, which is
-    // why there is a reserved row to point them at rather than a null.
-    db.prepare('UPDATE worlds SET author_id = ? WHERE author_id = ?').run(PLACEHOLDER_ID, user.id);
-    db.prepare('UPDATE comments SET author_id = ? WHERE author_id = ?').run(PLACEHOLDER_ID, user.id);
   }
 
-  // The profile goes on both paths.
-  Report.flagTargetGone('profile', user.id);
-
-  // A podium stores the author's name rather than joining it, so that name outlives the account unless it
-  // is replaced here. Both paths do it: a placement is an archive either way, and the point of erasing an
-  // account is that its name is gone from everywhere the room can read.
-  db.prepare('UPDATE event_placements SET author_name = ? WHERE author_name = ?')
-    .run(PLACEHOLDER_USERNAME, user.username);
-
-  // Formamorph AI usage stays with its spend subject, so the week and the day keep their sums.
-  HostedUsage.forgetUser(user.id);
-  HostedRefusal.forgetUser(user.id);
-
-  // Accepted corrections stay in the corpus with the account set null (Character Mentions spec Q15, Q37).
-  CorefContribution.dropUnaccepted(user.id);
-  // Accepted translation text stays with no author; the rest of the person's corrections go (Translation Corrections spec Q19).
-  TranslationModeration.forgetUser(user.id);
-
-  // Through the model, not the cascade, so the Tier change is stored as an unlink.
-  PatreonLink.unlink(user.id);
-
-  // Last, so every reference to it has already gone or moved. Likes, follows, policy answers, Signals,
-  // message state and votes cascade from here; feedback and reports are set null and stay readable.
-  db.prepare('DELETE FROM users WHERE id = ?').run(user.id);
+  AccountReferences.erase(user.id, { keepContent: !removeContent });
 
   return {
     username: user.username,

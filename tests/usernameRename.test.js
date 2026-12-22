@@ -236,6 +236,21 @@ describe('the rename route', () => {
     expect(db.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'username_changed'").get().n).toBe(0);
   });
 
+  it('refuses with USERNAME_TAKEN and changes nothing when the name is taken between the check and the write', async () => {
+    const user = flagged('raced two');
+    createUser({ username: 'raced_two' });
+    // The check misses the account that another process has just added.
+    const spy = vi.spyOn(User, 'findAllByUsernameFolded').mockReturnValue([]);
+
+    const res = await rename(user, 'raced_two');
+    spy.mockRestore();
+
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ success: false, code: 'USERNAME_TAKEN', error: 'Username already exists' });
+    expect(stored(user.id)).toEqual({ username: 'raced two', username_rename_required: 1 });
+    expect(db.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'username_changed'").get().n).toBe(0);
+  });
+
   it('refuses a suspended account like any other write', async () => {
     const user = flagged('sus pended', { status: 'suspended' });
 

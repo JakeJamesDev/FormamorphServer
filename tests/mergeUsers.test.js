@@ -1,11 +1,12 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { createRequire } from 'module';
-import { app, request, db } from './context.js';
-import { createUser, authHeader, worldPayload } from './helpers.js';
+import { app, request, db, Event } from './context.js';
+import { createUser, authHeader, worldPayload, seedHostedCalls } from './helpers.js';
 
 const require = createRequire(import.meta.url);
 const { mergeUsers } = require('../src/utils/mergeUsers');
 const { PLACEHOLDER_USERNAME } = require('../src/config/accountDeletion');
+const User = require('../src/models/User');
 
 /**
  * Folding a second account into the first. The work moves, the duplicates go, the old name is gone, and a
@@ -30,11 +31,13 @@ const rows = (sql, ...args) => db.prepare(sql).all(...args);
 /** Everything a merge could touch, for comparing before and after. */
 const snapshot = () => JSON.stringify({
   users: rows('SELECT id, username FROM users ORDER BY id'),
-  worlds: rows('SELECT id, author_id FROM worlds ORDER BY id'),
+  worlds: rows('SELECT id, author_id, contest_event_id FROM worlds ORDER BY id'),
   comments: rows('SELECT id, author_id FROM comments ORDER BY id'),
   likes: rows('SELECT world_id, user_id FROM world_likes ORDER BY 1, 2'),
   follows: rows('SELECT follower_id, followed_id FROM follows ORDER BY 1, 2'),
-  placements: rows('SELECT event_id, author_name FROM event_placements ORDER BY 1')
+  placements: rows('SELECT event_id, author_name FROM event_placements ORDER BY 1'),
+  reports: rows('SELECT id, reporter_id, target_author_id, target_gone_at FROM reports ORDER BY id'),
+  audit: rows('SELECT id FROM audit_log ORDER BY id')
 });
 
 const addPlacement = (worldId, authorName) => {
@@ -156,6 +159,25 @@ describe('a merge', () => {
     expect(rows('SELECT author_name FROM event_placements')).toEqual([{ author_name: main.username }]);
   });
 
+  it('moves the Formamorph AI usage and refusals, which have no foreign key', async () => {
+    const { main, spare } = await seedPair();
+    const now = new Date().toISOString();
+    seedHostedCalls({ user_id: spare.id }, 2);
+    db.prepare(`
+      INSERT INTO hosted_refusals (day, user_id, tier, code, count, first_at, last_at, prompt_type)
+      VALUES (?, ?, '', 'TURN_CAP', 1, ?, ?, '')
+    `).run(now.slice(0, 10), spare.id, now, now);
+    try {
+      const summary = await mergeUsers(spare.username, main.username, { dryRun: false });
+
+      expect(summary.moved).toMatchObject({ 'hosted_usage.user_id': 2, 'hosted_refusals.user_id': 1 });
+      expect(rows('SELECT DISTINCT user_id FROM hosted_usage')).toEqual([{ user_id: main.id }]);
+      expect(rows('SELECT user_id FROM hosted_refusals')).toEqual([{ user_id: main.id }]);
+    } finally {
+      db.exec('DELETE FROM hosted_usage; DELETE FROM hosted_refusals');
+    }
+  });
+
   it('writes the merge to the audit log under the kept account', async () => {
     const { main, spare } = await seedPair();
 
@@ -237,5 +259,206 @@ describe('a refused merge', () => {
       await expect(mergeUsers(typed, other.username), typed).rejects.toThrow(`'${typed}' not found`);
       await expect(mergeUsers(other.username, typed), typed).rejects.toThrow(`'${typed}' not found`);
     }
+  });
+});
+
+describe('a Report about the old account’s work', () => {
+  const report = async (reporter, targetId) => {
+    const res = await request(app).post('/api/reports').set(authHeader(reporter))
+      .send({ targetKind: 'listing', targetId, category: 'spam' });
+    expect(res.status).toBe(201);
+  };
+
+  const resolve = (staff, targetId) => request(app).post('/api/reports/resolve').set(authHeader(staff))
+    .send({ targetKind: 'listing', targetId, outcome: 'dismissed' });
+
+  it('follows its author into a staff account, so a mod is refused', async () => {
+    const mod = createUser({ username: 'a_mod', accountType: 'mod' });
+    const admin = createUser({ username: 'an_admin', accountType: 'admin' });
+    const kept = createUser({ username: 'wren_staff', accountType: 'mod' });
+    const spare = createUser({ username: 'wren_spare' });
+    const reporter = createUser({ username: 'reporter' });
+    const open = await publish(spare, 'Marsh Light');
+    const closed = await publish(spare, 'Reed Hollow');
+    await report(reporter, open.id);
+    await report(reporter, closed.id);
+    expect((await resolve(mod, closed.id)).status).toBe(200);
+
+    const summary = await mergeUsers(spare.username, kept.username, { dryRun: false });
+
+    expect((await resolve(mod, open.id)).status).toBe(403);
+    expect(rows('SELECT status, target_author_id, target_author_username FROM reports ORDER BY status')).toEqual([
+      { status: 'open', target_author_id: kept.id, target_author_username: 'wren_spare' },
+      { status: 'resolved', target_author_id: kept.id, target_author_username: 'wren_spare' }
+    ]);
+    expect(summary.moved['reports.target_author_id']).toBe(2);
+    expect((await resolve(admin, open.id)).status).toBe(200);
+  });
+});
+
+describe('two Entries in one Contest', () => {
+  const at = (minutes) => new Date(Date.now() + minutes * 60 * 1000).toISOString();
+
+  const contest = (title = 'Autumn Ruins') =>
+    Event.create({ type: 'contest', title, bannerText: 'Banner', body: 'Body', startsAt: at(-60), endsAt: at(60) });
+
+  const close = (event) => db.prepare('UPDATE events SET ends_at = ? WHERE id = ?').run(at(-1), event.id);
+
+  const enter = async (user, event, name) => {
+    const res = await request(app).post('/api/worlds').set(authHeader(user))
+      .send(worldPayload({ name, contestEventId: event.id }));
+    expect(res.status).toBe(201);
+    return res.body.data;
+  };
+
+  const withdraw = (user, id) => request(app).delete(`/api/worlds/${id}/contest`).set(authHeader(user));
+
+  /** Both accounts of one author, each with an Entry in the same running Contest. */
+  const enterBoth = async () => {
+    const main = createUser({ username: 'wren_hallow' });
+    const spare = createUser({ username: 'wren_spare' });
+    const event = contest();
+    const mainEntry = await enter(main, event, 'Sedge Landing');
+    const spareEntry = await enter(spare, event, 'Marsh Light');
+    return { main, spare, event, mainEntry, spareEntry };
+  };
+
+  const REFUSAL = '"Autumn Ruins": "Marsh Light" by wren_spare and "Sedge Landing" by wren_hallow';
+
+  /** The dry run and the real run refuse in the same words, and nothing changes. */
+  const expectRefused = async ({ main, spare }, text = REFUSAL) => {
+    const before = snapshot();
+    await expect(mergeUsers(spare.username, main.username)).rejects.toThrow(text);
+    await expect(mergeUsers(spare.username, main.username, { dryRun: false })).rejects.toThrow(text);
+    expect(snapshot()).toBe(before);
+  };
+
+  it('refuses while the Contest runs, and works once one Entry is withdrawn', async () => {
+    const pair = await enterBoth();
+    await expectRefused(pair);
+
+    expect((await withdraw(pair.spare, pair.spareEntry.id)).status).toBe(200);
+    await mergeUsers(pair.spare.username, pair.main.username, { dryRun: false });
+
+    expect(rows('SELECT id, author_id FROM worlds WHERE contest_event_id = ?', pair.event.id))
+      .toEqual([{ id: pair.mainEntry.id, author_id: pair.main.id }]);
+  });
+
+  it('refuses in Judging, and works once one Entry is withdrawn', async () => {
+    const pair = await enterBoth();
+    close(pair.event);
+    await expectRefused(pair);
+
+    expect((await withdraw(pair.main, pair.mainEntry.id)).status).toBe(200);
+    await mergeUsers(pair.spare.username, pair.main.username, { dryRun: false });
+
+    expect(rows('SELECT id, author_id FROM worlds WHERE contest_event_id = ?', pair.event.id))
+      .toEqual([{ id: pair.spareEntry.id, author_id: pair.main.id }]);
+  });
+
+  it('counts a quarantined Entry', async () => {
+    const pair = await enterBoth();
+    const admin = createUser({ username: 'an_admin', accountType: 'admin' });
+    const quarantined = await request(app).put(`/api/worlds/${pair.spareEntry.id}/quarantine`)
+      .set(authHeader(admin)).send({});
+    expect(quarantined.status).toBe(200);
+
+    await expectRefused(pair);
+  });
+
+  it('counts an Entry that is waiting for review', async () => {
+    const admin = createUser({ username: 'an_admin', accountType: 'admin' });
+    await request(app).put('/api/settings/listing_review').set(authHeader(admin)).send({ value: true });
+    const pair = await enterBoth();
+    expect(rows('SELECT DISTINCT moderation_state FROM worlds')).toEqual([{ moderation_state: 'pending' }]);
+
+    await expectRefused(pair);
+  });
+
+  it('names every Contest the two accounts share', async () => {
+    const pair = await enterBoth();
+    close(pair.event);
+    const second = contest('Winter Marsh');
+    await enter(pair.main, second, 'Frost Sedge');
+    await enter(pair.spare, second, 'Ice Light');
+
+    await expectRefused(pair);
+    await expectRefused(pair, '"Winter Marsh": "Ice Light" by wren_spare and "Frost Sedge" by wren_hallow');
+  });
+
+  it('ignores a canceled Contest that still holds Entries', async () => {
+    const pair = await enterBoth();
+    // A cancel releases the Entries today; an older one could leave them.
+    db.prepare('UPDATE events SET cancelled_at = ? WHERE id = ?').run(at(0), pair.event.id);
+
+    await mergeUsers(pair.spare.username, pair.main.username, { dryRun: false });
+
+    expect(rows('SELECT id FROM users WHERE id = ?', pair.spare.id)).toEqual([]);
+  });
+
+  it('merges two accounts that share a Decided Contest, and keeps both Entries and both Places', async () => {
+    const pair = await enterBoth();
+    close(pair.event);
+    const judge = createUser({ username: 'a_judge', accountType: 'admin' });
+    const announced = await request(app).put(`/api/events/${pair.event.id}/results`).set(authHeader(judge))
+      .send({ placements: [{ place: 1, worldId: pair.mainEntry.id }, { place: 2, worldId: pair.spareEntry.id }] });
+    expect(announced.status).toBe(200);
+
+    await mergeUsers(pair.spare.username, pair.main.username, { dryRun: false });
+
+    expect(rows('SELECT author_id FROM worlds WHERE contest_event_id = ?', pair.event.id))
+      .toEqual([{ author_id: pair.main.id }, { author_id: pair.main.id }]);
+    expect(rows('SELECT place, world_id, author_name FROM event_placements ORDER BY place')).toEqual([
+      { place: 1, world_id: pair.mainEntry.id, author_name: 'wren_hallow' },
+      { place: 2, world_id: pair.spareEntry.id, author_name: 'wren_hallow' }
+    ]);
+  });
+});
+
+describe('an account that changes after the tool looked it up', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  /** Run `change` right after the tool's last lookup by name. */
+  const afterLookup = (change) => {
+    const find = User.findByUsername;
+    let lookups = 0;
+    vi.spyOn(User, 'findByUsername').mockImplementation((name) => {
+      const row = find(name);
+      lookups += 1;
+      if (lookups === 2) change();
+      return row;
+    });
+  };
+
+  it('merges under the kept account’s new name', async () => {
+    const { main, spare } = await seedPair();
+    afterLookup(() => db.prepare("UPDATE users SET username = 'wren_new' WHERE id = ?").run(main.id));
+
+    const summary = await mergeUsers(spare.username, main.username, { dryRun: false });
+
+    expect(summary.into).toBe('wren_new');
+    expect(rows('SELECT author_name FROM event_placements')).toEqual([{ author_name: 'wren_new' }]);
+    expect(rows("SELECT target_username FROM audit_log WHERE action = 'account_merged'"))
+      .toEqual([{ target_username: 'wren_new' }]);
+  });
+
+  it('logs the old account under its new name', async () => {
+    const { main, spare } = await seedPair();
+    afterLookup(() => db.prepare("UPDATE users SET username = 'spare_new' WHERE id = ?").run(spare.id));
+
+    const summary = await mergeUsers(spare.username, main.username, { dryRun: false });
+
+    expect(summary.from).toBe('spare_new');
+    expect(rows("SELECT snippet FROM audit_log WHERE action = 'account_merged'")).toEqual([{ snippet: 'spare_new' }]);
+  });
+
+  it('refuses when the kept account is gone', async () => {
+    const main = createUser({ username: 'wren_hallow' });
+    const spare = createUser({ username: 'wren_spare' });
+    afterLookup(() => db.prepare('DELETE FROM users WHERE id = ?').run(main.id));
+
+    await expect(mergeUsers(spare.username, main.username, { dryRun: false })).rejects.toThrow('no longer exists');
+
+    expect(rows('SELECT id FROM users WHERE id = ?', spare.id)).toHaveLength(1);
   });
 });
