@@ -1995,6 +1995,13 @@ The scheduled task in the Claude desktop app, weekly on Monday at 06:00 local, b
 
 ## Deploy log
 
+- **2026-12-22** — deployed `ad593ed`: Account references, and the Skill use prompt type. Tests: 6047 pass, 113 s
+  wall with other sessions at work (59 s alone). Schema step `placementAuthors` first ran on an in-memory copy of the
+  backup, then linked all 8 Places on boot, with none left. Backup:
+  `backups/pre-deploy-8375927-2026-12-22T21-22-11.666Z.db`, integrity ok; the one from 21:07 is a spare. The Privacy
+  Policy was published with no re-accept: the dry run's `-` lines all matched the git diff, and the write printed
+  `published acceptance_version=9`. No env change. Both units active, `NRestarts=0`, `/api/events/active` 200.
+  Morphie loaded the v3.12.0 help pack with LEAF and reconnected.
 - **2026-12-22** — deployed `8375927`: Event transitions, Listing publish and Listing removal; the manual backup
   and restore commands are gone. Tests: 5923 pass, 74 s wall. Schema step `reportTargetsGone` flags open Reports
   whose target is gone; a read before the deploy counted none. Backup:

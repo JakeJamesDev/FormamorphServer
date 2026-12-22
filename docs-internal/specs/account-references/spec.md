@@ -1,7 +1,7 @@
 # Spec: Account References
 
 Status: done
-Status note: Closed 2026-12-22. Tickets 01–05, last landing 6b80223. Review: no fault in the code; two missing tests added in dab1722, spec text corrected. Gates green on 2026-12-22: 6,047 tests in 57.8 s. Not deployed.
+Status note: Closed 2026-12-22. Tickets 01–05, last landing 6b80223. Review: no fault in the code; two missing tests added in dab1722, spec text corrected. Gates green on 2026-12-22: 6,047 tests in 57.8 s. Deployed 2026-12-22 (`ad593ed`).
 Spec session: account-references — spec
 
 Uses the GLOSSARY.md words **Account reference**, **Erasure**, **Placeholder**, **Podium**, **Place**, **Entry**, **Contest**, **Judging**, **Decided** and **Notice**. Comes from the 2026-12-21 architecture review, candidate 2. The work is on the server only.
