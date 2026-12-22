@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from
 import { createRequire } from 'module';
 import path from 'path';
 import { app, request, db, Event, sweepEvents } from './context.js';
-import { createUser, authHeader, worldPayload, fromItsOwnAddress } from './helpers.js';
+import { createUser, authHeader, worldPayload, fromItsOwnAddress, announceContest } from './helpers.js';
 
 /**
  * Mail and inbox notices pick their language: the account language, then the request language, then
@@ -13,7 +13,6 @@ import { createUser, authHeader, worldPayload, fromItsOwnAddress } from './helpe
 const require = createRequire(import.meta.url);
 const { setMailTransport, resetMailTransport, captureTransport } = require('../src/utils/mail');
 const { setCatalogRoots, resetCatalogRoots, DEFAULT_ROOTS, text } = require('../src/utils/serverText');
-const { announceResults } = require('../src/utils/sweepEvents');
 
 const TEST_ROOT = path.resolve('tests/fixtures/serverLocales');
 
@@ -188,9 +187,9 @@ describe('event notice language', () => {
   it('writes the results in the reader language, place by place', async () => {
     const reader = createUser({ username: name('results') });
     setAccountLanguage(reader, 'qaa');
-    const row = (place, worldName, authorName) => ({ place, world_name: worldName, author_name: authorName });
+    const row = (place, world, author) => ({ place, world, author });
     // No tie here: qaa has no list rules of its own, so a joined place would read in the host's locale.
-    announceResults(contest(), [row(1, 'Sedge Landing', 'ilse'), row(2, 'Fen Gate', 'oren'), row(3, 'Low Ford', 'ash')]);
+    await announceContest(contest(), [row(1, 'Sedge Landing', 'ilse'), row(2, 'Fen Gate', 'oren'), row(3, 'Low Ford', 'ash')]);
 
     const [results] = await inbox(reader);
     expect(results.subject).toBe('QAA Spring Build results');

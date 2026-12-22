@@ -1,5 +1,5 @@
 import { createRequire } from 'module';
-import { db } from './context.js';
+import { app, request, db } from './context.js';
 
 const require = createRequire(import.meta.url);
 const bcrypt = require('bcryptjs');
@@ -8,6 +8,32 @@ const { v4: uuidv4 } = require('uuid');
 
 // bcrypt's cheapest cost. A compare reads the cost from the hash, so sign-in works and costs ~1 ms, not ~60 ms.
 const FIXTURE_HASH_COST = 4;
+
+/**
+ * Enter one world per row in a running contest, close it, and announce that podium through the route.
+ *
+ * @param {Object} event - A running contest
+ * @param {Array<Object>} rows - `{ place, world, author }`, in the order a shared place reads
+ */
+export async function announceContest(event, rows) {
+  const placements = [];
+
+  for (const [index, { place, world, author }] of rows.entries()) {
+    const published = await request(app).post('/api/worlds')
+      .set(authHeader(createUser({ username: author })))
+      .send(worldPayload({ name: world, contestEventId: event.id }));
+    const worldId = published.body.data.id;
+    // Publish time orders a shared place, and two publishes can land in one millisecond.
+    db.prepare('UPDATE worlds SET created_at = ? WHERE id = ?').run(new Date(index).toISOString(), worldId);
+    placements.push({ place, worldId });
+  }
+
+  db.prepare('UPDATE events SET ends_at = ? WHERE id = ?').run(new Date(Date.now() - 60000).toISOString(), event.id);
+  const judge = createUser({ username: `judge-${uuidv4().slice(0, 8)}`, accountType: 'admin' });
+  const announced = await request(app).put(`/api/events/${event.id}/results`)
+    .set(authHeader(judge)).send({ placements });
+  if (announced.status !== 200) throw new Error(`Announce answered ${announced.status}: ${announced.body.error}`);
+}
 
 /**
  * Load a module again, as a new process would, and keep the database it shares.

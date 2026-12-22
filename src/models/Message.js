@@ -43,10 +43,12 @@ const VISIBLE_WHERE = `
   )
 `;
 
-// Pinned messages sit above the ordinary stream; within each group the newest comes first. `id` breaks
-// same-second ties so a page can't repeat or skip a row.
+// Times have no fraction of a second, so the order of writing (`rowid`) breaks a tie.
+const NEWEST_FIRST = 'datetime(m.created_at) DESC, m.rowid DESC';
+
+// Pinned messages sit above the ordinary stream; within each group the newest comes first.
 const INBOX_ORDER = `
-  ORDER BY (CASE WHEN m.scope = 'pinned' THEN 0 ELSE 1 END), datetime(m.created_at) DESC, m.id ASC
+  ORDER BY (CASE WHEN m.scope = 'pinned' THEN 0 ELSE 1 END), ${NEWEST_FIRST}
 `;
 
 // `users u` joins on the caller so the broadcast rule can read their signup date; `su` resolves the
@@ -378,7 +380,7 @@ const Message = {
     const messages = db.prepare(`
       ${SENT_SELECT}
       ${filter}
-      ORDER BY datetime(m.created_at) DESC, m.id ASC
+      ORDER BY ${NEWEST_FIRST}
       LIMIT @limit OFFSET @offset
     `).all(params);
 

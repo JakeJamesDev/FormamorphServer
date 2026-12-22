@@ -4,7 +4,7 @@ const User = require('../models/User');
 const AuditLog = require('../models/AuditLog');
 const { isStaff } = require('../config/roles');
 const { isApproved } = require('../config/listingReview');
-const { sweepEvents, announceResults: postResultsBroadcast } = require('../utils/sweepEvents');
+const { sweepEvents } = require('../utils/sweepEvents');
 const EventTransitions = require('../models/EventTransitions');
 const { saveEventPoster, deleteEventPoster } = require('../utils/fileStorage');
 const { SUBJECT_MAX, BODY_MAX, byPlace } = require('../utils/eventBroadcasts');
@@ -737,27 +737,13 @@ const changeSnippet = ({ row, was, now }) => (now === null
  */
 exports.announceResults = async (req, res, next) => {
   try {
-    const event = Event.findById(req.params.id);
-    if (!event) return res.status(404).json({ success: false, error: 'Event not found' });
-
-    if (event.type !== 'contest') {
-      return res.status(400).json({ success: false, error: 'Only a contest has results' });
-    }
-
-    if (event.results_announced_at) {
-      return res.status(409).json({ success: false, error: 'That contest has already announced its results' });
-    }
-
-    const { placements: podium, refusal } = readPodium(event, req.body, req.user);
+    const { event, placements, refusal } = EventTransitions.announce(
+      req.params.id,
+      (contest) => readPodium(contest, req.body, req.user)
+    );
     if (refusal) return res.status(refusal.status).json({ success: false, error: refusal.error });
 
-    // Stored before the notice is written, because the notice is written from the store — which is what
-    // makes the announcement and the archive say the same thing forever.
-    const placements = Event.setPlacements(event.id, podium);
-    const stamped = Event.announceResults(event.id);
-    const announced = postResultsBroadcast(stamped, placements);
-
-    const gold = World.findById(podium[0].worldId);
+    const gold = World.findById(placements[0].world_id);
 
     AuditLog.tryRecord({
       action: 'results_announced',
@@ -768,7 +754,7 @@ exports.announceResults = async (req, res, next) => {
       snippet: podiumSnippet(placements)
     });
 
-    res.status(200).json({ success: true, data: toDto(announced || stamped, placements) });
+    res.status(200).json({ success: true, data: toDto(event, placements) });
   } catch (error) {
     next(error);
   }

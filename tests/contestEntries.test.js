@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { createRequire } from 'module';
-import { app, request, db, Event } from './context.js';
+import { app, request, db, Event, sweepEvents } from './context.js';
 import { createUser, authHeader, worldPayload } from './helpers.js';
 
 const require = createRequire(import.meta.url);
@@ -669,6 +669,8 @@ describe('announcing a contest’s results', () => {
     const { event, entrants, ids } = await judgeableThree();
     publishedAt(ids[0], '2025-11-01T00:00:00.000Z');
     publishedAt(ids[1], '2025-11-02T00:00:00.000Z');
+    // Any read of the Events sweeps first, so the start and closing Notices are already out.
+    await sweepEvents();
     const posted = broadcasts().length;
 
     await announce(event, sharedPodium([1, 1, 2], ids), staffUser('admin'));

@@ -767,6 +767,21 @@ describe('inbox ordering', () => {
 
     expect(res.body.data.map((m) => m.subject)).toEqual(['New rule', 'Old rule', 'Announcement']);
   });
+
+  // Several rows, because an order on the random ID could pass by chance with two.
+  it('lists messages of one second newest first, in the inbox and the sent list', async () => {
+    const root = admin();
+    const user = createUser({ username: 'reader', createdAt: '2025-01-01 00:00:00' });
+    const written = ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th'];
+    for (const subject of written) {
+      const sent = await send(root, compose({ subject, broadcast: true }));
+      backdate(sent.body.data[0].id, '2026-01-01 00:00:00');
+    }
+
+    const newestFirst = [...written].reverse();
+    expect((await inbox(user)).body.data.map((m) => m.subject)).toEqual(newestFirst);
+    expect((await sentList(root)).body.data.map((m) => m.subject)).toEqual(newestFirst);
+  });
 });
 
 describe('PUT /api/messages/sent/:id', () => {

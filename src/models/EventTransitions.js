@@ -1,12 +1,14 @@
 const db = require('../config/db');
 const Event = require('./Event');
 const Message = require('./Message');
-const { startBroadcast, endBroadcast, cancelBroadcast } = require('../utils/eventBroadcasts');
+const { startBroadcast, endBroadcast, cancelBroadcast, podiumBroadcast } = require('../utils/eventBroadcasts');
 
 /**
- * Event transitions: start, end and cancel. Each one is a single immediate transaction that reads the
- * Event again, takes the time once, checks the state, then writes. A failure leaves nothing behind.
+ * Event transitions: start, end, cancel and announce. Each one is a single immediate transaction that reads
+ * the Event again, takes the time once, checks the state, then writes. A failure leaves nothing behind.
  */
+
+const refuse = (status, error) => ({ refusal: { status, error } });
 
 /** Post a Notice as the Event's creator, from the team, so staff can edit and recall it. */
 const post = (event, fields) => Message.create({
@@ -56,7 +58,6 @@ const end = db.transaction((id, now) => {
 const cancel = db.transaction((id) => {
   const now = new Date().toISOString();
   const event = Event.findById(id, now);
-  const refuse = (status, error) => ({ refusal: { status, error } });
 
   if (!event) return refuse(404, 'Event not found');
 
@@ -82,6 +83,41 @@ const cancel = db.transaction((id) => {
   Event.clearEntries(id);
 
   return { event: Event.findById(id, now), changed: true };
+}).immediate;
+
+/**
+ * Store a Contest's Podium, stamp it Decided and post the results Notice.
+ *
+ * A Contest that no sweep has reached gets its owed start and end first, so the Notices read in order.
+ *
+ * @param {string} id - Event ID
+ * @param {Function} checkPodium - Takes the Event; returns `{ placements }` or `{ refusal }`
+ * @returns {{ event: Object, placements: Array<Object> }|{ refusal: { status: number, error: string } }}
+ */
+const announce = db.transaction((id, checkPodium) => {
+  const now = new Date().toISOString();
+  const event = Event.findById(id, now);
+
+  if (!event) return refuse(404, 'Event not found');
+  if (event.type !== 'contest') return refuse(400, 'Only a contest has results');
+  if (event.results_announced_at) return refuse(409, 'That contest has already announced its results');
+  if (event.cancelled_at) return refuse(409, 'That contest was canceled, so it has no results to announce');
+  if (event.state !== 'ended') {
+    return refuse(409, 'That contest has not ended yet, so its results cannot be announced');
+  }
+
+  const podium = checkPodium(event);
+  if (podium.refusal) return podium;
+
+  start(id, now);
+  end(id, now);
+
+  // Stored before the Notice, because the Notice is written from the stored rows.
+  const placements = Event.setPlacements(id, podium.placements);
+  const stamped = Event.announceResults(id, now);
+  const message = post(stamped, podiumBroadcast(stamped, placements));
+
+  return { event: Event.setMessageId(id, 'results_message_id', message.id), placements };
 }).immediate;
 
 /**
@@ -119,4 +155,4 @@ const sweep = async (now = undefined) => {
   return moved;
 };
 
-module.exports = { sweep, cancel };
+module.exports = { sweep, cancel, announce };

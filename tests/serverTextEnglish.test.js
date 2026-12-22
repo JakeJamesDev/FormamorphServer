@@ -1,13 +1,12 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { createRequire } from 'module';
 import { app, request, db, Event, sweepEvents } from './context.js';
-import { createUser, authHeader, worldPayload, fromItsOwnAddress } from './helpers.js';
+import { createUser, authHeader, worldPayload, fromItsOwnAddress, announceContest } from './helpers.js';
 
 /** English mail and notice text, pinned byte for byte. */
 
 const require = createRequire(import.meta.url);
 const { setMailTransport, resetMailTransport, captureTransport } = require('../src/utils/mail');
-const { announceResults } = require('../src/utils/sweepEvents');
 const { SITE_URL } = require('../src/config/mail');
 
 let mail;
@@ -155,10 +154,9 @@ describe('English event notices', () => {
 
   it('writes the results notice', async () => {
     const user = reader();
-    const event = contest();
-    const row = (place, worldName, authorName) => ({ place, world_name: worldName, author_name: authorName });
+    const row = (place, world, author) => ({ place, world, author });
 
-    announceResults(event, [
+    await announceContest(contest(), [
       row(1, 'Sedge Landing', 'ilse'),
       row(2, 'Fen Gate', 'oren'),
       row(2, 'Reed Hall', 'mara'),

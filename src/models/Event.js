@@ -333,7 +333,7 @@ const Event = {
   },
 
   /**
-   * Stamp a contest as having announced its results. Written once — a second announce is refused at the route.
+   * Stamp a contest as having announced its results. Written once — `EventTransitions.announce` refuses a second one.
    *
    * The stamp is what makes a contest decided, rather than any one place existing: that is what lets an
    * announced podium be edited afterwards without the contest un-deciding in between.

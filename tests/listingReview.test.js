@@ -270,6 +270,7 @@ describe('a pending contest entry', () => {
       .send({ placements: [{ place: 1, worldId: id }] });
 
     expect(res.status).toBe(409);
+    expect(res.body.error).toBe('An entry waiting for review cannot place. Approve it first.');
   });
 });
 

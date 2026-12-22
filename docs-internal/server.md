@@ -987,16 +987,17 @@ the Mascot script (`npm run publish-supporter`) both use it. They check permissi
 
 ## Event transitions
 
-`src/models/EventTransitions.js` starts, ends and cancels **Events**. Each transition is one transaction: it saves
-everything, or nothing. Announcing results and editing still live in the Event routes.
+`src/models/EventTransitions.js` starts, ends and cancels **Events**, and announces a **Contest**'s results. Each
+transition is one transaction: it saves everything, or nothing. Editing still lives in the Event routes.
 
 | Transition | What it saves |
 |---|---|
 | ▶️ **Start** | Posts the pinned **Notice** and records it. |
 | ⏹️ **End** | Takes the pinned Notice down. For a **Contest** it also posts the closing Notice. |
 | 🚫 **Cancel** | Stores the cancel, takes the pinned Notice down, posts the cancel Notice and releases the **Entries**. An Event with no start Notice posts nothing. |
+| 🏆 **Announce** | Stores the **Podium** and the time, and posts the results Notice. It runs an owed start and end first. |
 
-**Sweep.** Start and end run only from the sweep: at boot, every hour, before the Event read routes, and on create.
+**Sweep.** Start and end run from the sweep, and from an announce that finds them owed. The sweep runs at boot, every hour, before the Event read routes, and on create.
 A start or end that fails is logged with the Event's ID, and the next sweep tries it again. The other Events still run.
 An Event whose start failed doesn't end until it has started.
 
@@ -1009,6 +1010,18 @@ An Event whose start failed doesn't end until it has started.
 | **Decided** Contest | ⛔ `409` |
 | Ended announcement | ⛔ `409` |
 | A write fails | 💥 `500`. Nothing changed, so a second Cancel works. |
+
+**Announce** checks the Contest's state first, then the Podium:
+
+| Contest | Answer |
+|---|---|
+| In **Judging** | ✅ `200` |
+| Scheduled or running | ⛔ `409`, "not ended yet" |
+| Canceled | ⛔ `409`, "was canceled" |
+| **Decided** | ⛔ `409`, "already announced" |
+| A write fails | 💥 `500`. The Contest stays in Judging with no Podium, so a second Announce works. |
+
+Notices of one second list the newest first, so the results read above the closing Notice.
 
 ## Listing edits
 

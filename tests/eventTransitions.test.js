@@ -3,7 +3,7 @@ import { app, request, db, Event, sweepEvents } from './context.js';
 import { createUser, authHeader, worldPayload } from './helpers.js';
 
 /**
- * Start, end and cancel each happen whole or not at all. A step is made to fail with a temporary trigger on
+ * Start, end, cancel and announce each happen whole or not at all. A step is made to fail with a temporary trigger on
  * its write, which is then removed to show that a retry works.
  */
 
@@ -232,6 +232,163 @@ describe('a cancel that fails', () => {
     expect(await subjects(player)).toEqual(['Build-off has been cancelled']);
     expect(entryOf(worldId)).toBeNull();
     expect(cancelLines()).toBe(1);
+  });
+});
+
+const announce = (event, placements, actor = admin()) =>
+  request(app).put(`/api/events/${event.id}/results`).set(authHeader(actor)).send({ placements });
+
+const gold = (worldId) => [{ place: 1, worldId }];
+
+const announceLines = () => db.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'results_announced'").get().n;
+
+const RESULTS = 'Build-off — the results';
+
+/** A running contest with one Entry, and its author's try at an edit, which the Entry lock refuses. */
+const entered = async () => {
+  const event = makeEvent();
+  const author = createUser({ username: name('author') });
+  const published = await request(app).post('/api/worlds').set(authHeader(author))
+    .send(worldPayload({ contestEventId: event.id }));
+  const worldId = published.body.data.id;
+  const edit = () => request(app).put(`/api/worlds/${worldId}`).set(authHeader(author)).send({ name: 'Rewritten' });
+  return { event, worldId, edit };
+};
+
+const decidedBy = (id) => ({
+  event: Event.findById(id),
+  podium: Event.placements(id),
+  notices: notices(),
+  lines: announceLines()
+});
+
+describe('announce, by state', () => {
+  it.each([
+    ['running', WINDOWS.active],
+    ['scheduled', WINDOWS.scheduled]
+  ])('answers 409 for a %s Contest and stores nothing', async (label, window) => {
+    const { event, worldId } = await entered();
+    db.prepare('UPDATE events SET starts_at = ?, ends_at = ? WHERE id = ?')
+      .run(window.startsAt, window.endsAt, event.id);
+    await sweepEvents();
+    const before = decidedBy(event.id);
+
+    const response = await announce(event, gold(worldId));
+
+    expect(response.status).toBe(409);
+    expect(response.body.error).toBe('That contest has not ended yet, so its results cannot be announced');
+    expect(decidedBy(event.id)).toEqual(before);
+  });
+
+  it('answers 409 for a canceled Contest, with its own text, and stores nothing', async () => {
+    const { event, worldId } = await entered();
+    await sweepEvents();
+    await cancel(event);
+    endNow(event);
+    const before = decidedBy(event.id);
+
+    const response = await announce(event, gold(worldId));
+
+    expect(response.status).toBe(409);
+    expect(response.body.error).toBe('That contest was canceled, so it has no results to announce');
+    expect(decidedBy(event.id)).toEqual(before);
+  });
+
+  it('answers 409 for a Decided Contest, with its own text, and stores nothing more', async () => {
+    const { event, worldId } = await entered();
+    endNow(event);
+    expect((await announce(event, gold(worldId))).status).toBe(200);
+    const before = decidedBy(event.id);
+
+    const response = await announce(event, gold(worldId));
+
+    expect(response.status).toBe(409);
+    expect(response.body.error).toBe('That contest has already announced its results');
+    expect(decidedBy(event.id)).toEqual(before);
+  });
+
+  // A Contest decided and canceled before cancel refused Decided ones.
+  it('gives a Decided Contest its own text even when it is also canceled', async () => {
+    const { event, worldId } = await entered();
+    Event.cancel(event.id);
+    Event.announceResults(event.id);
+
+    const response = await announce(event, gold(worldId));
+
+    expect(response.status).toBe(409);
+    expect(response.body.error).toBe('That contest has already announced its results');
+  });
+
+  it('leaves a refused early Contest open to Entries, which lock at its end', async () => {
+    const { event, worldId, edit } = await entered();
+    expect((await announce(event, gold(worldId))).status).toBe(409);
+
+    await enter(event);
+    endNow(event);
+
+    expect((await edit()).status).toBe(409);
+  });
+});
+
+describe('an announce that fails', () => {
+  it('leaves the Contest in Judging with locked Entries, and the retry posts one Notice', async () => {
+    quietErrors();
+    const { event, worldId, edit } = await entered();
+    await sweepEvents();
+    endNow(event);
+    await sweepEvents();
+    breakWrite(`INSERT ON messages WHEN NEW.subject = '${RESULTS}'`);
+    const before = decidedBy(event.id);
+
+    const failed = await announce(event, gold(worldId));
+
+    expect(failed.status).toBe(500);
+    expect(decidedBy(event.id)).toEqual(before);
+    expect(Event.findById(event.id)).toMatchObject({ state: 'ended', results_announced_at: null });
+    expect((await edit()).status).toBe(409);
+
+    repair();
+    const retried = await announce(event, gold(worldId));
+
+    expect(retried.status).toBe(200);
+    expect(notices().filter((notice) => notice.subject === RESULTS)).toHaveLength(1);
+    expect(announceLines()).toBe(1);
+  });
+});
+
+describe('announce on a closed Contest no sweep has reached', () => {
+  it('posts the owed Notices with the results above the closing one', async () => {
+    const player = reader();
+    const { event, worldId } = await entered();
+    endNow(event);
+
+    const response = await announce(event, gold(worldId));
+
+    expect(response.status).toBe(200);
+    expect(await subjects(player)).toEqual([RESULTS, 'Build-off has closed']);
+    expect(notices()).toEqual([
+      { subject: 'Build-off', recalled_at: expect.any(String) },
+      { subject: 'Build-off has closed', recalled_at: null },
+      { subject: RESULTS, recalled_at: null }
+    ]);
+
+    expect(await sweepEvents()).toEqual({ started: 0, ended: 0 });
+    expect(notices()).toHaveLength(3);
+  });
+
+  it.each([
+    ['a body with no first place', () => [], 400, 'First place is required'],
+    ['a listing that is no Entry', () => gold('no-such-world'), 404, 'World not found']
+  ])('posts nothing for %s', async (label, placements, status, error) => {
+    const { event } = await entered();
+    endNow(event);
+
+    const response = await announce(event, placements());
+
+    expect(response.status).toBe(status);
+    expect(response.body.error).toBe(error);
+    expect(notices()).toEqual([]);
+    expect(Event.findById(event.id).start_message_id).toBeNull();
   });
 });
 
