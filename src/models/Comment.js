@@ -218,6 +218,7 @@ const Comment = {
 
   /**
    * Delete a comment, whoever asked. Its listing's count and its open Reports change in the same transaction.
+   * Immediate, so it waits for the Discord bot's write lock instead of failing.
    * @param {string} id - Comment ID
    * @returns {boolean} True if comment was deleted successfully
    */
@@ -234,7 +235,7 @@ const Comment = {
     Report.flagTargetGone('comment', id);
 
     return true;
-  }),
+  }).immediate,
 
   /**
    * Check if a user is the author of a comment

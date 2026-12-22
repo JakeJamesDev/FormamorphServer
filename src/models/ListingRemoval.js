@@ -33,8 +33,6 @@ const removeRow = (id) => {
  *   pending updates' files as `{ listingId, fileName }`. A listing that was already gone is in neither.
  */
 const removeRows = db.transaction((ids) => {
-  // Immediate, because it reads before it writes: a deferred transaction fails at once, with no busy timeout,
-  // when the Discord bot holds the write lock. Inside a caller's transaction it is a savepoint either way.
   const removed = ids.map(removeRow).filter(Boolean);
 
   return {
@@ -44,6 +42,7 @@ const removeRows = db.transaction((ids) => {
       .filter(Boolean)
       .map((fileName) => ({ listingId: row.id, fileName })))
   };
+  // Immediate, so it waits for the Discord bot's write lock instead of failing. A nested call is a savepoint.
 }).immediate;
 
 const removeFile = async (remove, listingId, fileName) => {

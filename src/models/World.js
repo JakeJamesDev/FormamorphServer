@@ -1014,7 +1014,7 @@ const World = {
   },
 
   /**
-   * Every quarantined listing whose deadline has passed, with its author's name for the log entry.
+   * Every quarantined listing whose deadline has passed.
    *
    * @param {string} [now] - The instant to compare against, for tests
    * @returns {Array<Object>} The rows due for deletion
@@ -1022,7 +1022,7 @@ const World = {
   expiredQuarantines: (now = new Date().toISOString()) => db.prepare(EXPIRED_QUARANTINES).all(now),
 
   /**
-   * One listing as `expiredQuarantines` reads it.
+   * One listing as `expiredQuarantines` reads it, with its author's name for the log entry.
    *
    * @param {string} id - World ID
    * @param {string} [now] - The instant to compare against, for tests
