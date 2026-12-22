@@ -167,6 +167,20 @@ const deleteWorldContent = async (fileName) => {
   }
 };
 
+// Write a file under a name its caller just made. Nobody else knows the name yet, so a failed write deletes
+// its own partial file.
+const writeNewFile = async (directory, fileName, data, noun) => {
+  const filePath = path.join(directory, fileName);
+  try {
+    await fs.promises.writeFile(filePath, data);
+  } catch (error) {
+    await deleteStoredOrThrow(filePath).catch((deleteError) => {
+      console.error(`Could not delete the partial ${noun} ${fileName}:`, deleteError);
+    });
+    throw error;
+  }
+};
+
 /**
  * Save an uploaded image under a fresh UUID filename, returning that filename.
  *
@@ -210,16 +224,7 @@ const saveImageAsset = async (base64Image, { directory, allowedTypes, maxBytes, 
     }
 
     const filename = `${uuidv4()}.${extension}`;
-    const filePath = path.join(directory, filename);
-    try {
-      await fs.promises.writeFile(filePath, imageData);
-    } catch (error) {
-      // Only this function knows the name, so it deletes its own partial file.
-      await deleteStoredOrThrow(filePath).catch((deleteError) => {
-        console.error(`Could not delete the partial ${noun} ${filename}:`, deleteError);
-      });
-      throw error;
-    }
+    await writeNewFile(directory, filename, imageData, noun);
 
     return filename;
   } catch (error) {
@@ -362,7 +367,7 @@ const savePendingContent = async (content) => {
   }
 
   const fileName = `${uuidv4()}.json`;
-  await fs.promises.writeFile(path.join(pendingStorageDir, fileName), contentString);
+  await writeNewFile(pendingStorageDir, fileName, contentString, 'pending content');
   return fileName;
 };
 

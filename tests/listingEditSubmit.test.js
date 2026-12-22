@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 import { createRequire } from 'module';
@@ -168,6 +168,36 @@ describe('a live edit whose content cannot move', () => {
       expect(filesIn()).toEqual(files);
     } finally {
       fs.rmdirSync(liveContent);
+    }
+  });
+});
+
+describe('a live edit whose content cannot be written', () => {
+  it('answers 500 and leaves the listing and its files as they were', async () => {
+    await setReview(false);
+    const author = person('author');
+    const id = (await publish(author, { name: 'Sedge Landing' })).body.data.id;
+    const before = rowOf(id);
+    const files = filesIn();
+    const { writeFile } = fs.promises;
+    let partial = null;
+    // Stores half of the content, then fails as a full disk does.
+    const write = vi.spyOn(fs.promises, 'writeFile').mockImplementation(async (file, data) => {
+      if (!String(file).endsWith('.json')) return writeFile(file, data);
+      await writeFile(file, data.slice(0, data.length / 2));
+      partial = file;
+      throw new Error('ENOSPC');
+    });
+
+    try {
+      const res = await edit(id, author, { name: 'Redux', thumbnail: OTHER_PNG, contentData: contentFor('Redux') });
+
+      expect(res.status).toBe(500);
+      expect(path.dirname(partial)).toBe(paths.PENDING_DIR);
+      expect(rowOf(id)).toEqual(before);
+      expect(filesIn()).toEqual(files);
+    } finally {
+      write.mockRestore();
     }
   });
 });
