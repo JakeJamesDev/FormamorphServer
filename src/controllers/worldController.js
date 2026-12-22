@@ -6,15 +6,7 @@ const { saveWorldContent, saveThumbnail, getThumbnailBase64 } = require('../util
 const { DEFAULT_KIND, rulesFor } = require('../config/kinds');
 const { kindFromQuery } = require('../utils/kindQuery');
 const { placeholderFor } = require('../config/placeholderThumbnails');
-const { contentSizeError } = require('../utils/contentSize');
 const { CONTENT_SIZE_HEADER } = require('../config/contentSizeHeader');
-const { readVrmLicenseMeta, licenseGate, normalizeVrmLicense } = require('../utils/vrmLicenseGate');
-const {
-  isBundledWorld,
-  BUNDLED_WORLD_ERROR,
-  isDefaultAvatar,
-  DEFAULT_AVATAR_ERROR,
-} = require('../utils/bundledFingerprint');
 const { v4: uuidv4 } = require('uuid');
 const AuditLog = require('../models/AuditLog');
 const { approveOnRelease } = require('./reviewController');
@@ -39,8 +31,7 @@ const { NETWORK_KIND } = require('../config/networkKind');
 const { networkClassifier } = require('../utils/networkClassifier');
 const { likesMarkers } = require('../utils/likesMarker');
 const { avatarUrlFor } = require('../utils/avatarUrl');
-const { modelList } = require('../utils/modelList');
-const { appVersionOf } = require('../utils/appVersion');
+const { checkContent } = require('../utils/contentChecks');
 const Dependency = require('../models/Dependency');
 const Compatibility = require('../models/Compatibility');
 const { judgingContest, contestLockedBody } = require('../utils/judgingContest');
@@ -58,7 +49,6 @@ const { processForAccount, clearListingCache } = require('../utils/supporterProc
 const { createSupporterListing } = require('../utils/supporterListing');
 const { isSupporterOnlyNow, readEndDate, TIMED_KINDS } = require('../utils/supporterWindow');
 const { linkedImageRefusal } = require('../utils/linkedImages');
-const { formatOf } = require('../utils/contentFormat');
 const { refuseNewer } = require('../utils/formatGate');
 const { readPendingContent } = require('../utils/fileStorage');
 const {
@@ -212,60 +202,6 @@ const anonymousResult = (worldId, removed) => ({
 
 /** How much the author's first update buys them. Deliberately the same as the default quarantine. */
 const EXTENSION_DAYS = DEFAULT_QUARANTINE_DAYS;
-
-/**
- * Read a prompt's models off a publish body, as an error string or the cleaned list.
- *
- * A kind that has no models ignores the field. On an update an absent field keeps the stored list, which
- * already holds at least one.
- *
- * @param {Object} body - The request body
- * @param {Object} rules - The kind's rules
- * @param {boolean} required - Whether the body must carry the field
- * @returns {{models?: string[], error?: string}} Undefined `models` when there is nothing to write
- */
-function modelsField(body, rules, required) {
-  if (!rules.requiresModels) return {};
-  if (body.models === undefined && !required) return {};
-
-  const { models, error } = modelList(body.models ?? []);
-  if (error) return { error };
-  if (models.length === 0) return { error: `A ${rules.label.toLowerCase()} must name at least one model it works with` };
-  return { models };
-}
-
-/**
- * Read an Avatar publish's file once, for the default Avatar check, the gate, and the terms a reader is shown.
- *
- * This is the only kind whose content the server parses. `contentData.vrm` is a data URL of the file's own
- * bytes; the client-sent `contentData.license` is never read here — it is stored verbatim for readers of
- * the content, but both the verdict and the displayed terms are re-derived from the file itself, so a
- * client cannot claim a license the file does not carry.
- *
- * One parse rather than two: an Avatar's bytes run to tens of megabytes, and decoding them twice per
- * publish would be the most expensive thing the route does.
- *
- * @param {Object} contentData - The publish body's content
- * @returns {{error?: Object, license?: Object}} A refusal to return, or the license to store
- */
-function readModelContent(contentData) {
-  if (!contentData) return {};
-
-  const dataUrl = contentData.vrm;
-  const match = typeof dataUrl === 'string' && dataUrl.match(/^data:[^;,]*;base64,(.+)$/);
-  if (!match) return { error: { error: 'Avatar content must include a vrm data URL' } };
-
-  const bytes = Buffer.from(match[1], 'base64');
-  if (isDefaultAvatar(bytes)) return { error: { error: DEFAULT_AVATAR_ERROR } };
-
-  const meta = readVrmLicenseMeta(bytes);
-  const { allowed, failedRequirements } = licenseGate(meta);
-  if (!allowed) {
-    return { error: { error: 'That Avatar does not have a Permissive License', failedRequirements } };
-  }
-
-  return { license: normalizeVrmLicense(meta) };
-}
 
 /**
  * Decide whether a publish may carry the contest entry it asked for.
@@ -708,50 +644,17 @@ exports.createWorld = async (req, res, next) => {
       }
     }
 
-    // Extract tags from contentData.worldOverview (preferred), then worldOverview, then a direct tags field
-    let tags;
-    if (contentData && contentData.worldOverview && contentData.worldOverview.tags !== undefined) {
-      tags = contentData.worldOverview.tags;
-    } else if (req.body.worldOverview && req.body.worldOverview.tags !== undefined) {
-      tags = req.body.worldOverview.tags;
-    } else if (req.body.tags !== undefined) {
-      tags = req.body.tags;
-    }
-
     // Validate required fields
     if (!name || !contentData) {
       return res.status(400).json({ success: false, message: 'Name and content data are required' });
     }
 
-    // Size is capped per kind: a world may legitimately carry 100MB of base64 art, a lorebook may not.
-    const tooLarge = contentSizeError(contentData, rules);
-    if (tooLarge) {
-      return res.status(400).json({ success: false, error: tooLarge });
-    }
-
-    const { models, error: modelsError } = modelsField(req.body, rules, true);
-    if (modelsError) {
-      return res.status(400).json({ success: false, error: modelsError });
-    }
-
-    // After the size cap, so the one pass over the content is over bounded content.
-    if (kind === 'world' && isBundledWorld(contentData)) {
-      return res.status(400).json({ success: false, error: BUNDLED_WORLD_ERROR });
-    }
-
-    const linkedImages = supporterOnly && kind === 'world' ? linkedImageRefusal(contentData) : null;
-    if (linkedImages) return res.status(400).json(linkedImages);
-
-    // Held from the gate's own parse, so the terms a reader is shown are stored without decoding the
-    // file a second time.
-    let modelLicense = null;
-    if (kind === 'model') {
-      const { error: gateError, license } = readModelContent(contentData);
-      if (gateError) {
-        return res.status(400).json({ success: false, ...gateError });
-      }
-      modelLicense = license;
-    }
+    const checked = checkContent({
+      contentData, kind, supporterOnly, models: req.body.models,
+      worldOverview: req.body.worldOverview, tags: req.body.tags, publishing: true
+    });
+    if (checked.refusal) return res.status(checked.refusal.status).json(checked.refusal.body);
+    const { fields } = checked;
 
     const linked = linkedContentFields(req.body, { id: null, kind }, req.user);
     if (linked.refusal) {
@@ -779,14 +682,14 @@ exports.createWorld = async (req, res, next) => {
         // which avoids a table rebuild on a live database just to relax the constraint.
         description: description || '',
         author_id: req.user.id,
-        tags,
+        tags: fields.tags,
         kind,
-        model_license: modelLicense ? JSON.stringify(modelLicense) : null,
+        model_license: fields.modelLicense ?? null,
         contest_event_id: contestEventId || null,
         visibility: linked.visibility,
-        models,
-        app_version: rules.stampsAppVersion ? appVersionOf(contentData) : null,
-        format: formatOf(kind, contentData),
+        models: fields.models,
+        app_version: fields.appVersion ?? null,
+        format: fields.format,
         placeholder: !thumbnail && Boolean(rules.flagsPlaceholder),
         ...submission.columns
       };
@@ -908,46 +811,16 @@ exports.updateWorld = async (req, res, next) => {
       });
     }
 
-    // Same ceiling as create: the cap belongs to the row, not to the path that wrote it.
-    const tooLarge = contentSizeError(contentData, rulesFor(kind));
-    if (tooLarge) {
-      return res.status(400).json({ success: false, error: tooLarge });
-    }
-
-    const { models, error: modelsError } = modelsField(req.body, rulesFor(kind), false);
-    if (modelsError) {
-      return res.status(400).json({ success: false, error: modelsError });
-    }
-
-    if (kind === 'world' && isBundledWorld(contentData)) {
-      return res.status(400).json({ success: false, error: BUNDLED_WORLD_ERROR });
-    }
-
-    const linkedImages = isSupporterOnlyNow(world) && kind === 'world' && contentData ? linkedImageRefusal(contentData) : null;
-    if (linkedImages) return res.status(400).json(linkedImages);
-
-    let modelLicense = null;
-    if (kind === 'model' && contentData) {
-      const { error: gateError, license } = readModelContent(contentData);
-      if (gateError) {
-        return res.status(400).json({ success: false, ...gateError });
-      }
-      modelLicense = license;
-    }
+    const checked = checkContent({
+      contentData, kind, supporterOnly: isSupporterOnlyNow(world), models: req.body.models,
+      worldOverview: req.body.worldOverview, tags: req.body.tags, publishing: false
+    });
+    if (checked.refusal) return res.status(checked.refusal.status).json(checked.refusal.body);
+    const { tags, models, modelLicense, appVersion, format } = checked.fields;
 
     const linked = linkedContentFields(req.body, world, req.user);
     if (linked.refusal) {
       return res.status(linked.refusal.status).json(linked.refusal.body);
-    }
-
-    // Extract tags from contentData.worldOverview (preferred), then worldOverview, then a direct tags field
-    let tags;
-    if (req.body.contentData && req.body.contentData.worldOverview && req.body.contentData.worldOverview.tags !== undefined) {
-      tags = req.body.contentData.worldOverview.tags;
-    } else if (req.body.worldOverview && req.body.worldOverview.tags !== undefined) {
-      tags = req.body.worldOverview.tags;
-    } else if (req.body.tags !== undefined) {
-      tags = req.body.tags;
     }
 
     // Prepare update data
@@ -957,10 +830,10 @@ exports.updateWorld = async (req, res, next) => {
     if (tags !== undefined) updateData.tags = tags; // Include tags if provided
     // Re-derived from the replacement file, so a re-export's terms replace the ones on screen. An update
     // that sends no content leaves the stored terms alone, because the file behind them has not changed.
-    if (modelLicense) updateData.model_license = JSON.stringify(modelLicense);
+    if (modelLicense) updateData.model_license = modelLicense;
     if (models) updateData.models = JSON.stringify(models);
-    if (rulesFor(kind).stampsAppVersion && contentData) updateData.app_version = appVersionOf(contentData);
-    if (contentData) updateData.format = formatOf(kind, contentData);
+    if (appVersion !== undefined) updateData.app_version = appVersion;
+    if (format !== undefined) updateData.format = format;
 
     // Submit decides hold or apply from its own fresh read, after the files are staged.
     try {

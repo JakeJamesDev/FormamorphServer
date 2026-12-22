@@ -3,13 +3,10 @@ const { v4: uuidv4 } = require('uuid');
 const World = require('../models/World');
 const User = require('../models/User');
 const { isAdmin } = require('../config/roles');
-const { rulesFor } = require('../config/kinds');
 const { MODERATION_STATES } = require('../config/listingReview');
-const { appVersionOf } = require('./appVersion');
-const { contentSizeError } = require('./contentSize');
+const { checkContent } = require('./contentChecks');
 const { saveWorldContent, saveThumbnail, deleteThumbnail } = require('./fileStorage');
 const { createSupporterListing } = require('./supporterListing');
-const { formatOf } = require('./contentFormat');
 
 const KIND = 'mascot';
 
@@ -78,9 +75,8 @@ async function publishSupporter({ card: cardBytes, thumbnail, author, name, desc
   const listingName = (name || card.name || '').trim();
   if (!listingName) throw new Error('The card has no name. Pass --name.');
 
-  const rules = rulesFor(KIND);
-  const tooLarge = contentSizeError(card, rules);
-  if (tooLarge) throw new Error(tooLarge);
+  const checked = checkContent({ contentData: card, kind: KIND, supporterOnly: true, publishing: true });
+  if (checked.refusal) throw new Error(checked.refusal.body.error);
 
   const id = uuidv4();
   const thumbnailFile = await saveThumbnail(await cleanThumbnail(thumbnail || cardBytes));
@@ -98,8 +94,8 @@ async function publishSupporter({ card: cardBytes, thumbnail, author, name, desc
     author_id: user.id,
     tags: [],
     kind: KIND,
-    app_version: rules.stampsAppVersion ? appVersionOf(card) : null,
-    format: formatOf(KIND, card),
+    app_version: checked.fields.appVersion ?? null,
+    format: checked.fields.format,
     moderation_state: MODERATION_STATES.APPROVED
   }, contentFile, thumbnailFile, user);
   return World.findById(id);
