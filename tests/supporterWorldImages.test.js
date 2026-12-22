@@ -191,7 +191,7 @@ describe('a world on the gated route', () => {
     expect(skeleton(out)).toBe(skeleton(contentData));
   }, 120000);
 
-  it('answers a Sunmeadow-scale world within twice the source size and a time bound', async () => {
+  it('answers a Sunmeadow-scale world within twice the source size, decoding and encoding only the marked images', async () => {
     const COUNT = 250;
     // About 280 kB each; the real Sunmeadow averages 165 kB over 284 images.
     const base = await Promise.all([0, 1, 2, 3].map((i) => picture(1920, 1097, i, { quality: 80, noiseShift: 27 })));
@@ -205,14 +205,19 @@ describe('a world on the gated route', () => {
     const { id } = await flagged(contentData);
     const member = supporter();
 
+    // Counts of the slow steps stand in for a time bound, which a busy machine breaks.
+    const decodes = vi.spyOn(sharp.prototype, 'raw');
+    const encodes = vi.spyOn(sharp.prototype, 'webp');
+
     const started = performance.now();
     const res = await gated(id, member);
     const took = performance.now() - started;
 
     expect(res.status).toBe(200);
+    expect(decodes).toHaveBeenCalledTimes(5);
+    expect(encodes.mock.calls).toEqual(Array(5).fill([{ lossless: true, effort: 0 }]));
     console.log(`Sunmeadow-scale world: ${COUNT} images, ${Math.round(sourceBytes / 1e6)} MB source, ${Math.round(res.text.length / 1e6)} MB served, ${Math.round(took)} ms`);
     expect(res.text.length).toBeLessThan(sourceBytes * 2);
-    expect(took).toBeLessThan(30000);
     const marked = res.body.data.contentData.entities[0].images.filter((image) => isMarked(image.data));
     expect(marked).toHaveLength(4);
   }, 300000);

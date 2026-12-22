@@ -6,6 +6,9 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const { v4: uuidv4 } = require('uuid');
 
+// bcrypt's cheapest cost. A compare reads the cost from the hash, so sign-in works and costs ~1 ms, not ~60 ms.
+const FIXTURE_HASH_COST = 4;
+
 /**
  * Load a module again, as a new process would, and keep the database it shares.
  *
@@ -28,10 +31,10 @@ export function createUser({ username = `user-${uuidv4().slice(0, 8)}`, password
   // something else — broadcast visibility turns on whether the account predates the message.
   if (createdAt) {
     db.prepare('INSERT INTO users (id, username, password, account_type, email, status, username_rename_required, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(id, username, bcrypt.hashSync(password, 10), accountType, email, status, Number(renameRequired), createdAt);
+      .run(id, username, bcrypt.hashSync(password, FIXTURE_HASH_COST), accountType, email, status, Number(renameRequired), createdAt);
   } else {
     db.prepare('INSERT INTO users (id, username, password, account_type, email, status, username_rename_required) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .run(id, username, bcrypt.hashSync(password, 10), accountType, email, status, Number(renameRequired));
+      .run(id, username, bcrypt.hashSync(password, FIXTURE_HASH_COST), accountType, email, status, Number(renameRequired));
   }
   return { id, username, password, accountType, email, status };
 }
@@ -46,7 +49,7 @@ export function createUser({ username = `user-${uuidv4().slice(0, 8)}`, password
  * @returns {Array<Object>} The seeded `{ id, username }` rows
  */
 export function seedUsers(count, prefix = 'seeded') {
-  const hash = bcrypt.hashSync('password123', 10);
+  const hash = bcrypt.hashSync('password123', FIXTURE_HASH_COST);
   const insert = db.prepare('INSERT INTO users (id, username, password, account_type) VALUES (?, ?, ?, ?)');
   const rows = [];
   db.transaction(() => {

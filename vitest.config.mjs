@@ -7,6 +7,8 @@ export default defineConfig({
     globals: false,
     include: ['tests/**/*.test.js'],
     setupFiles: ['tests/setup.js'],
+    // A hang guard, not a speed bound: a busy machine holds a many-request test past Vitest's 5 s.
+    testTimeout: 20000,
     // Each test file gets its own worker, so each gets its own in-memory database and scratch storage —
     // no shared state, no cleanup between files. Set here rather than in the tests so `config/db` sees
     // them at require time, before it opens a connection.
