@@ -1,7 +1,7 @@
 # Spec: Listing Removal
 
 Status: done
-Status note: Closed 2026-12-21. Tickets 01–04, last server landing e0c2b68, client landing 4fc0be9 in Formamorph. Review: one lock regression in the comment delete fixed in 923faf4; spec text corrected. Closed red on time under load (20 tests in 12 files, 183.9 s); those files pass alone. Not deployed.
+Status note: Closed 2026-12-21. Tickets 01–04, last server landing e0c2b68, client landing 4fc0be9 in Formamorph. Review: one lock regression in the comment delete fixed in 923faf4; spec text corrected. Closed red on time under load (20 tests in 12 files, 183.9 s); those files pass alone. Deployed 2026-12-22 (`8375927`).
 Spec session: listing-removal — spec
 
 Uses the GLOSSARY.md words **Listing removal**, **Listing edit**, **Pending update**, **Quarantine**, **Erasure**, **Report** and **Supporter-only**. Comes from the 2026-12-21 architecture review, candidate 1. The Formamorph client changes only the text of one notice. The rest is server work.

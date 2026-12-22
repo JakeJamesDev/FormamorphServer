@@ -1,7 +1,7 @@
 # Spec: Event Transitions
 
 Status: done
-Status note: Closed 2026-12-22. Tickets 01–04, last landing 1496f26; ticket 04 is 0b64b989d in the formamorph repo. Review clean; two weak tests fixed in 6615e6b. Gates green on 2026-12-22: 5,923 tests in 90.5 s. Not deployed.
+Status note: Closed 2026-12-22. Tickets 01–04, last landing 1496f26; ticket 04 is 0b64b989d in the formamorph repo. Review clean; two weak tests fixed in 6615e6b. Gates green on 2026-12-22: 5,923 tests in 90.5 s. Deployed 2026-12-22 (`8375927`).
 Spec session: event-transitions — spec
 
 Uses the GLOSSARY.md words **Event**, **Event transition**, **Contest**, **Judging**, **Decided**, **Entry**, **Podium**, **Poster** and **Notice**. Comes from the 2026-12-21 architecture review, candidate 1. The work is on the server, plus one small change to the app's Event form.

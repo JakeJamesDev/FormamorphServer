@@ -1846,6 +1846,11 @@ The scheduled task in the Claude desktop app, weekly on Monday at 06:00 local, b
 
 ## Deploy log
 
+- **2026-12-22** — deployed `8375927`: Event transitions, Listing publish and Listing removal; the manual backup
+  and restore commands are gone. Tests: 5923 pass, 74 s wall. Schema step `reportTargetsGone` flags open Reports
+  whose target is gone; a read before the deploy counted none. Backup:
+  `backups/pre-deploy-24e6ef5-2026-12-22T07-22-01.075Z.db`, integrity ok. No policy or env change. Both units
+  active, `NRestarts=0`, `/api/events/active` 200. Morphie loaded the v3.12.0 help pack with LEAF and reconnected.
 - **2026-12-21** — deployed `24e6ef5`: corrected German, Spanish and Russian server and status text. Tests: 5805
   pass, 70 s wall. No schema, policy or env change, so no backup. Both units active, `NRestarts=0`,
   `/api/events/active` 200. Morphie loaded the v3.12.0 help pack with LEAF and reconnected.
