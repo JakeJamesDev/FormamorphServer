@@ -27,7 +27,8 @@ See "Results Notice" and the parts of "Schema step" about Notices in the spec.
 - [ ] A reworded phrase stays. One log line then names the Notice and the Event, and doesn't hold the username. A dry run of a merge logs it too.
 - [ ] The schema step fills the IDs in Notices that store values, from the Contest's Places. In the boot that adds the Place column, an entry whose Place a Podium edit took away takes the account with exactly that name.
 - [ ] A Notice written without IDs after the step gets them at the next boot. A second boot changes nothing, also after an Erasure.
-- [ ] The step logs how many Notice entries it linked and how many it couldn't, with the IDs of those Notices.
+- [ ] When the step stores the Placeholder's name on a Place, the results Notice loses the old name too, in stored values and in the exact phrase of a plain-text Notice. It uses the name that the Place held before.
+- [ ] The step logs how many Notice entries it linked and how many it couldn't, with the IDs of those Notices. After the first boot, it logs only when it links at least one.
 - [ ] The test for an erased name in the results Notice fails on main.
 - [ ] The **Account references** section of the internal server docs covers the results Notice, and what to do when the log names one.
 

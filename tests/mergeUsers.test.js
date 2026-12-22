@@ -40,16 +40,16 @@ const snapshot = () => JSON.stringify({
   audit: rows('SELECT id FROM audit_log ORDER BY id')
 });
 
-const addPlacement = (worldId, authorName) => {
+const addPlacement = (worldId, author) => {
   const now = new Date().toISOString();
   db.prepare(`
     INSERT INTO events (id, type, title, banner_text, body, starts_at, ends_at, created_at, updated_at)
     VALUES ('e-1', 'contest', 'Autumn Ruins', 'Banner', 'Body', ?, ?, ?, ?)
   `).run(now, now, now, now);
   db.prepare(`
-    INSERT INTO event_placements (event_id, place, world_id, world_name, author_name, created_at)
-    VALUES ('e-1', 1, ?, 'Sedge Landing', ?, ?)
-  `).run(worldId, authorName, now);
+    INSERT INTO event_placements (event_id, place, world_id, world_name, author_id, author_name, created_at)
+    VALUES ('e-1', 1, ?, 'Sedge Landing', ?, ?, ?)
+  `).run(worldId, author.id, author.username, now);
 };
 
 /** File one report on a profile through the route. */
@@ -75,7 +75,7 @@ const seedPair = async () => {
   expect((await follow(main, spare.id)).status).toBeLessThan(300);
   expect((await like(main, spareWorld.id)).status).toBeLessThan(300);
   expect((await like(reader, spareWorld.id)).status).toBeLessThan(300);
-  addPlacement(spareWorld.id, spare.username);
+  addPlacement(spareWorld.id, spare);
   return { main, spare, reader, mainWorld, spareWorld };
 };
 

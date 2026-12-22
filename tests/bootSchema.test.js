@@ -279,7 +279,7 @@ describe('the schema step', () => {
   it('applies the tables, the seeded rows and the indexes to a fresh database, and nothing to it twice', () => {
     const fresh = openDatabase();
 
-    expect(migrate(fresh)).toEqual(['tables', 'ageGate', 'privacyPolicy', 'placeholderUser', 'usernameTwins', 'hostedGrants', 'hiddenGems', 'hostedRefusals', 'activeInstalls', 'activeInstallTotals', 'mailLog', 'storageDays', 'corefContributions', 'supporterSchedule', 'markPicks', 'installLanguages', 'activeInstallLanguageTotals', 'signalNetworkHash', 'addressBlocks', 'listingFormat', 'tierHistory', 'refusedRequests', 'translationCorrections', 'contributorAgreement', 'translationReview', 'translationModeration', 'linkMemberStatus', 'hostedRefusalPromptType', 'indexes']);
+    expect(migrate(fresh)).toEqual(['tables', 'ageGate', 'privacyPolicy', 'placeholderUser', 'usernameTwins', 'hostedGrants', 'hiddenGems', 'hostedRefusals', 'activeInstalls', 'activeInstallTotals', 'mailLog', 'storageDays', 'corefContributions', 'supporterSchedule', 'markPicks', 'installLanguages', 'activeInstallLanguageTotals', 'signalNetworkHash', 'addressBlocks', 'listingFormat', 'tierHistory', 'refusedRequests', 'translationCorrections', 'contributorAgreement', 'translationReview', 'translationModeration', 'linkMemberStatus', 'hostedRefusalPromptType', 'placementAuthors', 'indexes']);
     expect(migrate(fresh)).toEqual([]);
 
     fresh.close();
@@ -503,6 +503,26 @@ describe('the schema step', () => {
     const columns = columnNames(legacy, 'events');
     expect(columns).toContain('poster_placement');
     expect(columns).not.toContain('winner_name');
+
+    legacy.close();
+  });
+
+  it('links the winner of a database from before the podium to its account', () => {
+    // No listing, so only the match by name links it. That match runs in the boot that adds the column.
+    const legacy = oldestDatabase();
+    // The oldest shape leaves out `messages`, which an event points at.
+    legacy.pragma('foreign_keys = OFF');
+    legacy.exec(`
+      INSERT INTO users (id, username, password) VALUES ('u1', 'sedgewright', 'x');
+      INSERT INTO events (id, type, title, banner_text, body, starts_at, ends_at, winner_name, winner_author_name, created_at, updated_at)
+        VALUES ('e1', 'contest', 'Autumn Ruins', 'b', 'b', '2025-10-01', '2025-10-31', 'The Long Thaw', 'sedgewright', '2025-10-01', '2025-11-02');
+    `);
+    legacy.pragma('foreign_keys = ON');
+
+    migrate(legacy);
+
+    expect(legacy.prepare('SELECT place, world_name, author_id, author_name FROM event_placements').all())
+      .toEqual([{ place: 1, world_name: 'The Long Thaw', author_id: 'u1', author_name: 'sedgewright' }]);
 
     legacy.close();
   });

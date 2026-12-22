@@ -1067,7 +1067,7 @@ describe('announcing a contest’s results', () => {
     // without announcing it is not a state a route offers, so the stored placement stands in for it.
     const { event, user, worldId } = await judgeable();
     Event.setPlacements(event.id, [
-      { place: 1, position: 0, worldId, name: 'The Entry', authorName: user.username }
+      { place: 1, position: 0, worldId, name: 'The Entry', authorId: user.id, authorName: user.username }
     ]);
 
     const response = await request(app)

@@ -308,18 +308,20 @@ const Event = {
    * independent facts: swapping gold and silver written place by place would trip the one-place-per-world
    * unique halfway through, and an edit that failed partway would leave a contest wearing a podium nobody
    * chose. The names are stamped rather than joined, for the reason the audit log stamps its own — the
-   * archive has to still read after the listing is gone.
+   * archive has to still read after the listing is gone. The author's account ID goes with the name, so
+   * `AccountReferences` finds the place whatever the account is called later.
    *
    * @param {string} id - Event ID
-   * @param {Array<Object>} placements - `[{ place, position, worldId, name, authorName }]`, ranked
+   * @param {Array<Object>} placements - `[{ place, position, worldId, name, authorId, authorName }]`, ranked
    * @returns {Array<Object>} The stored placement rows, gold first
    */
   setPlacements: (id, placements) => {
     const stamp = new Date().toISOString();
     const clear = db.prepare('DELETE FROM event_placements WHERE event_id = ?');
     const insert = db.prepare(`
-      INSERT INTO event_placements (event_id, place, position, world_id, world_name, author_name, created_at)
-      VALUES (@eventId, @place, @position, @worldId, @name, @authorName, @createdAt)
+      INSERT INTO event_placements
+        (event_id, place, position, world_id, world_name, author_id, author_name, created_at)
+      VALUES (@eventId, @place, @position, @worldId, @name, @authorId, @authorName, @createdAt)
     `);
     const touch = db.prepare('UPDATE events SET updated_at = ? WHERE id = ?');
 

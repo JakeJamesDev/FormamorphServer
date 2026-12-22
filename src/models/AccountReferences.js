@@ -43,8 +43,10 @@ const toPlaceholder = (table) => ({ id }, { keepContent }) => {
 
 const flagProfileGone = ({ id }) => { Report.flagTargetGone('profile', id); };
 
-const nameOnPodiums = (from, to) =>
-  db.prepare('UPDATE event_placements SET author_name = ? WHERE author_name = ?').run(to, from).changes;
+/** Give an account's Places on every Podium to another account, or to the same one under its new name. */
+const givePlaces = (from, to) => db
+  .prepare('UPDATE event_placements SET author_id = ?, author_name = ? WHERE author_id = ?')
+  .run(to.id, to.username, from.id).changes;
 
 /**
  * One entry per `table.column`, with a rule for each operation. `tests/accountReferences.test.js` fails for a
@@ -116,11 +118,14 @@ const REFERENCES = {
   'reports.target_id': loose(KEEP, flagProfileGone, flagProfileGone),
   'reports.target_name': loose(KEEP, KEEP, KEEP),
 
-  'event_placements.author_name': loose(
-    KEEP,
-    (from, into) => ({ placements: nameOnPodiums(from.username, into.username) }),
-    ({ username }) => nameOnPodiums(username, PLACEHOLDER_USERNAME)
-  ),
+  'event_placements.author_id': {
+    onDelete: SET_NULL,
+    rename: givePlaces,
+    merge: (from, into) => ({ placements: givePlaces(from, into) }),
+    erase: (account) => givePlaces(account, { id: PLACEHOLDER_ID, username: PLACEHOLDER_USERNAME })
+  },
+  // The rules for the ID above write the name with it.
+  'event_placements.author_name': loose(KEEP, KEEP, KEEP),
 
   // The Audit log is append-only and keeps every name as written. A merge and a rename put one in the snippet.
   'audit_log.actor_id': loose(KEEP, KEEP, KEEP),

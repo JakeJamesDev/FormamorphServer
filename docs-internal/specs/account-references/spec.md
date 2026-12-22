@@ -104,7 +104,6 @@ Each Place on a Podium stores its author's account ID, so a name that changes ha
 - A Place gets a new column for its author's account ID: a nullable foreign key to the account that becomes empty if the account goes.
 - Announce and the Podium edit store it from the Listing's author, beside the name.
 - Rename, merge and Erasure find Places by this ID only. No operation matches a Podium by name.
-- Ticket 02 comes before this column. Until ticket 03 lands, a rename leaves the Podium alone, and merge and Erasure keep today's match by name.
 - Erasure points the Place at the Placeholder and stores its name, whether the Listings stay or go. This matches what a kept Listing shows.
 - The public reply doesn't include the account ID.
 
@@ -151,10 +150,12 @@ Each Place on a Podium stores its author's account ID, so a name that changes ha
 
 - One step adds the column. It runs after the steps that build the Podium table.
 - Every boot fills an empty ID on a Place from the author of its Listing. This also repairs a Place that an older release wrote after a rollback.
+- When that Listing belongs to the Placeholder, the step also stores the Placeholder's name on the Place, and changes the name in that Contest's results Notice the same way. An older release can leave the old name there, when it renames a winner and then erases the account. The step changes no other name.
+- When that account's content was deleted too, nothing links the Place. The server docs tell the operator to compare the Podium names with the accounts before the redeploy after a rollback.
 - Only the boot that adds the column also matches by name. A Place that still has no ID takes the account with exactly the stored name. If there is none, the ID stays empty. A later match by name could pick a new account that took the name.
-- A database from before the Podium creates the table with the column in it, and then gets its old winners. The boot that does this counts as the boot that adds the column.
+- Only this step adds the column. A fresh database and one from before the Podium also get it from this step, after their old winners are in the table. So that boot is the one that adds the column.
 - The same step fills the account IDs in results Notices that store values. An entry takes the ID of the Place with the same Listing name and author name. In the boot that adds the column, an entry with no such Place takes the account with exactly that name. Production has no such Notice today, but the live Contest can be announced before this ships.
-- The step logs how many Places and Notice entries it linked and how many it couldn't, with the IDs of those Notices. A boot that finds nothing to fill logs nothing.
+- The step logs how many Places and Notice entries it linked and how many it couldn't, with the IDs of those Notices. It logs in the boot that adds the column, if there are any, and later only in a boot that links at least one. A Place or an entry that stays unlinked doesn't log again at every boot.
 - It is additive, so a rollback needs no restore. While the older release runs, its merge tool refuses every merge, because it doesn't know the new column.
 
 ### Privacy Policy

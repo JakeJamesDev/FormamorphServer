@@ -1069,6 +1069,53 @@ A **merge refuses** and changes nothing in these cases. The dry run gives the sa
 A **Report** about the old account's work follows a merge to the kept account, so a mod can't close it when that
 account is staff. The username on the Report stays as filed.
 
+### The Podium
+
+Each **Place** stores its author's account ID beside the name. An announce and a Podium edit write both. The three
+operations find a Place by that ID only, so a name that changes hands touches no other winner. No reply includes
+the ID.
+
+| Operation | What the Place gets |
+|---|---|
+| ✏️ **Rename** | The new name |
+| 🔀 **Merge** | The kept account's ID and name. The report counts these Places as `placements`. |
+| 🗑️ **Erasure** | The Placeholder's ID and `[deleted user]`, whether the content stays or goes |
+
+**The `placementAuthors` schema step** adds the column and links the Places that have no ID:
+
+| Boot | Links a Place by |
+|---|---|
+| The one that adds the column | Its Listing's author, or else the account with exactly the stored name |
+| Every later one | Its Listing's author only, because a new account can take an old name |
+
+- A Place that matches nobody keeps an empty ID and its name.
+- A Place whose Listing belongs to the **Placeholder** also gets the name `[deleted user]`. No other name changes.
+- The journal shows `Schema: placementAuthors linked <n> Places to an account, and found none for <n>`. A boot that
+  links nothing logs nothing, except the one that adds the column when there are Places.
+
+### After a rollback past `placementAuthors`
+
+The column is additive, so the older release runs on it and needs no restore. Until the next deploy:
+
+- ⛔ **Its merge tool refuses every merge** with `No merge rule for: event_placements.author_id`. Wait for the redeploy.
+- ✏️ Its rename leaves the old name on the Podium.
+- 🗑️ Its Erasure looks for the current name, so it misses the Place of an account that it renamed.
+
+The next boot of the newer release links the Places again through their Listings, but it can't correct every name.
+**Before the redeploy**, list the names that don't fit their account. Read-only, on the server:
+
+```bash
+cd /srv/formamorph/app && node -e "const d=new (require('better-sqlite3'))('/srv/formamorph/data/exotic-dangerous.db',{readonly:true});console.log(d.prepare('SELECT p.event_id, p.place, p.position, p.world_name, p.author_name AS stored, u.username AS current FROM event_placements p LEFT JOIN worlds w ON w.id = p.world_id LEFT JOIN users u ON u.id = COALESCE(p.author_id, w.author_id) WHERE u.username IS NOT p.author_name').all())"
+```
+
+| `current` | What happened | What to do |
+|---|---|---|
+| Another name | The account was renamed. | Save that Podium again. It stores the current names. |
+| `[deleted user]` | The account was erased, and its Listing stayed. | Nothing. The boot stores `[deleted user]`. |
+| `null` | The Place has no account and no Listing. | Look the stored name up in the audit log. Set `author_name` by hand: `[deleted user]` for an erased account, the current name for one that still exists. Set its `author_id` too. A stored `[deleted user]` is right as it is. |
+
+A Podium with a deleted Listing can't be saved again, so change its names by hand too.
+
 ## Listing edits
 
 `src/models/ListingEdit.js` takes every **Listing edit** and decides hold or apply: a full update, a spoiler,

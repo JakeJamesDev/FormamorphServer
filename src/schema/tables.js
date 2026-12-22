@@ -569,6 +569,8 @@ const apply = (database) => {
   //
   // `world_id` is SET NULL on delete while the two names are snapshots, for the reason the audit log
   // snapshots its own: the archive has to still read after the listing is gone.
+  //
+  // `author_id` is left to the `placementAuthors` step, where its absence marks the boot that also matches by name.
   database.exec(`
     CREATE TABLE IF NOT EXISTS event_placements (
       event_id TEXT NOT NULL,

@@ -455,9 +455,9 @@ describe('erasing an account that left its work behind', () => {
     `).run(new Date(Date.now() - 2 * DAY_MS).toISOString(), new Date(Date.now() - DAY_MS).toISOString(),
       new Date().toISOString(), new Date().toISOString());
     db.prepare(`
-      INSERT INTO event_placements (event_id, place, world_id, world_name, author_name, created_at)
-      VALUES ('e-1', 1, ?, 'Sedge Landing', 'wren_hallow', ?)
-    `).run(listing.id, new Date().toISOString());
+      INSERT INTO event_placements (event_id, place, world_id, world_name, author_id, author_name, created_at)
+      VALUES ('e-1', 1, ?, 'Sedge Landing', ?, 'wren_hallow', ?)
+    `).run(listing.id, author.id, new Date().toISOString());
 
     await erase(author);
 

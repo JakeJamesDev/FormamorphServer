@@ -92,8 +92,8 @@ const seedPodiumTargets = (eventId, worldIds) => {
   }
 
   return (place, worldId, position = 0) => db.prepare(`
-    INSERT INTO event_placements (event_id, place, world_id, world_name, author_name, created_at, position)
-    VALUES (?, ?, ?, 'n', 'a', '2025-01-01', ?)
+    INSERT INTO event_placements (event_id, place, world_id, world_name, author_id, author_name, created_at, position)
+    VALUES (?, ?, ?, 'n', 'u-tie', 'tie', '2025-01-01', ?)
   `).run(eventId, place, worldId, position);
 };
 

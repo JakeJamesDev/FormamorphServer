@@ -573,6 +573,7 @@ const readPodium = (event, body, actor) => {
       place,
       worldId: world.id,
       name: world.name,
+      authorId: author ? author.id : null,
       authorName: author ? author.username : 'a departed account',
       publishedAt: world.created_at || ''
     });
@@ -593,6 +594,7 @@ const readPodium = (event, body, actor) => {
       position: above && above.place === entry.place ? above.position + 1 : 0,
       worldId: entry.worldId,
       name: entry.name,
+      authorId: entry.authorId,
       authorName: entry.authorName
     });
   }

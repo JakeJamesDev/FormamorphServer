@@ -91,7 +91,7 @@ The words the code uses, so a reader and a reviewer mean the same thing by them.
 | **Decided** | A Contest whose results are announced. Final: it can't be canceled or reopened. Only its Podium can be corrected. |
 | **Entry** | A listing published into a contest. Locked against edits once the contest is being judged. |
 | **Hidden count** | An entry's like count while its contest has no announced results. Left out for everyone but the entry's author and staff, who get it marked private. |
-| **Podium** | A contest's result: a list of placements, each a listing at a place of 1, 2 or 3 with its name and author snapshotted. |
+| **Podium** | A contest's result: a list of placements, each a listing at a place of 1, 2 or 3. The listing's name is snapshotted; the author's name follows their account. |
 | **Place** | Where a listing finished. Any number of listings can share one, and a shared place pushes the next down by as many as shared it: 1, 1, 3. |
 | **Position** | The order inside a shared place, from 0. The server sets it from publish time, earliest first, so the judge's own list order never reaches the archive. |
 | **Poster** | An event's presentation band: a color, an image, and a placement that says where the image is framed. |
