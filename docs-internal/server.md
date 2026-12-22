@@ -1124,8 +1124,8 @@ same transaction. A rename and a merge leave them as sent. The Report itself kee
 
 **When the log names a Notice:** `Notice <id> can still hold an erased account's name.`
 
-Staff edited that message, or the name also stands outside the phrase. Find it under the reporter in the sent messages, and remove the name by hand. A recalled
-one can only be changed in the database.
+Staff edited that message, or the name also stands outside the phrase. Find it under the reporter in the sent messages,
+and remove the name by hand. A recalled one can only be changed in the database.
 
 ### The `placementAuthors` schema step
 

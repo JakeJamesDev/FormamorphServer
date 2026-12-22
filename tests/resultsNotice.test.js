@@ -2,7 +2,9 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import { createRequire } from 'module';
 import { app, request, db, migrate, Event } from './context.js';
 import { createUser, authHeader } from './helpers.js';
-import { account, announce, editPodium, erase, makeDue, rename, sendRename } from './accountFlows.js';
+import {
+  account, announce, editPodium, erase, inbox, lines, makeDue, rename, sendRename, warnings
+} from './accountFlows.js';
 
 const require = createRequire(import.meta.url);
 const { mergeUsers } = require('../src/utils/mergeUsers');
@@ -15,11 +17,6 @@ const { PLACEHOLDER_ID, PLACEHOLDER_USERNAME } = require('../src/config/accountD
  */
 
 const admin = () => createUser({ accountType: 'admin' });
-
-const inbox = async (user, language) => {
-  const read = request(app).get('/api/messages').set(authHeader(user));
-  return (await (language ? read.set('Accept-Language', language) : read)).body.data;
-};
 
 /** The results Notice's row. */
 const noticeOf = (event) => db
@@ -46,11 +43,6 @@ const OPERATIONS = [
   ['a merge', 'kept_one', () => mergeUsers('wren_hallow', createUser({ username: 'kept_one' }).username, { dryRun: false })],
   ['an Erasure', PLACEHOLDER_USERNAME, () => erase(account('wren_hallow'))]
 ];
-
-const warnings = () => vi.spyOn(console, 'warn').mockImplementation(() => {});
-
-/** The lines a spy caught, each as one string. */
-const lines = (spy) => spy.mock.calls.map((call) => call.join(' '));
 
 const leftover = (event) =>
   `Results Notice ${noticeOf(event).id} of Event ${event.id} can still hold an account's old name.`;
@@ -94,6 +86,20 @@ describe('a results Notice with stored values', () => {
     await erase(account('wren_hallow'), true);
 
     expect(entriesOf(event)[0]).toMatchObject({ author_id: PLACEHOLDER_ID, author_name: PLACEHOLDER_USERNAME });
+  });
+
+  it.each([['kept', false], ['deleted', true]])('holds neither name of a renamed winner after an Erasure with content %s', async (_label, deleteContent) => {
+    const reader = createUser();
+    const event = await announce([1, 'Sedge Landing', 'wren_hallow']);
+    const winner = account('wren_hallow');
+    await rename(winner, 'wren_chosen');
+    expect((await shown(event, reader)).body).toContain('Sedge Landing by wren_chosen');
+
+    await erase(winner, deleteContent);
+
+    expect((await shown(event, reader)).body).toContain(`Sedge Landing by ${PLACEHOLDER_USERNAME}`);
+    expect((await shown(event, reader, 'ru')).body).toContain(`Sedge Landing (автор — ${PLACEHOLDER_USERNAME})`);
+    expect(JSON.stringify(noticeOf(event))).not.toMatch(/wren_hallow|wren_chosen/);
   });
 
   it('is never logged, also when a Listing has exactly the account’s name', async () => {

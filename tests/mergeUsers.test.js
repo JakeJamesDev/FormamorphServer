@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { createRequire } from 'module';
 import { app, request, db, Event } from './context.js';
 import { createUser, authHeader, worldPayload, seedHostedCalls } from './helpers.js';
+import { announce } from './accountFlows.js';
 
 const require = createRequire(import.meta.url);
 const { mergeUsers } = require('../src/utils/mergeUsers');
@@ -440,6 +441,18 @@ describe('an account that changes after the tool looked it up', () => {
     expect(rows('SELECT author_name FROM event_placements')).toEqual([{ author_name: 'wren_new' }]);
     expect(rows("SELECT target_username FROM audit_log WHERE action = 'account_merged'"))
       .toEqual([{ target_username: 'wren_new' }]);
+  });
+
+  it('puts the kept account’s new name on the Podium and in the results Notice', async () => {
+    const event = await announce([1, 'Sedge Landing', 'wren_spare']);
+    const main = createUser({ username: 'wren_hallow' });
+    afterLookup(() => db.prepare("UPDATE users SET username = 'wren_new' WHERE id = ?").run(main.id));
+
+    await mergeUsers('wren_spare', 'wren_hallow', { dryRun: false });
+
+    expect(Event.placements(event.id)[0].author_name).toBe('wren_new');
+    const [notice] = rows('SELECT body FROM messages WHERE id = ?', Event.findById(event.id).results_message_id);
+    expect(notice.body).toContain('Sedge Landing by wren_new');
   });
 
   it('logs the old account under its new name', async () => {

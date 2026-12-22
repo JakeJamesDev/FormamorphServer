@@ -3,8 +3,9 @@ import { createRequire } from 'module';
 import { spawn } from 'child_process';
 import { fileURLToPath } from 'url';
 import path from 'path';
-import { app, request, db, migrate, scratchDir } from './context.js';
-import { createUser, authHeader, fromItsOwnAddress } from './helpers.js';
+import { db, migrate, scratchDir } from './context.js';
+import { createUser } from './helpers.js';
+import { sendRename } from './accountFlows.js';
 
 const require = createRequire(import.meta.url);
 const { REFERENCES } = require('../src/models/AccountReferences');
@@ -114,13 +115,10 @@ describe('a foreign key without an entry', () => {
   };
 
   it('stops no rename', async () => {
-    const user = createUser({ username: 'wren hallow!', renameRequired: true });
+    const user = createUser({ username: 'wren hallow!' });
 
     await withUnnamedKey(user, async () => {
-      const res = await fromItsOwnAddress(
-        request(app).post('/api/auth/username').set(authHeader(user)).send({ username: 'wren_hallow' })
-      );
-      expect(res.status).toBe(200);
+      expect((await sendRename(user, 'wren_hallow')).status).toBe(200);
     });
   });
 

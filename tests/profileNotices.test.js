@@ -2,7 +2,7 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import { createRequire } from 'module';
 import { app, request, db } from './context.js';
 import { createUser, authHeader, fromItsOwnAddress } from './helpers.js';
-import { account, erase, makeDue, rename } from './accountFlows.js';
+import { account, erase, inbox, lines, makeDue, rename, warnings } from './accountFlows.js';
 
 const require = createRequire(import.meta.url);
 const { mergeUsers } = require('../src/utils/mergeUsers');
@@ -38,11 +38,6 @@ const reportedAndResolved = async (reporter, username) => {
   await resolve(await report(reporter, username));
 };
 
-const inbox = async (user, language) => {
-  const read = request(app).get('/api/messages').set(authHeader(user));
-  return (await (language ? read.set('Accept-Language', language) : read)).body.data;
-};
-
 const rows = (user) => db.prepare('SELECT * FROM messages WHERE recipient_id = ? ORDER BY rowid').all(user.id);
 
 const editNotice = async (row, subject, body) => {
@@ -52,9 +47,6 @@ const editNotice = async (row, subject, body) => {
 };
 
 const merge = (from, into) => mergeUsers(from, createUser({ username: into }).username, { dryRun: false });
-
-const warnings = () => vi.spyOn(console, 'warn').mockImplementation(() => {});
-const lines = (spy) => spy.mock.calls.map((call) => call.join(' '));
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -169,7 +161,7 @@ describe('a sent Notice about a profile Report', () => {
   it('loses the name of a profile that was merged into the erased account', async () => {
     const reporter = createUser();
     await reportedAndResolved(reporter, 'old_profile');
-    merge('old_profile', 'new_profile');
+    await merge('old_profile', 'new_profile');
 
     await erase(account('new_profile'));
 

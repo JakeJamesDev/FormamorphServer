@@ -1,3 +1,4 @@
+import { vi } from 'vitest';
 import { createRequire } from 'module';
 import { app, request, db, Event } from './context.js';
 import { createUser, authHeader, announceContest, fromItsOwnAddress } from './helpers.js';
@@ -7,7 +8,10 @@ const { sweepDeletions } = require('../src/utils/sweepDeletions');
 const { GRACE_PERIOD_DAYS } = require('../src/config/accountDeletion');
 const { DAY_MS } = require('../src/config/time');
 
-/** What a winner's account goes through: an announced Contest, a rename and an Erasure, each by its real entry point. */
+/**
+ * What a winner's account goes through: an announced Contest, a rename and an Erasure, each by its real entry point.
+ * Also what a reader's inbox and the log show afterwards.
+ */
 
 const at = (offsetMinutes) => new Date(Date.now() + offsetMinutes * 60000).toISOString();
 
@@ -55,3 +59,15 @@ export const erase = async (user, deleteContent = false) => {
   const erased = await sweepDeletions();
   if (erased !== 1) throw new Error(`The sweep erased ${erased} accounts`);
 };
+
+/** The Notices one reader gets, in the given language or in English. */
+export const inbox = async (user, language) => {
+  const read = request(app).get('/api/messages').set(authHeader(user));
+  return (await (language ? read.set('Accept-Language', language) : read)).body.data;
+};
+
+/** Catch the warnings that the server logs. */
+export const warnings = () => vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+/** The lines a spy caught, each as one string. */
+export const lines = (spy) => spy.mock.calls.map((call) => call.join(' '));

@@ -78,7 +78,7 @@ The words the code uses, so a reader and a reviewer mean the same thing by them.
 | **Grace Period** | The seven days between asking for an account to be erased and the erasure. Nothing is hidden or moved during it, and signing in cancels the request outright. |
 | **Erasure** | Carrying the request out: one function, one transaction, files removed after it commits. The sweeper and the command-line tool both call it. It removes the Patreon link through the link model inside the transaction, so the Tier change is stored as an unlink, and the link's Member status and Paid-through date go with the row. |
 | **Account reference** | A place where the server keeps an account's id or a copy of its username. Each one has a rule for a rename, a merge and an **Erasure**. |
-| **Placeholder** | The reserved `[deleted user]` account. Owns the listings and comments of anyone who left but chose to keep their work. No login accepts it, and staff are not shown it. |
+| **Placeholder** | The reserved `[deleted user]` account. Owns the listings and comments of anyone who left but chose to keep their work, and the **Places** of every erased account. No login accepts it, and staff are not shown it. |
 
 ## Events
 

@@ -98,6 +98,13 @@ const linked = (count, missed) => `Schema: placementAuthors linked ${count} Plac
 
 const linkedEntries = (count, missed) => `Schema: placementAuthors linked ${count} Notice entries to an account, and found none for ${missed}`;
 
+/** The older release: the rename leaves the Podium alone, and the Erasure looks for the new name. */
+const eraseAsBefore = (database) => {
+  database.prepare("UPDATE users SET username = 'wren_chosen' WHERE id = 'u-wren'").run();
+  database.prepare("UPDATE worlds SET author_id = ? WHERE author_id = 'u-wren'").run(PLACEHOLDER_ID);
+  database.prepare("DELETE FROM users WHERE id = 'u-wren'").run();
+};
+
 describe('the boot that adds the column', () => {
   it('links by the Listing first, then by the exact name, and logs both counts', () => {
     const database = beforeStep();
@@ -175,10 +182,7 @@ describe('a later boot', () => {
     addListing(database, 'w-1', 'u-wren');
     addPlace(database, 0, 'w-1', 'wren_hallow');
     boot(database);
-    // The older release: the rename leaves the Podium alone, and the Erasure looks for the new name.
-    database.prepare("UPDATE users SET username = 'wren_chosen' WHERE id = 'u-wren'").run();
-    database.prepare('UPDATE worlds SET author_id = ?').run(PLACEHOLDER_ID);
-    database.prepare("DELETE FROM users WHERE id = 'u-wren'").run();
+    eraseAsBefore(database);
     expect(places(database)).toEqual([[null, 'wren_hallow']]);
 
     boot(database);
@@ -246,13 +250,6 @@ describe('a results Notice with stored values', () => {
 });
 
 describe('a results Notice after an older release erased a renamed author', () => {
-  /** The older release: the rename leaves the Podium alone, and the Erasure looks for the new name. */
-  const eraseAsBefore = (database) => {
-    database.prepare("UPDATE users SET username = 'wren_chosen' WHERE id = 'u-wren'").run();
-    database.prepare("UPDATE worlds SET author_id = ? WHERE author_id = 'u-wren'").run(PLACEHOLDER_ID);
-    database.prepare("DELETE FROM users WHERE id = 'u-wren'").run();
-  };
-
   const erasedPlace = () => {
     const database = beforeStep();
     addListing(database, 'w-1', 'u-wren');
