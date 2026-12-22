@@ -84,7 +84,10 @@ The words the code uses, so a reader and a reviewer mean the same thing by them.
 | Term | Meaning |
 |---|---|
 | **Event** | A timed community happening with a window, a banner, and a poster: a contest or an announcement. State is read off the window, never stored. |
+| **Event transition** | An Event starting, ending, being canceled, or having its results announced, together with everything that changes with it: its Notices, its Entries, and its place in the lists. It happens whole or not at all. |
 | **Contest** | An event listings can be published into. A listing enters at most one contest, on the day it appears. |
+| **Judging** | A Contest whose window has closed and whose results are not announced. Entries are locked, and it can't take a new one. The only time staff can announce results. |
+| **Decided** | A Contest whose results are announced. Final: it can't be canceled or reopened. Only its Podium can be corrected. |
 | **Entry** | A listing published into a contest. Locked against edits once the contest is being judged. |
 | **Hidden count** | An entry's like count while its contest has no announced results. Left out for everyone but the entry's author and staff, who get it marked private. |
 | **Podium** | A contest's result: a list of placements, each a listing at a place of 1, 2 or 3 with its name and author snapshotted. |
