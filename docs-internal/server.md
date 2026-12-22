@@ -972,6 +972,9 @@ the Mascot script (`npm run publish-supporter`) both use it. They check permissi
 3. ✅ **Store.** The same transaction writes the row, the Supporter-only flag, schedule and pin, the Mark picks,
    the required dependencies and the compatible Worlds.
 4. 📝 **After the commit.** The caller writes the audit entries. The route also records the publish Signal.
+5. 📤 **Reply.** The route always answers `201` for a stored listing. When it can't build the full listing, for
+   example after a delete, it logs the ID and sends only `id`, `kind`, `name`, `created_at`, `updated_at` and
+   `moderation_state`. The author then doesn't publish a second copy.
 
 | Case | Result |
 |---|---|

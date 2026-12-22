@@ -557,6 +557,22 @@ exports.setSupporterOnly = async (req, res, next) => {
 };
 
 /**
+ * The `201` for a stored listing. A reply that can't be built is cut to the row's own fields: an error
+ * here would invite a second publish.
+ */
+const replyToPublish = async (res, row, reader) => {
+  try {
+    const world = attachRelationships(await World.getContent(row.id, reader), reader);
+    if (world.supporter_only) delete world.contentData;
+    res.status(201).json({ success: true, data: world });
+  } catch (error) {
+    console.error(`Listing ${row.id} was published, but its reply could not be built:`, error);
+    const { id, kind, name, created_at, updated_at, moderation_state } = row;
+    res.status(201).json({ success: true, data: { id, kind, name, created_at, updated_at, moderation_state } });
+  }
+};
+
+/**
  * @desc    Create new world
  * @route   POST /api/worlds
  * @access  Private
@@ -666,14 +682,7 @@ exports.createWorld = async (req, res, next) => {
 
       recordSignal(req, req.user.id, 'publish');
 
-      // Get full world data for response
-      const fullWorld = attachRelationships(await World.getContent(row.id, req.user), req.user);
-      if (fullWorld.supporter_only) delete fullWorld.contentData;
-
-      res.status(201).json({
-        success: true,
-        data: fullWorld
-      });
+      await replyToPublish(res, row, req.user);
     } catch (error) {
       // If the error is related to content size, return a 400 error
       if (error.message && error.message.includes('exceeds maximum size')) {

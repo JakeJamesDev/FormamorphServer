@@ -312,3 +312,58 @@ describe('the shared image save', () => {
     expect(logLine(log, 'partial')).toContain(path.basename(partial));
   });
 });
+
+const { readFile } = fs.promises;
+const REDUCED_FIELDS = ['id', 'kind', 'name', 'created_at', 'updated_at', 'moderation_state'];
+
+/** The reduced reply that a stored listing's own row gives. */
+const reducedReply = (row) => ({
+  success: true,
+  data: Object.fromEntries(REDUCED_FIELDS.map((field) => [field, row[field]]))
+});
+
+const rowsOf = (user) => db.prepare('SELECT * FROM worlds WHERE author_id = ?').all(user.id);
+
+describe('a stored listing whose reply cannot be built', () => {
+  it.each([['live', false, 'approved'], ['pending', true, 'pending']])(
+    'answers 201 with the reduced reply for a %s listing',
+    async (_label, review, state) => {
+      Setting.set(LISTING_REVIEW, review);
+      const user = createUser();
+      const log = quiet();
+      vi.spyOn(fs.promises, 'readFile').mockImplementation(async (file, ...rest) => {
+        if (isContent(file)) throw new Error('EIO');
+        return readFile(file, ...rest);
+      });
+
+      const res = await post(user);
+
+      expect(res.status).toBe(201);
+      const rows = rowsOf(user);
+      expect(rows).toHaveLength(1);
+      expect(rows[0].moderation_state).toBe(state);
+      expect(res.body).toEqual(reducedReply(rows[0]));
+      expect(logLine(log, `Listing ${rows[0].id}`)).toBeDefined();
+    }
+  );
+
+  it('answers 201 with the reduced reply when the listing is deleted first', async () => {
+    const user = createUser();
+    quiet();
+    let row;
+    vi.spyOn(fs.promises, 'readFile').mockImplementation(async (file, ...rest) => {
+      if (isContent(file) && !row) {
+        [row] = rowsOf(user);
+        const removed = await request(app).delete(`/api/worlds/${row.id}`).set(authHeader(user));
+        expect(removed.status).toBe(200);
+      }
+      return readFile(file, ...rest);
+    });
+
+    const res = await post(user);
+
+    expect(res.status).toBe(201);
+    expect(res.body).toEqual(reducedReply(row));
+    expect(rowsOf(user)).toEqual([]);
+  });
+});
