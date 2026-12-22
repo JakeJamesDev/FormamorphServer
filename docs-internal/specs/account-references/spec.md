@@ -13,12 +13,17 @@ An account can be renamed, merged into another account, or erased. Each operatio
 |---|---|
 | An account places, is renamed, then is erased | Its old name stays on the public Podium. |
 | Another account takes that old name and is erased | The first account's Podium name becomes "[deleted user]". |
-| An account is merged into a staff account while a Report on its Listing is open | A mod can close that Report. Without the merge, the mod gets `403`. |
+| An account is merged into a staff account while a Report on its Listing is open | A mod can close that Report. A mod gets `403` for a Report on a staff account's own Listing. |
 | Two accounts with an Entry in the same Contest are merged | One account has two Entries in one Contest. |
 
 Scratch tests on 2026-12-21 showed all four.
 
-From reading the code: the results Notice in every inbox also names the Podium's authors. No operation changes it, so an erased account's name stays there. The Privacy Policy says that the name is gone.
+Two kinds of Notice keep an erased account's name, although the Privacy Policy says that the name is gone:
+
+- The results Notice in every inbox names the Podium's authors, and no operation changes it.
+- When staff resolve a Report on a profile, each person who reported it gets a Notice with the username. This also happens after the Erasure.
+
+The Erasure sweep has a separate fault. A player can sign in while the sweep erases another account, and be told that their deletion is canceled. The sweep then erases their account anyway. The review ran this on 2026-12-22.
 
 ## Solution
 
@@ -28,12 +33,13 @@ One **Account references** module names every place an account appears, and what
 |---|---|---|---|
 | Podium | New name | Kept account's name | "[deleted user]" |
 | Sent results Notice | Same as the Podium | Same as the Podium | Same as the Podium |
+| Sent Notice about a profile Report | As sent | As sent | No name |
 | Report: stored username | As filed | As filed | As filed |
 | Report: author's account ID | No change | Moves to the kept account | No change |
 | Two Entries, Contest not Decided | n/a | Refused | n/a |
 | Two Entries, Contest Decided | n/a | Both stay | n/a |
 
-Each Place on a Podium stores its author's account ID, so a name that changes hands never matters again.
+Each Place on a Podium stores its author's account ID, so a name that changes hands never matters again. The Erasure sweep skips an account whose deletion was canceled in the meantime.
 
 ## User Stories
 
@@ -64,10 +70,14 @@ Each Place on a Podium stores its author's account ID, so a name that changes ha
 25. As the operator, I want that log line to leave the old name out, so that the log doesn't keep what an Erasure removed.
 26. As the operator, I want a failed rename, merge or Erasure to change nothing, so that I can run it again.
 27. As the operator, I want existing Podiums linked to their accounts at the first boot, so that past winners get the same protection.
-28. As a player, I want the Privacy Policy to say that Reports keep a username, so that the policy is complete.
+28. As a player, I want the Privacy Policy to say which staff records keep my username, so that the policy is complete.
 29. As a maintainer, I want one list of account references, so that a new operation doesn't start its own.
 30. As a maintainer, I want a test to fail when a new column holds an account and has no rule, so that I decide before it ships.
 31. As a maintainer, I want a merge to refuse an unknown reference, as today, so that nothing is lost on a database that is ahead of the list.
+32. As a player who deletes their account, I want my name gone from the Notices of people who reported my profile, so that they don't get it after I left.
+33. As a player who reported two profiles, I want a Notice to name the profile while its account exists, as today, so that I know which Report was resolved.
+34. As a player who signs in to cancel a deletion, I want my account to stay when the app says so, so that I never lose it by bad timing.
+35. As the operator, I want a rollback to leave no Place without its account for good, so that the next deploy repairs it.
 
 ## Implementation Decisions
 
@@ -75,6 +85,7 @@ Each Place on a Podium stores its author's account ID, so a name that changes ha
 
 - It offers three things to its callers: rename an account, merge one account into another, and erase an account's references. Each changes rows only.
 - It holds one list. Every column that holds an account ID or a copy of a username has an entry, with a rule for each operation. This list replaces the merge tool's rule table and its separate list of columns without a foreign key.
+- The list also names the columns that a search by column name can't find: the target ID and target name of a Report on a profile, the Audit log's snippet, and a message's body and stored values.
 - A rule can hand the work to the model that owns the table, as Erasure does today for Formamorph AI usage, translation corrections, accepted coref contributions and the Patreon link. Those rules don't change.
 - The list also names account columns that no operation changes, such as the Audit log, with that as their rule.
 - Files, caches and Audit log lines stay with the callers. So do the Listing removal and the choice to keep content, which are about Listings.
@@ -83,7 +94,9 @@ Each Place on a Podium stores its author's account ID, so a name that changes ha
 ### Transactions
 
 - Each operation is one immediate transaction, so it waits while the Discord bot writes. Rename and merge don't do this today.
+- Each operation reads its accounts again inside the transaction, and uses only what it reads there.
 - The name change, the Podiums and the Notices save together, or nothing is saved.
+- An Erasure that the sweep starts stops if that deletion request no longer stands: it was canceled, or canceled and asked for again. The account and its content stay. The sweep doesn't count it or log a failure. An Erasure from the command line has no request, so it doesn't check for one.
 - A taken name still gets today's rename refusal, and an account whose flag is already clear still gets today's `403`.
 
 ### Podium
@@ -98,12 +111,20 @@ Each Place on a Podium stores its author's account ID, so a name that changes ha
 
 - A new results Notice stores each author's account ID with the other values. It is found by that ID, so it is also found when a later Podium edit took the account's Place away.
 - The operation changes the name in the stored values and in the stored English text. Every reader's language then shows the new name.
-- Erasure also takes the account ID out of the stored values.
-- A Notice that staff edited is plain text, and so are the two on production. For these, the operation looks at each Contest where the account has a Place. It replaces the exact phrase that the Notice was written with: the Listing's name, "by", and the author's name.
-- The phrase must end where the name ends. "Marsh Light by wren" never matches "Marsh Light by wrenly". Usernames can have spaces, so it also never matches the start of a longer name on the same Podium.
-- If the old name is still in that text afterwards, the server logs the Notice's ID and the Event's ID. The line doesn't hold the name.
+- Erasure stores the Placeholder's ID and name there, as it does on the Place.
+- A Notice that staff edited is plain text, and so are the two on production. For these, the operation looks at each Contest where the account has a Place. It replaces one exact phrase: the Listing's name, "by", and the author's name. Both names are the ones stored on the Place, read before the Place changes.
+- The phrase must end where the name ends. "Marsh Light by wren" never matches "Marsh Light by wrenly". Usernames can have spaces, so it also never matches the start of a longer name on the same Podium. A flagged name can hold any character, so the end is found from the character after it, not from the name itself.
+- Afterwards the server looks in that text for the stored name and for the account's previous name. It looks for a whole name, by the same end rule. It skips the new name and the longer names on the same Podium. If it finds one, it logs the Notice's ID and the Event's ID. The line doesn't hold the name. A dry run of a merge logs it too.
 - The change doesn't mark the Notice as edited, and doesn't touch who read or dismissed it. It isn't sent again.
 - Recalled Notices change too.
+
+### Notices about a profile Report
+
+- When a Report on a profile is resolved after its account is gone, the reporter gets the text without a name. That text exists in every language.
+- Erasure takes the name out of the Notices already sent about that profile. It takes each profile Report whose author's account ID is this account, and finds the Notice by that Report's reporter and stored username. A merge moves that ID, so a Report on a profile that was merged into this account is found too.
+- In a Notice with stored values, it clears the name there and writes the stored English text again. In a plain-text Notice, it replaces the exact phrase `the profile "name"` with `a profile`.
+- Rename and merge leave the sent ones as they are.
+- These changes don't mark the Notice as edited, and don't touch who read or dismissed it.
 
 ### Reports
 
@@ -126,21 +147,30 @@ Each Place on a Podium stores its author's account ID, so a name that changes ha
 
 ### Schema step
 
-- One step adds the column and fills it for existing Places. It takes the author of the Place's Listing. If the Listing is gone, it takes the account with exactly the stored name. If there is none, the ID stays empty.
-- The same step adds account IDs to results Notices that already store values, by matching their entries with the Contest's Podium. Production has none today, but the live Contest can be announced before this ships.
-- The step logs how many Places it linked and how many it couldn't.
-- It is additive, so a rollback needs no restore.
+- One step adds the column. It runs after the steps that build the Podium table.
+- Every boot fills an empty ID on a Place from the author of its Listing. This also repairs a Place that an older release wrote after a rollback.
+- Only the boot that adds the column also matches by name. A Place that still has no ID takes the account with exactly the stored name. If there is none, the ID stays empty. A later match by name could pick a new account that took the name.
+- A database from before the Podium creates the table with the column in it, and then gets its old winners. The boot that does this counts as the boot that adds the column.
+- The same step fills the account IDs in results Notices that store values. An entry takes the ID of the Place with the same Listing name and author name. In the boot that adds the column, an entry with no such Place takes the account with exactly that name. Production has no such Notice today, but the live Contest can be announced before this ships.
+- The step logs how many Places and Notice entries it linked and how many it couldn't, with the IDs of those Notices. A boot that finds nothing to fill logs nothing.
+- It is additive, so a rollback needs no restore. While the older release runs, its merge tool refuses every merge, because it doesn't know the new column.
 
 ### Privacy Policy
 
-- The part about moderation records after a deletion gets one sentence: a Report about your account or your work keeps the username it was filed with, and only staff can read it.
+The user approved this text. In **Deleting your account**, it replaces the paragraph "Moderation records keep your username afterwards":
+
+> **Staff records keep your username afterwards.** The audit log keeps the entries that name you. Examples are what staff did to your account or your work, contest results, a change of your username, and the deletion itself. A report about your profile, your worlds, or your comments keeps the username it was filed with. Only staff can read these records. Erasure is not total, and this policy will not pretend otherwise.
+
+- The "Moderation records" paragraph gets this sentence at its end: "It also records contest results, username changes, and account deletions."
+- The "Last updated" line gets the new date.
+- Players don't have to accept the policy again. It describes records that exist already, and nothing new is collected.
 
 ### Unchanged
 
 - What Erasure does with Listings, comments, Likes, follows, Signals, and every other row it handles today.
 - What a merge moves, drops or refuses today, apart from the rows named in this spec.
 - The Audit log, in all three operations.
-- The Podium checks, the announce rules and the wording of Notices.
+- The Podium checks, the announce rules, and the catalog texts of Notices.
 
 ### Docs
 
@@ -166,6 +196,10 @@ Each Place on a Podium stores its author's account ID, so a name that changes ha
 - A winner loses the Place in a Podium edit and is then erased: the Notice doesn't hold the name.
 - A failing Notice write: the account and its content are all still there, and the next sweep erases it.
 - A Report on the erased account's Listing still shows the username as filed.
+- One Report on the profile is resolved before the Erasure, and another after it. Neither reporter's inbox holds the name, in English or in another language. A Notice about another profile keeps its name.
+- A plain-text Notice about the profile loses the name and keeps the staff note.
+- A reported profile is merged into another account, which is then erased: the Notice about the old profile loses its name.
+- Two accounts are due. While the sweep deletes the first one's files, the second one's owner signs in. The answer says the deletion is canceled, and the account and its content are still there after the sweep. A second case cancels and asks again, and the account also stays.
 
 **Merge**
 
@@ -173,16 +207,20 @@ Each Place on a Podium stores its author's account ID, so a name that changes ha
 - Both accounts have an Entry in a running Contest, and the same in Judging: the dry run and the real run both refuse, name both Listings, and change nothing. After one Entry is withdrawn, the merge works.
 - Both accounts placed in one Decided Contest: both Places stay, under the kept name.
 - The merge report counts the changed Places and Notices, and the dry run gives the same counts.
+- The kept account is renamed after the tool looked it up: the Podium and the Notice show its new name.
 
 **Plain-text Notices**
 
 - A Notice edited by staff keeps its other text, and the name in the phrase changes.
 - A reworded phrase stays, and one log line names the Notice and the Event, without the username.
-- A name that starts another name on the same Podium changes only its own phrase. One case uses a name with a space.
+- A name that starts another name on the same Podium changes only its own phrase, and logs nothing. Both Listings have the same name, because with different names a plain replace also passes. One case uses a name with a space.
+- A name in another alphabet and a name that ends in punctuation both change.
+- A Place that still holds the name from before a rename: the Erasure changes the phrase with that name.
 
 **The list**
 
 - Every foreign key to an account in the live schema has an entry. So does every other column whose name suggests an account, unless a short list of exceptions names it, such as Discord user IDs.
+- The test can't find free text or stored values by a column name. Those entries are in the list by hand.
 - Every entry names a column that exists.
 - For a rule that relies on the foreign key's delete rule, the live schema has that delete rule.
 - The test is shown to fail: a temporary table with an unnamed account column turns it red.
@@ -191,16 +229,21 @@ Each Place on a Podium stores its author's account ID, so a name that changes ha
 
 - A Place with a Listing, one without, and one that matches nobody.
 - A Notice with stored values from before this change gets its IDs, and an Erasure then changes it.
-- A second boot changes nothing.
+- A Notice entry whose Place a Podium edit took away gets its ID in the boot that adds the column.
+- A Place and a Notice written without IDs after the step get them at the next boot, from the Listing.
+- A Place with no Listing and no ID stays empty at a later boot, also when a new account has the stored name.
+- A database from before the Podium gets the ID for its old winner.
+- A second boot changes nothing, also after an Erasure.
 
 **Existing tests**
 
 - The merge and deletion suites insert a Place by hand with a name only. They have to store the author's ID too, or announce a real Contest. Their expected results don't change.
+- One test in the contest entries suite and one in the events suite store a Podium directly. They have to pass the author's ID too.
 - The merge test for an unknown foreign key keeps its expected result.
 
 **Bug tests**
 
-- Each row of the Problem Statement table, and the results Notice, gets a test that is written first and fails on main.
+- Each row of the Problem Statement table, each of the two Notices, and the canceled deletion get a test that is written first and fails on main.
 
 **Prior art**: the merge suite, the account deletion suite, the username rename suite, the Event transitions suite for announced Contests, and the boot schema suite.
 
@@ -209,7 +252,9 @@ Each Place on a Podium stores its author's account ID, so a name that changes ha
 - Names that people typed into comments, descriptions, Listings or their own messages.
 - The Discord bot's data. It uses Discord user IDs and has its own `/forget-me`.
 - A plain-text Notice that names an account whose Place a Podium edit took away. Nothing links the two.
-- Names in Notices other than the results Notice.
+- Names in Notices other than the results Notice and the Notice about a profile Report.
+- An admin who opened a Notice before an Erasure and saves it afterwards. The save stores the old text.
+- Three log lines that print a username when an Erasure, or the file cleanup after an Erasure or a merge, fails.
 - Letting unflagged accounts rename.
 - Undoing a merge or an Erasure.
 - The GLOSSARY text for a shared **Place**, which says 1, 1, 3 while the code uses 1, 1, 2.
@@ -218,6 +263,10 @@ Each Place on a Podium stores its author's account ID, so a name that changes ha
 ## Further Notes
 
 - The user approved the rules on 2026-12-22 and the test seams the same day.
+- An adversarial review and a mediation of this spec ran on 2026-12-22. Their edits are folded in. The user approved them, including the profile Report Notice, the policy text and the canceled deletion.
+- The review proposed to read a Podium's name live through the account ID. The mediation rejected it: Erasure still has to overwrite the stored name, and the plain-text phrase then needs two names.
+- Just before the deploy, check again that each stored Podium name equals its account's current name. If one doesn't, save that Podium again and correct its Notice by hand, before the deploy.
+- Production had two resolved Reports on a profile on 2026-12-22, and both accounts still exist.
 - Production on 2026-12-22, read-only: 8 Places, and each stored name equals its account's current name. Seven have a Listing. The eighth has none, and its name matches one account that is older than the Place and has no rename, merge or Erasure on record. So the step links all 8.
 - Production has two results Notices, both plain text. All 8 names stand in the exact phrase.
 - No Report was open on production, so the one past merge left no Report to repair.
