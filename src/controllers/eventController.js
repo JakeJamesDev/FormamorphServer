@@ -8,6 +8,7 @@ const { sweepEvents } = require('../utils/sweepEvents');
 const EventTransitions = require('../models/EventTransitions');
 const { saveEventPoster, deleteEventPoster } = require('../utils/fileStorage');
 const { SUBJECT_MAX, BODY_MAX, byPlace } = require('../utils/eventBroadcasts');
+const { orderConflict, overlapConflict } = require('../utils/eventWindow');
 
 /** Staff-only English: how a place reads in a log line or a refusal. */
 const STAFF_PLACE = { 1: 'First place', 2: 'Second place', 3: 'Third place' };
@@ -361,43 +362,6 @@ const parseEventBody = (body, { partial = false } = {}) => {
 };
 
 /**
- * The window an event would have once a patch is applied, for the checks that are about the whole
- * window rather than the field that changed.
- *
- * @param {Object} row - The existing event row
- * @param {Object} fields - The normalized patch
- * @returns {Object} `{ startsAt, endsAt }`
- */
-const resultingWindow = (row, fields) => ({
-  startsAt: fields.startsAt || row.starts_at,
-  endsAt: fields.endsAt || row.ends_at
-});
-
-/**
- * Refuse a window that is not one, or one already spoken for.
- *
- * The overlap rule is checked on the resulting window rather than on what was sent, so extending a
- * contest into next month's is caught even though `starts_at` never moved.
- *
- * @param {Object} window - `{ startsAt, endsAt }`
- * @param {string} type - The event type the window belongs to
- * @param {string|null} [excludeId] - The event being edited
- * @returns {Object|null} `{ status, error }` on refusal, otherwise null
- */
-const windowConflict = ({ startsAt, endsAt }, type, excludeId = null) => {
-  if (new Date(endsAt) <= new Date(startsAt)) {
-    return { status: 400, error: 'End must be after start' };
-  }
-
-  if (type !== 'contest') return null;
-
-  const clash = Event.conflictingContest({ startsAt, endsAt, excludeId });
-  if (!clash) return null;
-
-  return { status: 409, error: `That window overlaps the contest "${clash.title}"` };
-};
-
-/**
  * Note an event in the audit trail. The title is the snapshot, since an event may be deleted outright.
  *
  * @param {string} action - One of the event actions
@@ -418,7 +382,7 @@ exports.createEvent = async (req, res, next) => {
     const fields = parseEventBody(req.body);
     if (fields.error) return res.status(400).json({ success: false, error: fields.error });
 
-    const conflict = windowConflict(fields, fields.type);
+    const conflict = orderConflict(fields) || overlapConflict(fields, fields.type);
     if (conflict) return res.status(conflict.status).json({ success: false, error: conflict.error });
 
     // Written after the refusals, so a window that was never going to be accepted leaves no file behind.
@@ -448,26 +412,12 @@ exports.createEvent = async (req, res, next) => {
  */
 exports.updateEvent = async (req, res, next) => {
   try {
-    const existing = Event.findById(req.params.id);
-    if (!existing) return res.status(404).json({ success: false, error: 'Event not found' });
-
     const fields = parseEventBody(req.body, { partial: true });
     if (fields.error) return res.status(400).json({ success: false, error: fields.error });
 
-    // The type decides which rules apply and what a client unlocks, and both are already out in a
-    // broadcast by the time anyone could want it changed. A new event is the answer.
-    if (fields.type && fields.type !== existing.type) {
-      return res.status(400).json({ success: false, error: 'An event type cannot be changed' });
-    }
-
-    // People have been told when this begins, and for a contest the entry window opening is the thing
-    // itself. Moving the end is the live edit that matters; moving the start is a different event.
-    if (fields.startsAt && fields.startsAt !== existing.starts_at && hasStarted(existing)) {
-      return res.status(400).json({ success: false, error: 'A started event cannot have its start moved' });
-    }
-
-    const conflict = windowConflict(resultingWindow(existing, fields), existing.type, existing.id);
-    if (conflict) return res.status(conflict.status).json({ success: false, error: conflict.error });
+    // Asked before the Poster is saved, so a refused edit writes no file. The edit asks again.
+    const early = EventTransitions.checkEdit(req.params.id, fields);
+    if (early) return res.status(early.status).json({ success: false, error: early.error });
 
     // Absent leaves the stored artwork alone — an edit that never opened the picker must not delete the
     // file — while an explicit null clears it and a data URI replaces it.
@@ -480,15 +430,19 @@ exports.updateEvent = async (req, res, next) => {
       if (!fields.posterImage || fields.posterPlacement === undefined) fields.posterPlacement = null;
     }
 
-    // Nothing here posts, recalls or re-sends: an edit changes what the event says it is, and the
-    // notices already sent are ordinary messages the admin polishes through the message edit route.
-    const event = Event.update(existing.id, fields);
-
-    // Only once the row no longer points at it: a delete before the write would strand the event on a
-    // missing file if the update threw.
-    if (fields.posterImage !== undefined && existing.poster_image && existing.poster_image !== fields.posterImage) {
-      await deleteEventPoster(existing.poster_image);
+    let result;
+    try {
+      result = EventTransitions.edit(req.params.id, fields);
+    } finally {
+      // Refused or failed: nothing uses the file that was just saved.
+      if (!result?.event) await deleteEventPoster(fields.posterImage);
     }
+
+    const { event, replacedPoster, refusal } = result;
+    if (refusal) return res.status(refusal.status).json({ success: false, error: refusal.error });
+
+    // Only once the row no longer points at it.
+    await deleteEventPoster(replacedPoster);
 
     auditEvent('event_edited', req.user, event);
 

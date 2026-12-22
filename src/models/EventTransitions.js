@@ -2,10 +2,12 @@ const db = require('../config/db');
 const Event = require('./Event');
 const Message = require('./Message');
 const { startBroadcast, endBroadcast, cancelBroadcast, podiumBroadcast } = require('../utils/eventBroadcasts');
+const { orderConflict, overlapConflict } = require('../utils/eventWindow');
 
 /**
- * Event transitions: start, end, cancel and announce. Each one is a single immediate transaction that reads
- * the Event again, takes the time once, checks the state, then writes. A failure leaves nothing behind.
+ * Event transitions: start, end, cancel and announce, and every edit. Each one is a single immediate
+ * transaction that reads the Event again, takes the time once, checks the state, then writes. A failure
+ * leaves nothing behind.
  */
 
 const refuse = (status, error) => ({ refusal: { status, error } });
@@ -120,6 +122,78 @@ const announce = db.transaction((id, checkPodium) => {
   return { event: Event.setMessageId(id, 'results_message_id', message.id), placements };
 }).immediate;
 
+const minuteOf = (instant) => Math.floor(new Date(instant).getTime() / 60000);
+
+/**
+ * What an edit would store, or why it is refused.
+ *
+ * @param {string} id - Event ID
+ * @param {Object} fields - The normalized patch, as `Event.update` takes it, plus an optional `type`
+ * @param {string} now - The instant to check against
+ * @returns {{ event: Object, changes: Object }|{ refusal: { status: number, error: string } }}
+ *   `event` is the row before the edit
+ */
+const planEdit = (id, fields, now) => {
+  const event = Event.findById(id, now);
+
+  if (!event) return refuse(404, 'Event not found');
+  if (event.cancelled_at) return refuse(409, 'A canceled event cannot be changed');
+  // The type decides which rules apply and what a client shows. A new Event is the answer.
+  if (fields.type && fields.type !== event.type) return refuse(400, 'An event type cannot be changed');
+
+  const started = event.state !== 'scheduled';
+  if (started && fields.startsAt && fields.startsAt !== event.starts_at) {
+    return refuse(400, 'A started event cannot have its start moved');
+  }
+
+  // The form's field has no seconds, so an end in the stored minute is the stored end sent back.
+  const endMoved = Boolean(fields.endsAt) && minuteOf(fields.endsAt) !== minuteOf(event.ends_at);
+  if (endMoved && event.state === 'ended') return refuse(400, 'An ended event cannot have its end moved');
+
+  const window = {
+    startsAt: fields.startsAt || event.starts_at,
+    endsAt: endMoved ? fields.endsAt : event.ends_at
+  };
+  const misordered = orderConflict(window);
+  if (misordered) return { refusal: misordered };
+
+  // A past end closes a started Event now, so no Entry is dated after it.
+  if (endMoved && started && new Date(window.endsAt) <= new Date(now)) window.endsAt = now;
+
+  const overlap = overlapConflict(window, event.type, id);
+  if (overlap) return { refusal: overlap };
+
+  return { event, changes: fields.endsAt ? { ...fields, endsAt: window.endsAt } : fields };
+};
+
+/**
+ * Whether an edit would be accepted right now, for a caller with a Poster to save before the edit.
+ *
+ * @param {string} id - Event ID
+ * @param {Object} fields - As `edit` takes them
+ * @returns {{ status: number, error: string }|null} The refusal, or null
+ */
+const checkEdit = (id, fields) => planEdit(id, fields, new Date().toISOString()).refusal ?? null;
+
+/**
+ * Check an edit again and store it. It posts, recalls and re-sends nothing: an end moved to now is closed
+ * by the next sweep, and a sent Notice is corrected through the message edit route.
+ *
+ * @param {string} id - Event ID
+ * @param {Object} fields - The normalized patch, as `Event.update` takes it, plus an optional `type`
+ * @returns {{ event: Object, replacedPoster: string|null }|{ refusal: { status: number, error: string } }}
+ *   `replacedPoster` is the file this write stopped using
+ */
+const edit = db.transaction((id, fields) => {
+  const { event, changes, refusal } = planEdit(id, fields, new Date().toISOString());
+  if (refusal) return { refusal };
+
+  return {
+    event: Event.update(id, changes),
+    replacedPoster: fields.posterImage === undefined ? null : event.poster_image
+  };
+}).immediate;
+
 /**
  * Run every start and end whose moment has passed. Starts run first, so an Event whose whole window
  * passed while the server was down still starts and then ends.
@@ -155,4 +229,4 @@ const sweep = async (now = undefined) => {
   return moved;
 };
 
-module.exports = { sweep, cancel, announce };
+module.exports = { sweep, cancel, announce, checkEdit, edit };

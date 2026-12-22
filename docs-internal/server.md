@@ -988,7 +988,7 @@ the Mascot script (`npm run publish-supporter`) both use it. They check permissi
 ## Event transitions
 
 `src/models/EventTransitions.js` starts, ends and cancels **Events**, and announces a **Contest**'s results. Each
-transition is one transaction: it saves everything, or nothing. Editing still lives in the Event routes.
+transition is one transaction: it saves everything, or nothing. It also saves every Event edit the same way.
 
 | Transition | What it saves |
 |---|---|
@@ -1022,6 +1022,22 @@ An Event whose start failed doesn't end until it has started.
 | A write fails | 💥 `500`. The Contest stays in Judging with no Podium, so a second Announce works. |
 
 Notices of one second list the newest first, so the results read above the closing Notice.
+
+**Edit** stores the changed text, **Poster** and dates, and posts no Notice. It checks the Event in this order:
+
+| Check | Answer |
+|---|---|
+| Canceled | ⛔ `409` |
+| A different type | ⛔ `400` |
+| A moved start on a started Event | ⛔ `400` |
+| A moved end once the end has passed | ⛔ `400` |
+| An end before the start | ⛔ `400` |
+| A Contest that overlaps another | ⛔ `409` |
+
+- **Same minute:** the app's field has no seconds, so an end in the stored end's minute counts as unchanged.
+- **Close now:** a past end on a running Event stores the current time. The next sweep ends the Event.
+- **Scheduled Events** store their dates as sent, also when they are past.
+- **Poster:** the route checks the edit, saves the file, then edits. The edit checks again, because the Event can change in between. A refused or failed edit deletes the new file. A successful one deletes the file it replaced.
 
 ## Listing edits
 

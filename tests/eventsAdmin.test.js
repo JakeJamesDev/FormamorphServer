@@ -203,15 +203,15 @@ describe('the one-active-contest rule', () => {
 
   it('refuses an edit that extends a contest into another one', async () => {
     // The check is on the resulting window, not on the field that moved — the start never changed here.
-    const first = seed({ type: 'contest', ...window });
-    seed({ type: 'contest', startsAt: '2026-07-01T12:00:00.000Z', endsAt: '2026-07-08T12:00:00.000Z' });
+    const first = seed({ type: 'contest', ...WINDOWS.active });
+    seed({ type: 'contest', startsAt: at(120), endsAt: at(240) });
 
     const response = await request(app).put(`/api/events/${first.id}`)
       .set(authHeader(admin()))
-      .send({ endsAt: '2026-07-04T12:00:00.000Z' });
+      .send({ endsAt: at(180) });
 
     expect(response.status).toBe(409);
-    expect(Event.findById(first.id).ends_at).toBe(window.endsAt);
+    expect(Event.findById(first.id).ends_at).toBe(WINDOWS.active.endsAt);
   });
 
   it('lets a contest keep its own window on an unrelated edit', async () => {
