@@ -55,10 +55,11 @@ const idsOf = (response) => response.body.data.map((event) => event.id);
 const inbox = async (user) =>
   (await request(app).get('/api/messages').set(authHeader(user))).body.data;
 
-/** Cancel through the route, as staff do. */
+/** Cancel through the route, as staff do. Throws unless the answer is `200`. */
 const cancel = (event) => request(app).post(`/api/events/${event.id}/cancel`)
   .set(authHeader(createUser({ username: `canceler-${Math.random().toString(16).slice(2, 8)}`, accountType: 'admin' })))
-  .send({});
+  .send({})
+  .expect(200);
 
 const messageRow = (id) => db.prepare('SELECT * FROM messages WHERE id = ?').get(id);
 

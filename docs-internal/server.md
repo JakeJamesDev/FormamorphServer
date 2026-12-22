@@ -1037,7 +1037,8 @@ Notices of one second list the newest first, so the results read above the closi
 - **Same minute:** the app's field has no seconds, so an end in the stored end's minute counts as unchanged.
 - **Close now:** a past end on a running Event stores the current time. The next sweep ends the Event.
 - **Scheduled Events** store their dates as sent, also when they are past.
-- **Poster:** the route checks the edit, saves the file, then edits. The edit checks again, because the Event can change in between. A refused or failed edit deletes the new file. A successful one deletes the file it replaced.
+- **Two checks:** the route checks the edit, saves the Poster file, then edits. The edit checks again, because the Event can change in between.
+- **Poster files:** a refused or failed edit deletes the new file. A successful one deletes the file it replaced.
 
 ## Listing edits
 

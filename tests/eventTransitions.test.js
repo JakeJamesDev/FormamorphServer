@@ -307,7 +307,7 @@ describe('announce, by state', () => {
     expect(decidedBy(event.id)).toEqual(before);
   });
 
-  // A Contest decided and canceled before cancel refused Decided ones.
+  // A stored Contest can be both Decided and canceled.
   it('gives a Decided Contest its own text even when it is also canceled', async () => {
     const { event, worldId } = await entered();
     Event.cancel(event.id);
@@ -407,7 +407,7 @@ describe('a second cancel', () => {
     expect(cancelLines()).toBe(1);
   });
 
-  // A Contest decided and canceled before cancel refused Decided ones, with an Entry left behind.
+  // A stored Contest can be both Decided and canceled, with an Entry that still points at it.
   it('answers 200 for a canceled Contest that is Decided, and releases a left Entry', async () => {
     const event = makeEvent();
     await sweepEvents();
