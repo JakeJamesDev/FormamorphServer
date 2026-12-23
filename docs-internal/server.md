@@ -1998,6 +1998,10 @@ The scheduled task in the Claude desktop app, weekly on Monday at 06:00 local, b
 
 ## Deploy log
 
+- **2026-12-23** — turned on the **Refusal alert** at 200 refused requests in 10 minutes, no code deploy. In 19 days
+  of proxy log, 14 fixed 10-minute windows from 13 networks reached 200, 7 reached 300, and 3 reached 500. Expect
+  about 5 alerts a week.
+
 - **2026-12-23** — deleted the 2026-12-04 evidence backup from the server and R2, no code deploy. It held every
   account's data past the policy's 30 days. A search of the proxy log (2026-12-04 17:44 UTC to 2026-12-23, 11.7
   million requests) and the live database found no later request from the run's network. The live database keeps

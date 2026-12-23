@@ -350,7 +350,8 @@ A good test here sends a request and reads the answer or the stored row. It does
 
 ## Open Items
 
-- 📏 **The alert level.** Set in part 3 from the measured counts.
+- 📏 **The alert level.** Set on 2026-12-23: 200 refused requests in 10 minutes.
+- 📅 **The daily Callout is always raised.** `refused_requests_high` compares a whole day's total with the 10-minute count. One polling client makes about 1,728 refused requests a day, so the Callout passes 200 every day.
 - 🔁 **Polling clients.** Old clients get a steady `403` on a route they poll. The per-status figures show it. If it fills the highest counts, exclude that route before the level is set. In the first minute after the deploy, 14 of 16 refusals were `403`.
 - 📓 **Caddy's error log.** When the proxy fails, Caddy writes the full request, query included, to the journal. The access log block does not change that.
 - ⚙️ **Alert cost.** The alert reads the level setting once per refused request, and holds up to the count plus one request times per network seen in the last window. Neither was measured under load.
