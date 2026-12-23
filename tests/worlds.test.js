@@ -444,6 +444,23 @@ describe('thumbnails route', () => {
     }
   });
 
+  it('serves a stored .avif, though an upload may not be one', async () => {
+    const planted = path.join(paths.THUMBNAILS_DIR, 'planted.avif');
+    fs.writeFileSync(planted, 'avif-bytes');
+
+    try {
+      const res = await request(app).get('/api/thumbnails/planted.avif');
+      expect(res.status).toBe(200);
+      expect(res.headers['content-type']).toBe('image/avif');
+      await expect(getThumbnailBase64('planted.avif')).resolves.toMatch(/^data:image\/avif;base64,/);
+    } finally {
+      fs.unlinkSync(planted);
+    }
+
+    const upload = await create(createUser(), { name: 'Avif', thumbnail: TINY_PNG.replace('image/png', 'image/avif') });
+    expect(upload.status).toBe(400);
+  });
+
   it('stores a .jpg upload as .jpeg, so .jpg itself is never served', async () => {
     const user = createUser();
     const created = await create(user, { name: 'Jpg', thumbnail: TINY_PNG.replace('image/png', 'image/jpg') });

@@ -28,11 +28,13 @@ const ALLOWED_THUMBNAIL_TYPES = {
 };
 
 // Served type per stored extension — shared by the route and the base64 path so the two cannot drift.
+// Some stored thumbnails are AVIF, which an upload may not be.
 const THUMBNAIL_CONTENT_TYPES = Object.assign(Object.create(null), {
   '.jpeg': 'image/jpeg',
   '.png': 'image/png',
   '.gif': 'image/gif',
-  '.webp': 'image/webp'
+  '.webp': 'image/webp',
+  '.avif': 'image/avif'
 });
 
 // Client-input error tagged so the error handler returns 400, not 500
