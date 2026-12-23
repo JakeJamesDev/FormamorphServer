@@ -6,10 +6,11 @@ const { tokenExpiry } = require('../config/accountTokens');
 /**
  * The one-shot tokens behind a verification or a reset link.
  *
- * Two operations and no more: mint one and hand back the only copy, or spend one. The raw token exists
- * for the length of `issue`'s return and then only in the mail — every row holds a hash, and `consume`
- * hashes what it is given rather than looking anything up by a value a caller could read out of the
- * table. That is the whole reason a leak of `account_tokens` is not a leak of working links.
+ * Three operations and no more: mint one and hand back the only copy, spend one, or retire an unused
+ * one. The raw token exists for the length of `issue`'s return and then only in the mail — every row
+ * holds a hash, and `consume` hashes what it is given rather than looking anything up by a value a caller
+ * could read out of the table. That is the whole reason a leak of `account_tokens` is not a leak of
+ * working links.
  */
 
 /** How a token is written down. SHA-256 rather than bcrypt: the input is 32 random bytes, not a password. */
@@ -68,6 +69,17 @@ const AccountToken = {
     `).get({ hash: hashOf(token), purpose, now: new Date().toISOString() });
 
     return row ? row.user_id : null;
+  },
+
+  /**
+   * Kill an account's unused link for one purpose.
+   *
+   * @param {Object} params - The account and what the link is for
+   * @param {string} params.userId - Whose link it is
+   * @param {string} params.purpose - `VERIFY` or `RESET`, from `config/accountTokens`
+   */
+  retire: ({ userId, purpose }) => {
+    db.prepare('DELETE FROM account_tokens WHERE user_id = ? AND purpose = ? AND consumed_at IS NULL').run(userId, purpose);
   }
 };
 

@@ -311,6 +311,60 @@ describe('completing a reset', () => {
   });
 });
 
+describe('a link still unused when the account changes', () => {
+  const changePassword = (user, newPassword) => fromItsOwnAddress(
+    request(app).post('/api/auth/change-password').set(authHeader(user)).send({ currentPassword: user.password, newPassword })
+  );
+
+  const changeEmail = (user, email) => fromItsOwnAddress(
+    request(app).post('/api/auth/email').set(authHeader(user)).send({ email })
+  );
+
+  it('dies when the password is changed', async () => {
+    const user = verifiedUser();
+    const token = await mailedToken(user.username);
+    expect((await changePassword(user, 'chosen-by-owner')).status).toBe(200);
+
+    const response = await completeReset({ token, newPassword: 'from-the-old-link' });
+
+    expect(response.status).toBe(400);
+    expect(response.body.code).toBe('TOKEN_INVALID');
+    expect((await login(user.username, 'chosen-by-owner')).status).toBe(200);
+  });
+
+  it('dies when the address it was mailed to is replaced', async () => {
+    const user = verifiedUser();
+    const token = await mailedToken(user.username);
+    expect((await changeEmail(user, `${freshName('moved')}@example.test`)).status).toBe(200);
+
+    const response = await completeReset({ token, newPassword: 'from-the-old-link' });
+
+    expect(response.status).toBe(400);
+    expect(response.body.code).toBe('TOKEN_INVALID');
+    expect((await login(user.username, user.password)).status).toBe(200);
+  });
+
+  it('survives an address change that was refused or changed nothing', async () => {
+    const user = verifiedUser();
+    const holder = verifiedUser();
+    const token = await mailedToken(user.username);
+    expect((await changeEmail(user, holder.email)).status).toBe(409);
+    expect((await changeEmail(user, user.email)).status).toBe(200);
+
+    expect((await completeReset({ token, newPassword: 'brand-new-pass' })).status).toBe(200);
+  });
+
+  it('survives a change on somebody else\'s account', async () => {
+    const user = verifiedUser();
+    const other = verifiedUser();
+    const token = await mailedToken(user.username);
+    expect((await changePassword(other, 'chosen-by-other')).status).toBe(200);
+    expect((await changeEmail(createUser({ username: freshName('mover') }), `${freshName('moved')}@example.test`)).status).toBe(200);
+
+    expect((await completeReset({ token, newPassword: 'brand-new-pass' })).status).toBe(200);
+  });
+});
+
 describe('the limit on how much reset mail one name can cause', () => {
   // Written out rather than read from `config/mail`, so a test asserting three is a test of the promise
   // the README makes and not a mirror of whatever the constant happens to say.

@@ -2,7 +2,9 @@ const db = require('../config/db');
 const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
 const { v4: uuidv4 } = require('uuid');
+const AccountToken = require('./AccountToken');
 const { PLACEHOLDER_ID } = require('../config/accountDeletion');
+const { RESET } = require('../config/accountTokens');
 const { foldedAddress } = require('../utils/emailAddress');
 const { collapseUsername, foldedUsernameSql } = require('../config/username');
 
@@ -211,7 +213,8 @@ const User = {
     .run({ now: new Date().toISOString(), id }).changes > 0,
 
   /**
-   * Put a new address on an account: unverified, unmarked, and stamped as set now.
+   * Put a new address on an account: unverified, unmarked, and stamped as set now. A reset link mailed to
+   * the old address dies with it.
    *
    * @param {string} id - User ID
    * @param {string|null} email - The new address
@@ -220,12 +223,15 @@ const User = {
    */
   changeEmail: (id, email) => {
     const now = new Date().toISOString();
-    db.prepare(`
-      UPDATE users
-      SET email = @email, email_verified_at = NULL, email_set_at = @now, email_marker = NULL, email_marked_at = NULL,
-        updated_at = @now
-      WHERE id = @id
-    `).run({ id, email, now });
+    db.transaction(() => {
+      db.prepare(`
+        UPDATE users
+        SET email = @email, email_verified_at = NULL, email_set_at = @now, email_marker = NULL, email_marked_at = NULL,
+          updated_at = @now
+        WHERE id = @id
+      `).run({ id, email, now });
+      AccountToken.retire({ userId: id, purpose: RESET });
+    })();
 
     return User.findById(id);
   },
@@ -366,7 +372,7 @@ const User = {
    * The proof lives in the caller: the old password for a change, a mailed token for a reset. What is
    * shared is the write, and the version bump goes in the same statement as the new hash — a password
    * replaced has to end the sessions it protected, or whoever prompted the replacement keeps the session
-   * they already hold.
+   * they already hold. An unused reset link dies for the same reason.
    *
    * @param {string} id - User ID
    * @param {string} newPassword - The password to store
@@ -376,11 +382,15 @@ const User = {
     const salt = await bcrypt.genSalt(PASSWORD_HASH_COST);
     const hashedPassword = await bcrypt.hash(newPassword, salt);
 
-    return db.prepare(`
-      UPDATE users
-      SET password = ?, token_version = token_version + 1, updated_at = ?
-      WHERE id = ?
-    `).run(hashedPassword, new Date().toISOString(), id).changes > 0;
+    return db.transaction(() => {
+      AccountToken.retire({ userId: id, purpose: RESET });
+
+      return db.prepare(`
+        UPDATE users
+        SET password = ?, token_version = token_version + 1, updated_at = ?
+        WHERE id = ?
+      `).run(hashedPassword, new Date().toISOString(), id).changes > 0;
+    })();
   },
 
   /**
