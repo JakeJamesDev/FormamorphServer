@@ -1998,6 +1998,12 @@ The scheduled task in the Claude desktop app, weekly on Monday at 06:00 local, b
 
 ## Deploy log
 
+- **2026-12-23** — `414eac5`: the usage report sends `installs`, the mean full day per build and language in its range.
+  The client's rebuilt Usage tab needs it, so this went out before that client. No schema step, no policy change, no
+  new env key, no backup taken. 6,064 tests in 66 s (69 s wall). Both units active, `NRestarts=0`. A read-only process
+  on the box built the 7, 14 and 30-day reports in 5.3, 5.9 and 8.0 s. In each one the builds, device languages and AI
+  languages add up to the same average day.
+
 - **2026-12-23** — `a50632e`: the daily refused-request Callout has its own limit of 2,000, and the usage report
   runs in a worker thread. No schema step, no policy change, no new env key, no backup taken. 6,060 tests in 80 s
   (86 s wall). Both units active, `NRestarts=0`. The 2026-12-22 Summary has 1,728 as its highest total and no longer
