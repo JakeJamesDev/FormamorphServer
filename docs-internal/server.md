@@ -1998,6 +1998,12 @@ The scheduled task in the Claude desktop app, weekly on Monday at 06:00 local, b
 
 ## Deploy log
 
+- **2026-12-23** — `a50632e`: the daily refused-request Callout has its own limit of 2,000, and the usage report
+  runs in a worker thread. No schema step, no policy change, no new env key, no backup taken. 6,060 tests in 80 s
+  (86 s wall). Both units active, `NRestarts=0`. The 2026-12-22 Summary has 1,728 as its highest total and no longer
+  raises `refused_requests_high`. A separate read-only process on the box built the 14-day usage report in 6.8 s and
+  the 30-day report in 9.3 s. Its main thread waited 49 ms at most, and its memory reached 351 MB.
+
 - **2026-12-23** — turned on the **Refusal alert** at 200 refused requests in 10 minutes, no code deploy. In 19 days
   of proxy log, 14 fixed 10-minute windows from 13 networks reached 200, 7 reached 300, and 3 reached 500. Expect
   about 5 alerts a week.
