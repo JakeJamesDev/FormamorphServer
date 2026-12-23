@@ -1998,6 +1998,11 @@ The scheduled task in the Claude desktop app, weekly on Monday at 06:00 local, b
 
 ## Deploy log
 
+- **2026-12-23** — deleted the 2026-12-04 evidence backup from the server and R2, no code deploy. It held every
+  account's data past the policy's 30 days. A search of the proxy log (2026-12-04 17:44 UTC to 2026-12-23, 11.7
+  million requests) and the live database found no later request from the run's network. The live database keeps
+  the run's Signals until 2027-03-04.
+
 - **2026-12-22** — deployed `ad593ed`: Account references, and the Skill use prompt type. Tests: 6047 pass, 113 s
   wall with other sessions at work (59 s alone). Schema step `placementAuthors` first ran on an in-memory copy of the
   backup, then linked all 8 Places on boot, with none left. Backup:

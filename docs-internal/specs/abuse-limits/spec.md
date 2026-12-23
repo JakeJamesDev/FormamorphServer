@@ -359,5 +359,5 @@ A good test here sends a request and reads the answer or the stored row. It does
 
 ## Further Notes
 
-- This spec describes patterns only. No account name, listing title, or address from the run belongs in the code, the tests, or a commit. The evidence is the full backup taken that day.
+- This spec describes patterns only. No account name, listing title, or address from the run belongs in the code, the tests, or a commit. The evidence backup was deleted on 2026-12-23. The deploy log in `docs-internal/server.md` says why.
 - The publish gate, the publish budget, the error-log fix, and the comment-read check are already live.
