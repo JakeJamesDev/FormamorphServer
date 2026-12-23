@@ -45,6 +45,7 @@ beforeEach(() => {
   db.prepare('DELETE FROM patreon_links').run();
   db.prepare('DELETE FROM active_install_days').run();
   db.prepare('DELETE FROM active_install_totals').run();
+  db.prepare('DELETE FROM active_install_language_totals').run();
   Setting.set(HOSTED_AI, SETTINGS);
 });
 
@@ -58,8 +59,9 @@ const at = (iso) => {
   vi.setSystemTime(new Date(iso));
 };
 
-const install = (day, hash, platform = 'windows') => {
-  db.prepare('INSERT INTO active_install_days (day, hash, platform, version) VALUES (?, ?, ?, ?)').run(day, hash, platform, '3.6.2');
+const install = (day, hash, platform = 'windows', { version = '3.6.2', device = 'unknown', ai = 'unknown' } = {}) => {
+  db.prepare('INSERT INTO active_install_days (day, hash, platform, version, device_language, ai_language) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(day, hash, platform, version, device, ai);
 };
 
 describe('GET /api/hosted-ai/admin/usage-report', () => {
@@ -248,7 +250,7 @@ describe('GET /api/hosted-ai/admin/usage-report', () => {
 
     const report = await read(7);
 
-    expect(report.week).toEqual({ since: '2026-11-09T00:00:00.000Z', resetAt: '2026-11-16T00:00:00.000Z' });
+    expect(report.week).toEqual({ since: '2026-11-09T00:00:00.000Z', resetAt: '2026-11-16T00:00:00.000Z', accounts: 2 });
     expect(report.totals).toMatchObject({ turns: 4, costMicros: 2_200_000 });
     expect(report.heaviest).toEqual([
       { tier: 'supporter', turns: 1, costMicros: 300_000, budgetShare: 0.3 },
@@ -306,6 +308,70 @@ describe('GET /api/hosted-ai/admin/usage-report', () => {
       { platform: 'web', version: '3.6.2', today: 1, yesterday: 2, month: 2 },
       { platform: 'windows', version: '3.6.2', today: 0, yesterday: 1, month: 1 }
     ]);
+  });
+
+  it('counts an account once in the week when its tier changed', async () => {
+    at('2026-11-11T12:00:00.000Z');
+    call({ subject: 's-a', turn_id: 'a1', started_at: '2026-11-10T01:00:00.000Z', tier: 'supporter' });
+    call({ subject: 's-a', turn_id: 'a2', started_at: '2026-11-10T02:00:00.000Z', tier: 'supporter_plus' });
+
+    const { week, tiers } = await read(7);
+
+    expect(tiers.map((row) => row.active)).toEqual([1, 1, 0]);
+    expect(week.accounts).toBe(1);
+  });
+
+  it('means each build and language over the full days of the range, and leaves out one last seen before it', async () => {
+    at('2026-11-11T12:00:00.000Z');
+    install('2026-11-07', 'gone', 'windows', { version: '3.5.0', device: 'fr', ai: 'fr' });
+    install('2026-11-08', 'h1', 'web', { device: 'ru', ai: 'en' });
+    install('2026-11-09', 'h1', 'web', { device: 'ru', ai: 'en' });
+    install('2026-11-09', 'h2', 'web', { device: 'de-DE', ai: 'en' });
+    install('2026-11-10', 'h3', 'web', { version: '3.7.0', device: 'ru', ai: 'ru' });
+    // Today has only begun: it shows beside the mean and never enters it.
+    install('2026-11-11', 'h4', 'web', { version: '3.8.0', device: 'ja', ai: 'ja' });
+    install('2026-11-11', 'h3', 'web', { version: '3.7.0', device: 'ru', ai: 'ru' });
+
+    const short = (await read(4)).installs;
+    expect(short.averageDay).toBeCloseTo(4 / 3);
+    expect(short.builds).toEqual([
+      { platform: 'web', version: '3.6.2', today: 0, averageDay: expect.closeTo(1) },
+      { platform: 'web', version: '3.7.0', today: 1, averageDay: expect.closeTo(1 / 3) },
+      { platform: 'web', version: '3.8.0', today: 1, averageDay: 0 }
+    ]);
+    expect(short.languages).toEqual({
+      device: [{ language: 'ru', averageDay: expect.closeTo(1) }, { language: 'de-DE', averageDay: expect.closeTo(1 / 3) }],
+      ai: [{ language: 'en', averageDay: expect.closeTo(1) }, { language: 'ru', averageDay: expect.closeTo(1 / 3) }]
+    });
+
+    // A longer range reaches the older build. Its mean starts at the first counted day, not at the range's.
+    const long = (await read(14)).installs;
+    expect(long.averageDay).toBeCloseTo(5 / 4);
+    expect(long.builds.find((row) => row.version === '3.5.0')).toEqual({ platform: 'windows', version: '3.5.0', today: 0, averageDay: 1 / 4 });
+    expect(long.languages.device.map((row) => row.language)).toEqual(['ru', 'de-DE', 'fr']);
+  });
+
+  it('reads a range that crosses a month from the closed totals and the live rows', async () => {
+    at('2026-12-02T12:00:00.000Z');
+    const closed = "INSERT INTO active_install_totals (kind, period, platform, version, count) VALUES ('day', '2026-11-30', 'web', '3.6.2', 5)";
+    db.prepare(closed).run();
+    db.prepare("INSERT INTO active_install_language_totals (kind, period, dimension, language, count) VALUES ('day', '2026-11-30', 'device', 'ru', 5)").run();
+    install('2026-12-01', 'h1', 'web', { device: 'ru', ai: 'en' });
+
+    const { installs } = await read(3);
+
+    expect(installs.averageDay).toBe(3);
+    expect(installs.builds).toEqual([{ platform: 'web', version: '3.6.2', today: 0, averageDay: 3 }]);
+    expect(installs.languages.device).toEqual([{ language: 'ru', averageDay: 3 }]);
+  });
+
+  it('gives no install mean for a range with no full day counted', async () => {
+    at('2026-11-11T12:00:00.000Z');
+    install('2026-11-11', 'h1', 'web');
+
+    expect((await read(7)).installs).toEqual({
+      averageDay: null, builds: [{ platform: 'web', version: '3.6.2', today: 1, averageDay: 0 }], languages: { device: [], ai: [] }
+    });
   });
 
   it('reports daily and monthly active installs and accounts for the calendar month', async () => {

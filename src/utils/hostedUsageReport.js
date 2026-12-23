@@ -31,8 +31,8 @@ const present = (values) => values.filter((value) => value !== null && value !==
 
 const sumCounts = (breakdown = []) => breakdown.reduce((sum, row) => sum + row.count, 0);
 
-/** Distinct installs per UTC day since a day, all platforms and versions together. */
-const installCounts = (sinceDay) => new Map([...ActiveInstall.daysSince(sinceDay)].map(([day, breakdown]) => [day, sumCounts(breakdown)]));
+/** Distinct installs per UTC day, all platforms and versions together. */
+const installCounts = (installDays) => new Map([...installDays].map(([day, breakdown]) => [day, sumCounts(breakdown)]));
 
 /**
  * Today, yesterday, this month, and the mean full day of this month. The mean starts at the month's first
@@ -81,23 +81,63 @@ const activeSpan = (now) => {
 const dayStart = (day) => `${day}T00:00:00.000Z`;
 
 /** Daily and monthly active app installs and Formamorph AI accounts, by UTC calendar month. */
-const activeUsers = ({ today, yesterday, monthStart, from }, usage) => {
-  const installDays = ActiveInstall.daysSince(from);
+const activeUsers = ({ today, yesterday, monthStart }, usage, installDays) => {
   const installMonth = ActiveInstall.months().get(today.slice(0, 7));
-  const installCountsByDay = new Map([...installDays].map(([day, breakdown]) => [day, sumCounts(breakdown)]));
 
   return {
-    installs: activeFigures(installCountsByDay, sumCounts(installMonth), today, yesterday, monthStart),
+    installs: activeFigures(installCounts(installDays), sumCounts(installMonth), today, yesterday, monthStart),
     accounts: activeFigures(usage.accountDays, usage.monthAccounts, today, yesterday, monthStart),
+    // Released app builds read this list. Newer ones read `installs.builds`.
     builds: buildRows(installDays, installMonth, today, yesterday)
   };
 };
 
+/** Each key's count over the named days, divided by `divisor`. */
+const meanCounts = (dayNames, rowsOf, keyOf, divisor) => {
+  const means = new Map();
+  for (const day of dayNames) {
+    for (const row of rowsOf(day) || []) means.set(keyOf(row), (means.get(keyOf(row)) || 0) + row.count / divisor);
+  }
+
+  return means;
+};
+
+/**
+ * The range's active installs per build and per language, as the mean of its full days since counting began.
+ *
+ * A mean and not a distinct count: an install's hash changes each month, so no distinct count can cross one.
+ */
+const installRange = (dayNames, installDays) => {
+  const today = dayNames[dayNames.length - 1];
+  const firstDay = ActiveInstall.firstDay();
+  const fullDays = dayNames.filter((day) => firstDay && day >= firstDay && day < today);
+  const languageDays = ActiveInstall.languageDaysSince(dayNames[0]);
+
+  const buildKey = ({ platform, version }) => `${platform} ${version}`;
+  const means = meanCounts(fullDays, (day) => installDays.get(day), buildKey, fullDays.length);
+  const builds = new Map();
+  for (const day of [...fullDays, today]) {
+    for (const { platform, version, count } of installDays.get(day) || []) {
+      const key = buildKey({ platform, version });
+      builds.set(key, { platform, version, today: day === today ? count : 0, averageDay: means.get(key) || 0 });
+    }
+  }
+  const languages = (dimension) => [...meanCounts(fullDays, (day) => languageDays.get(day)?.[dimension], (row) => row.language, fullDays.length)]
+    .map(([language, averageDay]) => ({ language, averageDay }))
+    .sort((a, b) => b.averageDay - a.averageDay || a.language.localeCompare(b.language));
+
+  return {
+    averageDay: fullDays.length ? fullDays.reduce((sum, day) => sum + sumCounts(installDays.get(day)), 0) / fullDays.length : null,
+    builds: [...builds.values()].sort((a, b) => b.averageDay - a.averageDay || b.today - a.today),
+    languages: { device: languages('device'), ai: languages('ai') }
+  };
+};
+
 /** Every day of the range, oldest first, so an idle day still takes its place on a chart. */
-const dayRows = (dayNames, days) => {
+const dayRows = (dayNames, days, installDays) => {
   const usage = new Map(days.map((row) => [row.day, row]));
   const provider = new Map(HostedUsage.providerDaysSince(dayNames[0]).map((row) => [row.day, row.providerMicros]));
-  const installs = installCounts(dayNames[0]);
+  const installs = installCounts(installDays);
   const firstInstallDay = ActiveInstall.firstDay();
 
   // A day before counting began has no install count, which is not a count of zero.
@@ -177,14 +217,16 @@ const buildUsageReport = (days, now = new Date()) => {
   const span = activeSpan(now);
   const usage = readUsage({ since, week, month: dayStart(span.monthStart), accountDaysFrom: dayStart(span.from) }, SLOWEST_LIMIT);
   const subjects = withBudgetShare(usage.subjects);
-  const dayList = dayRows(dayNames, usage.days);
+  const installDays = ActiveInstall.daysSince(span.from < dayNames[0] ? span.from : dayNames[0]);
+  const dayList = dayRows(dayNames, usage.days, installDays);
   const { promptTokens, cachedTokens, ...totals } = usage.totals;
   const offer = FunnelTotal.sumsSince(dayNames[0]);
 
   return {
     since,
-    week: { since: week, resetAt: resetAt(now) },
-    activeUsers: activeUsers(span, usage),
+    week: { since: week, resetAt: resetAt(now), accounts: subjects.length },
+    activeUsers: activeUsers(span, usage, installDays),
+    installs: installRange(dayNames, installDays),
     totals: {
       ...totals,
       providerMicros: dayList.reduce((sum, day) => sum + (day.providerMicros || 0), 0),
