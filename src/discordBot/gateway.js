@@ -201,7 +201,7 @@ const startGateway = async ({ core, token, settings, log = console.log }) => {
 
   const guildId = () => client.channels.cache.get(settings().channelId)?.guildId ?? null;
 
-  const catchUp = createCatchUp({ core, history: historyPort(client), post, channelId: () => settings().channelId || null, log });
+  const catchUp = createCatchUp({ core, history: historyPort(client), post, settings, log });
 
   // A resume replays missed events, deletes included; a fresh session replays nothing.
   const live = (isFresh) => {
@@ -215,8 +215,8 @@ const startGateway = async ({ core, token, settings, log = console.log }) => {
   client.on(Events.ShardReconnecting, () => core.disconnected());
   client.on(Events.ShardDisconnect, () => core.disconnected());
 
+  // No connect of its own: discord.js reports it with the first ShardReady.
   client.once(Events.ClientReady, async () => {
-    live(true);
     log(`Discord bot: connected as ${client.user.tag}.`);
     const { channelId } = settings();
     if (!channelId) {

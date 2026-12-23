@@ -1,12 +1,10 @@
 const DiscordHelpLog = require('../models/DiscordHelpLog');
 const DiscordThread = require('../models/DiscordThread');
-const { isAfter } = require('./conversations');
+const { DAY_MS } = require('../config/time');
+const { idAt, isAfter } = require('./conversations');
 
 /** How many posts one page of history holds, Discord's most. */
 const PAGE_SIZE = 100;
-
-/** Pages of missed posts a resume reads per channel. */
-const RESUME_PAGES = 10;
 
 const byId = (a, b) => (isAfter(a, b) ? 1 : -1);
 
@@ -15,6 +13,10 @@ const oldestFirst = (posts) => [...posts].sort((a, b) => byId(a.id, b.id));
 /**
  * Catch-up: the read of #help history the bot missed, which brings its log in line with Discord. It decides what to read
  * and when, and tells the core what it found. The core keeps what each event means. One read runs at a time.
+ *
+ * Each channel has a moment from a connect until a read brings it in line: the logged post after which one that is not
+ * logged was missed, or null when nothing was logged. Posts logged live since, and later connects, do not move it. Only
+ * null in #help gives way to a later connect: it counts no post as missed, so a newer moment loses none.
  *
  * Posts are ordered by their Discord ids, which carry Discord's clock. The log's times mix that clock with ours.
  *
@@ -33,36 +35,105 @@ const oldestFirst = (posts) => [...posts].sort((a, b) => byId(a.id, b.id));
  * @param {Function} deps.history.channels - `(helpId)` → #help first, then its active threads
  * @param {Function} deps.history.channel - `(id)` → a channel or thread, or null when Discord no longer knows it
  * @param {Function} deps.post - Performs the core's actions
- * @param {Function} deps.channelId - Returns the id of #help, or null
+ * @param {Function} deps.settings - Returns the current `discord_bot` value
+ * @param {Function} [deps.now] - Returns the current Date
  * @param {Function} deps.log
  */
-const createCatchUp = ({ core, history, post, channelId, log }) => {
+const createCatchUp = ({ core, history, post, settings, now = () => new Date(), log }) => {
   let reading = null;
-  let isReadingFresh = false;
   let isFreshWaiting = false;
-  /** What the last full read could not read: `{ only, spans }`, or null. `only` is null for everything. */
-  let unread = null;
+  /** The open moments by channel id. */
+  const moments = new Map();
+  /** Whether a channel that `moments` lacks is open too, with nothing logged: no list of threads came since the connect. */
+  let areOthersOpen = false;
 
-  /** Log what #help and its active threads got since the newest logged post of each. */
-  const readNewer = async (helpId) => {
-    const channels = await history.channels(helpId);
-    for (const channel of channels) {
-      // With nothing logged, a thread starts at its creation, and #help is skipped.
-      let after = DiscordHelpLog.newestIn(channel.id) ?? (channel.isThread ? channel.id : null);
-      for (let page = 0; after !== null && page < RESUME_PAGES; page += 1) {
-        const posts = oldestFirst(await channel.page({ after, limit: PAGE_SIZE }));
-        for (const each of posts) if (!each.isSystem) await core.handle(each.toMessage());
-        after = posts.length === PAGE_SIZE ? posts.at(-1).id : null;
-      }
+  const helpChannelId = () => settings().channelId || null;
+
+  /**
+   * Take the moment of each channel that has none open, and of #help when its open one is null.
+   *
+   * @param {string} helpId
+   * @returns {Set<string>|null} The channels it opened, or null when every one was open
+   */
+  const openMoments = (helpId) => {
+    const opened = areOthersOpen ? null : new Set();
+    for (const { channelId, momentId } of DiscordHelpLog.moments()) {
+      const isOpen = areOthersOpen || moments.has(channelId);
+      const openId = moments.get(channelId) ?? null;
+      const isTaken = !isOpen || (channelId === helpId && openId === null);
+      moments.set(channelId, isTaken ? momentId : openId);
+      if (!isOpen) opened.add(channelId);
     }
-    log(`Discord bot: read missed #help history (${channels.length - 1} active threads).`);
+    areOthersOpen = true;
+    return opened;
+  };
+
+  /** The channel is in line. While a fresh connect waits, a read that began before it proves nothing. */
+  const close = (id) => { if (!isFreshWaiting) moments.delete(id); };
+
+  /** The threads are known, so `moments` now names every open channel: `ids`, and those that it held before. */
+  const nameOpen = (ids) => {
+    if (isFreshWaiting) return;
+    for (const id of ids) if (!moments.has(id)) moments.set(id, null);
+    areOthersOpen = false;
+  };
+
+  /** The id after which a post counts as missed, never one past the retention period. Null when none does. */
+  const missedAfter = (channel) => {
+    const momentId = moments.get(channel.id) ?? null;
+    if (momentId === null && !channel.isThread) return null;
+    const retainedId = idAt(now().getTime() - settings().retentionDays * DAY_MS);
+
+    return momentId !== null && isAfter(momentId, retainedId) ? momentId : retainedId;
+  };
+
+  const logUnread = (id, error) => log(`Discord bot: could not read ${id} after reconnecting (${error.message}).`);
+
+  /** Log what one channel or thread got since its moment. */
+  const readChannelNewer = async (channel) => {
+    const found = [];
+    let after = missedAfter(channel);
+    while (after !== null) {
+      const posts = oldestFirst(await channel.page({ after, limit: PAGE_SIZE }));
+      found.push(...posts.filter(({ isSystem }) => !isSystem));
+      after = posts.length === PAGE_SIZE ? posts.at(-1).id : null;
+    }
+    for (const each of found) if (!DiscordHelpLog.get(each.id)) await core.handle(each.toMessage());
   };
 
   /**
-   * A channel's history from its newest post back to `oldestId`, or to its start when that is null.
+   * Log what #help and its active threads got since their moments.
+   *
+   * @param {string} helpId
+   * @param {Set<string>|null} opened - The channels this resume opened, to which it adds the new threads. Null when every
+   *   one was open: those need a full read
+   */
+  const readNewer = async (helpId, opened) => {
+    const channels = await history.channels(helpId);
+    if (opened) {
+      const ids = new Set(channels.map(({ id }) => id));
+      for (const id of opened) if (!ids.has(id)) close(id);
+      for (const id of ids) if (!moments.has(id)) opened.add(id);
+      nameOpen(ids);
+    }
+    let count = 0;
+    for (const channel of channels) {
+      try {
+        await readChannelNewer(channel);
+        if (opened?.has(channel.id)) close(channel.id);
+        count += 1;
+      } catch (error) {
+        logUnread(channel.id, error);
+      }
+    }
+    log(`Discord bot: read missed #help history after a resume (${count} channels and threads).`);
+  };
+
+  /**
+   * A channel's history from its newest post back to `oldestId`.
    *
    * @param {Object} channel
-   * @param {string|null} oldestId
+   * @param {string} oldestId
    * @param {Function} take - Receives each post, newest first
    */
   const readBack = async (channel, oldestId, take) => {
@@ -70,7 +141,7 @@ const createCatchUp = ({ core, history, post, channelId, log }) => {
     for (;;) {
       const posts = oldestFirst(await channel.page({ before, limit: PAGE_SIZE })).reverse();
       posts.forEach(take);
-      if (posts.length < PAGE_SIZE || (oldestId !== null && !isAfter(posts.at(-1).id, oldestId))) return;
+      if (posts.length < PAGE_SIZE || !isAfter(posts.at(-1).id, oldestId)) return;
       before = posts.at(-1).id;
     }
   };
@@ -80,9 +151,8 @@ const createCatchUp = ({ core, history, post, channelId, log }) => {
    *
    * @param {string} id
    * @param {Object|null} listed - The channel, when Discord just listed it
-   * @param {{ oldestId: string, newestId: string }|null} span - What the log held of it before the connect
    */
-  const readChannel = async (id, listed, span) => {
+  const readChannel = async (id, listed) => {
     const channel = listed ?? await history.channel(id);
     if (channel === null) {
       // A deleted thread took its posts with it.
@@ -91,10 +161,11 @@ const createCatchUp = ({ core, history, post, channelId, log }) => {
     }
     // Taken before the first page, so a post that comes during the read never counts as missing.
     const logged = DiscordHelpLog.idsIn(id);
-    if (!channel.isThread && logged.length === 0 && span === null) return;
-    // With nothing logged before the connect, a thread is read from its start.
-    const oldestId = channel.isThread && span === null ? null : [span?.oldestId, logged[0]].filter(Boolean).sort(byId)[0];
-    const isNew = (postId) => (span === null ? channel.isThread : isAfter(postId, span.newestId));
+    const afterId = missedAfter(channel);
+    const isNew = (postId) => afterId !== null && isAfter(postId, afterId);
+    // The moment's own post can be gone, so the oldest logged one can be newer.
+    const [oldestId] = [logged[0], afterId].filter(Boolean).sort(byId);
+    if (!oldestId) return;
 
     const unseen = new Set(logged);
     const unmarkedIds = [];
@@ -134,72 +205,46 @@ const createCatchUp = ({ core, history, post, channelId, log }) => {
   };
 
   /**
-   * Read #help, its active threads, and every channel or thread the log knows.
+   * Read each open channel in full. After a connect those are #help, its active threads, and every channel or thread the
+   * log knows.
    *
    * @param {string} helpId
-   * @param {{ only: Set<string>|null, spans: Object[] }} read - `only` names the channels to read, or is null for all.
-   *   `spans` is what the log held before the connect: a post that came since is no end of what was missed
-   * @returns {Promise<Set<string>>} The channels and threads it could not read
    */
-  const readAll = async (helpId, { only, spans: logged }) => {
-    const spans = new Map(logged.map((span) => [span.channelId, span]));
-    const targets = new Map((await history.channels(helpId)).map((channel) => [channel.id, channel]));
-    for (const id of [...spans.keys(), ...DiscordThread.activeIds()]) if (!targets.has(id)) targets.set(id, null);
+  const readFull = async (helpId) => {
+    const areAllOpen = areOthersOpen;
+    const openIds = [...moments.keys()];
+    const listed = new Map((await history.channels(helpId)).map((channel) => [channel.id, channel]));
+    const ids = new Set(openIds);
+    if (areAllOpen) {
+      // The log can hold a thread that opened since the connect and is archived by now.
+      const known = [...DiscordHelpLog.moments().map(({ channelId }) => channelId), ...DiscordThread.activeIds()];
+      for (const id of [...listed.keys(), ...known]) ids.add(id);
+      nameOpen(ids);
+    }
 
-    const failed = new Set();
-    for (const [id, listed] of targets) {
-      if (only && !only.has(id)) continue;
+    let count = 0;
+    for (const id of ids) {
       try {
-        await readChannel(id, listed, spans.get(id) ?? null);
+        await readChannel(id, listed.get(id) ?? null);
+        close(id);
+        count += 1;
       } catch (error) {
-        log(`Discord bot: could not read ${id} after reconnecting (${error.message}).`);
-        failed.add(id);
+        logUnread(id, error);
       }
     }
     await core.handle({ type: 'sources' }, post);
-    log(`Discord bot: read #help history after a fresh connect (${(only ?? targets).size - failed.size} channels and threads).`);
-
-    return failed;
+    log(`Discord bot: read #help history in full (${count} channels and threads).`);
   };
-
-  const logFailure = (error) => log(`Discord bot: could not read missed history (${error.message}).`);
 
   /** Run one read, then the full read that a fresh connect meanwhile waits for. */
-  const run = (isFresh, read) => {
-    isReadingFresh = isFresh;
-    reading = read.finally(() => {
+  const run = (read) => {
+    reading = read.catch((error) => log(`Discord bot: could not read missed history (${error.message}).`)).finally(() => {
       reading = null;
-      if (isFreshWaiting) {
-        isFreshWaiting = false;
-        begin(true);
-      }
+      if (!isFreshWaiting) return;
+      isFreshWaiting = false;
+      const helpId = helpChannelId();
+      if (helpId) run(readFull(helpId));
     });
-  };
-
-  const readFull = (helpId, read) => readAll(helpId, read).then(
-    (failed) => { unread = failed.size > 0 ? { only: failed, spans: read.spans } : null; },
-    (error) => {
-      logFailure(error);
-      unread = read;
-    }
-  );
-
-  const begin = (isFresh) => {
-    const helpId = channelId();
-    if (!helpId) return;
-    if (reading) {
-      // discord.js reports a first connect twice, the second time while its read runs.
-      isFreshWaiting ||= isFresh && !isReadingFresh;
-      return;
-    }
-    if (!isFresh) {
-      run(false, readNewer(helpId).catch(logFailure));
-      return;
-    }
-    // What the log held of an unread channel counts from before the connect that failed to read it.
-    const stale = (unread?.spans ?? []).filter((span) => !unread.only || unread.only.has(span.channelId));
-    const spans = DiscordHelpLog.spans().map((span) => stale.find((each) => each.channelId === span.channelId) ?? span);
-    run(true, readFull(helpId, { only: null, spans }));
   };
 
   const readsEnd = async () => { while (reading) await reading; };
@@ -207,23 +252,31 @@ const createCatchUp = ({ core, history, post, channelId, log }) => {
   return {
     /** The bot connected with a new session: Discord replays nothing of what it missed. Resolves once no read runs. */
     freshConnect: () => {
-      begin(true);
+      const helpId = helpChannelId();
+      if (helpId) {
+        openMoments(helpId);
+        if (reading) isFreshWaiting = true;
+        else run(readFull(helpId));
+      }
       return readsEnd();
     },
 
-    /** The bot connected and its session goes on: Discord replays what it missed. Resolves once no read runs. */
+    /**
+     * The bot connected and its session goes on: Discord replays what it missed, so a read that runs is enough. Resolves
+     * once no read runs.
+     */
     resumed: () => {
-      begin(false);
+      const helpId = helpChannelId();
+      if (helpId && !reading) run(readNewer(helpId, openMoments(helpId)));
       return readsEnd();
     },
 
-    /** For the hourly run: wait for the reads, then read again what the last full read could not. */
+    /** For the hourly run: wait for the reads, then read each channel in full that is still open. */
     settle: async () => {
       await readsEnd();
-      const helpId = channelId();
-      if (!unread || !helpId) return;
-      // Not as a fresh one, so a fresh connect meanwhile still gets its own read.
-      run(false, readFull(helpId, unread));
+      const helpId = helpChannelId();
+      // Another hourly run can have waited too, and started the read first.
+      if (helpId && !reading && (areOthersOpen || moments.size > 0)) run(readFull(helpId));
       await readsEnd();
     }
   };

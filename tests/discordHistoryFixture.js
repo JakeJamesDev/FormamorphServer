@@ -3,6 +3,8 @@ import { db } from './context.js';
 import { ANNA, BOT, CHECK, CONNECTED_AT, GUILD, HELP, MINUTE, at, makeBot, refusal } from './discordStaffFixture.js';
 
 const require = createRequire(import.meta.url);
+const Setting = require('../src/models/Setting');
+const { DISCORD_BOT } = require('../src/config/discordBot');
 const { createCatchUp } = require('../src/discordBot/catchUp');
 const { editEvent, messageEvent, threadEvent } = require('../src/discordBot/events');
 
@@ -31,6 +33,8 @@ const makeHistory = () => {
     onResponse: async () => {},
     /** Runs while the list of threads is on its way. */
     onList: async () => {},
+    /** The channel or thread of each page that was asked for. */
+    pages: [],
     lookups: []
   };
 
@@ -68,7 +72,7 @@ const makeHistory = () => {
     toEdit: () => editEvent(message)
   });
   const channelOf = (id) => {
-    let pages = 0;
+    let asked = 0;
     return {
       id,
       isThread: isThread(id),
@@ -77,9 +81,11 @@ const makeHistory = () => {
         return threadOf(id);
       },
       page: async ({ before = null, after = null, limit }) => {
-        pages += 1;
-        const page = pages;
+        asked += 1;
+        const page = asked;
+        discord.pages.push(id);
         await discord.onRequest(id, page);
+        if (BigInt(after ?? 0) < 0n) throw refusal(50035, 'Invalid Form Body');
         if (discord.failing[id]) throw discord.failing[id];
         const held = discord.isReadable ? discord.in(id) : [];
         const found = after === null
@@ -97,9 +103,10 @@ const makeHistory = () => {
   };
   discord.history = {
     channels: async (helpId) => {
-      await discord.onList();
       if (discord.failing.threads) throw discord.failing.threads;
-      return [helpId, ...[...discord.threads.values()].filter(({ archived }) => !archived).map(({ id }) => id)].map(channelOf);
+      const listed = [helpId, ...[...discord.threads.values()].filter(({ archived }) => !archived).map(({ id }) => id)].map(channelOf);
+      await discord.onList();
+      return listed;
     },
     channel: async (id) => {
       if (discord.failing[id]) throw discord.failing[id];
@@ -156,8 +163,20 @@ const drop = (bot) => {
 /** A connected bot with an empty #help. */
 const online = async (options) => {
   const bot = makeBot({ ...options, discord: makeHistory() });
+  /** The ids of the posts Catch-up gave the core as missed. */
+  bot.missed = [];
   bot.catchUp = createCatchUp({
-    core: bot.core, history: bot.discord.history, post: bot.post, channelId: () => HELP, log: (line) => bot.logs.push(line)
+    core: {
+      handle: (event, post) => {
+        if (event.type === 'message') bot.missed.push(event.id);
+        return bot.core.handle(event, post);
+      }
+    },
+    history: bot.discord.history,
+    post: bot.post,
+    settings: () => Setting.get(DISCORD_BOT),
+    now: () => new Date(bot.discord.ms),
+    log: (line) => bot.logs.push(line)
   });
   await connect(bot, 0);
   return bot;

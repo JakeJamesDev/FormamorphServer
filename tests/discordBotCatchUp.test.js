@@ -18,6 +18,7 @@ beforeEach(reset);
 const listening = () => online({ verdict: () => ({ ...VERDICT, isSupportQuestion: false }) });
 const pause = async () => { for (let i = 0; i < 10; i += 1) await new Promise((resolve) => { setImmediate(resolve); }); };
 const threadRow = (id) => db.prepare('SELECT title, archived, erased_id AS erasedId FROM discord_threads WHERE thread_id = ?').get(id);
+const OUTAGE = refusal(0, '503 Service Unavailable');
 const newestPost = (bot, channelId) => bot.discord.in(channelId).filter(({ author }) => author.id === BOT).at(-1).id;
 
 /** Anna asks, the user answers in the thread of the bot's answer, and a saved answer is in use a day later. */
@@ -116,6 +117,21 @@ describe('a post deleted while the bot was offline', () => {
     await connect(bot, 200 * DAY + 1);
 
     expect(savedOf(id)).toBeUndefined();
+  });
+
+  it('leaves the log when it was kept there past the retention period', async () => {
+    const bot = await listening();
+    const old = await says(bot, 1, 'I take this one back.', { authorId: USER });
+    const kept = await says(bot, 2, 'Turn on CORS.', { authorId: USER });
+    chatter(bot, 3, 150);
+    time(bot, 200 * DAY);
+    sweepDiscordBot(new Date(bot.discord.ms).toISOString());
+    expect(loggedIn(HELP)).toEqual([old, kept]);
+    drop(bot);
+    await removes(bot, old);
+    await connect(bot, 200 * DAY + 1);
+
+    expect(loggedIn(HELP)).toEqual([kept]);
   });
 
   it("takes the bot's ✅ along, which goes nowhere else", async () => {
@@ -397,6 +413,17 @@ describe('what else changed while the bot was offline', () => {
     expect(threadRow(id)).toMatchObject({ title: 'Solved: LM Studio', archived: 1 });
   });
 
+  it('is taken: an archived thread with nothing logged', async () => {
+    const bot = await listening();
+    const id = await says(bot, 1, QUESTION);
+    await opensThread(bot, id);
+    drop(bot);
+    bot.discord.threads.get(id).archived = true;
+    await connect(bot, 2);
+
+    expect([loggedIn(id), threadRow(id).archived]).toEqual([[], 1]);
+  });
+
   it('is not taken for an archived thread whose row had expired', async () => {
     const { bot, id, fix } = await savedThread();
     time(bot, 200 * DAY);
@@ -441,6 +468,55 @@ describe('a post that the log never held', () => {
 
     expect([loggedIn(HELP), loggedIn(id).at(-1)]).toEqual([[id, inHelp], inThread]);
     expect(bot.requests).toBe(requests);
+  });
+
+  it('is logged when the bot finished an answer after it, before it connected', async () => {
+    let answering = async () => {};
+    const bot = await online({ onAnswer: () => answering() });
+    const id = await says(bot, 1, QUESTION);
+    const first = newestPost(bot, id);
+    const model = hold();
+    answering = model.wait;
+    const asked = says(bot, 2, 'And how do I change the port of the server?', { channelId: id });
+    await model.reached;
+    drop(bot);
+    const missed = await says(bot, 3, 'It says connection refused.', { channelId: id, authorId: BEN });
+    time(bot, 4);
+    model.release();
+    const followUp = await asked;
+    const second = newestPost(bot, id);
+    expect(loggedIn(id)).toEqual([first, followUp, second]);
+    await connect(bot, 5);
+
+    expect(loggedIn(id)).toEqual([first, followUp, missed, second]);
+  });
+
+  it('is logged in a thread where the log holds only posts of the bot, one of them newer', async () => {
+    const models = [hold(), hold()];
+    let answers = 0;
+    const bot = await online({
+      onAnswer: async () => {
+        answers += 1;
+        await models[answers - 1].wait();
+      }
+    });
+    // Both were sent before the first answer, so the second one is answered in the thread of the first.
+    const asked = says(bot, 1, QUESTION);
+    await models[0].reached;
+    const askedToo = says(bot, 2, 'And how do I change the port of the server?');
+    models[0].release();
+    const id = await asked;
+    await models[1].reached;
+    drop(bot);
+    const missed = await says(bot, 3, 'It says connection refused.', { channelId: id, authorId: BEN });
+    time(bot, 4);
+    models[1].release();
+    await askedToo;
+    const [first, second] = bot.discord.in(id).filter(({ author, system }) => author.id === BOT && !system).map((message) => message.id);
+    expect(loggedIn(id)).toEqual([first, second]);
+    await connect(bot, 5);
+
+    expect(loggedIn(id)).toEqual([first, missed, second]);
   });
 
   it("is logged in its place, so the operator's missed reply makes a pair with it", async () => {
@@ -490,15 +566,58 @@ describe('a post that the log never held', () => {
     expect(loggedIn(HELP)).toEqual([first, missed, live]);
   });
 
-  it('is logged after a resume when 150 other posts came before it', async () => {
+  it('is logged after a resume with 1,050 others, also when a live post is logged right after it', async () => {
     const bot = await listening();
     const first = await says(bot, 1, 'Hello there everyone.');
     drop(bot);
-    chatter(bot, 2, 150);
-    const missed = await says(bot, 10, 'Is anyone here today?');
-    await connect(bot, 11, { isResume: true });
+    const missed = [];
+    for (let i = 0; i < 1050; i += 1) missed.push(await says(bot, 2 + i / 60, 'Is anyone here today?', { authorId: BEN }));
+    const list = hold();
+    bot.discord.onList = list.wait;
+    const read = connect(bot, 30, { isResume: true });
+    await list.reached;
+    const live = await says(bot, 31, 'Good morning to all of you.', { authorId: USER });
+    list.release();
+    await read;
 
-    expect(loggedIn(HELP)).toEqual([first, missed]);
+    expect(loggedIn(HELP)).toEqual([first, ...missed, live]);
+    expect(bot.missed).toEqual(missed);
+  });
+
+  it.each([['a fresh connect', false], ['a resume', true]])('is logged after %s in a thread with nothing logged, unless it is past the retention period', async (_, isResume) => {
+    const bot = await listening();
+    const id = await says(bot, 1, QUESTION);
+    drop(bot);
+    time(bot, 2);
+    await opensThread(bot, id);
+    await says(bot, 3, 'It says connection refused.', { channelId: id });
+    const young = await says(bot, 5 + DAY, 'Port 1234.', { channelId: id });
+    await connect(bot, 4 + 181 * DAY, { isResume });
+
+    expect(loggedIn(id)).toEqual([young]);
+  });
+
+  it.each([['a fresh connect', false], ['a resume', true]])('stays out after %s when it is past the retention period and only an older one was kept', async (_, isResume) => {
+    const bot = await listening();
+    const kept = await says(bot, 1, 'Turn on CORS.', { authorId: USER });
+    drop(bot);
+    await says(bot, 2, 'It says connection refused.');
+    const young = await says(bot, 5 + DAY, 'Port 1234.');
+    await connect(bot, 4 + 181 * DAY, { isResume });
+
+    expect(loggedIn(HELP)).toEqual([kept, young]);
+  });
+
+  it('is logged in a new thread when the retention period starts before Discord did', async () => {
+    const bot = await listening();
+    configure({ retentionDays: 10000 });
+    const id = await says(bot, 1, QUESTION);
+    drop(bot);
+    await opensThread(bot, id);
+    const missed = await says(bot, 2, 'It says connection refused.', { channelId: id });
+    await connect(bot, 3, { isResume: true });
+
+    expect(loggedIn(id)).toEqual([missed]);
   });
 
   it('stays out of #help when nothing was logged there before the connect, and one page is read', async () => {
@@ -507,10 +626,8 @@ describe('a post that the log never held', () => {
     await says(bot, 1, 'Is anyone here today?');
     chatter(bot, 2, 150);
     await says(bot, 9, 'Hello?');
-    let pages = 0;
-    bot.discord.onRequest = async () => { pages += 1; };
     await connect(bot, 10);
-    expect([loggedIn(HELP), pages]).toEqual([[], 0]);
+    expect([loggedIn(HELP), bot.discord.pages]).toEqual([[], []]);
 
     drop(bot);
     const list = hold();
@@ -520,7 +637,7 @@ describe('a post that the log never held', () => {
     const live = await says(bot, 12, 'Good morning to all of you.');
     list.release();
     await read;
-    expect([loggedIn(HELP), pages]).toEqual([[live], 1]);
+    expect([loggedIn(HELP), bot.discord.pages]).toEqual([[live], [HELP]]);
   });
 
   it('is logged after a resume too, which leaves the rest as it is', async () => {
@@ -617,15 +734,157 @@ describe('a read that still runs', () => {
     expect([bot.summaries, savedOf(id)]).toEqual([0, undefined]);
   });
 
-  it('is the only one when discord.js reports the same connect twice', async () => {
+  it('is followed by one retry when two hourly runs waited for it', async () => {
     const bot = await listening();
     await says(bot, 1, 'Hello there everyone.');
     drop(bot);
-    let pages = 0;
-    bot.discord.onRequest = async () => { pages += 1; };
-    await Promise.all([connect(bot, 2), connect(bot, 2)]);
+    const page = hold();
+    bot.discord.onRequest = page.wait;
+    bot.discord.failing[HELP] = OUTAGE;
+    const read = connect(bot, 2);
+    await page.reached;
+    const runs = [hourly(bot, 60), hourly(bot, 120)];
+    page.release();
+    await Promise.all([read, ...runs]);
 
-    expect(pages).toBe(1);
+    expect(bot.discord.pages).toEqual([HELP, HELP]);
+  });
+
+  it('is followed by one more when the bot connected afresh twice meanwhile', async () => {
+    const bot = await listening();
+    await says(bot, 1, 'Hello there everyone.');
+    drop(bot);
+    const page = hold();
+    bot.discord.onResponse = page.wait;
+    const read = connect(bot, 2);
+    await page.reached;
+    drop(bot);
+    const again = connect(bot, 3);
+    drop(bot);
+    const last = connect(bot, 4);
+    page.release();
+    await Promise.all([read, again, last]);
+    await hourly(bot, 60);
+
+    expect(bot.discord.pages).toEqual([HELP, HELP]);
+  });
+
+  it('is the only one when a resume comes meanwhile, also for a channel that was read before the resume', async () => {
+    const { bot, id } = await handThread();
+    drop(bot);
+    const page = hold();
+    bot.discord.onResponse = async (channelId) => { if (channelId === id) await page.wait(); };
+    const read = connect(bot, 4);
+    await page.reached;
+    drop(bot);
+    const resumed = connect(bot, 5, { isResume: true });
+    page.release();
+    await Promise.all([read, resumed]);
+    await hourly(bot, 60);
+
+    expect(bot.discord.pages).toEqual([HELP, id]);
+  });
+
+  it('is followed by one that takes what the second drop missed, also when a live post is logged first', async () => {
+    const bot = await listening();
+    const kept = await says(bot, 1, 'Hello there everyone.');
+    const newest = await says(bot, 2, 'I take this one back.');
+    drop(bot);
+    const page = hold();
+    bot.discord.onResponse = page.wait;
+    const read = connect(bot, 3);
+    await page.reached;
+    drop(bot);
+    await removes(bot, newest);
+    const missed = await says(bot, 4, 'Is anyone here today?', { authorId: BEN });
+    const again = connect(bot, 5);
+    const live = await says(bot, 6, 'Good morning to all of you.');
+    page.release();
+    await Promise.all([read, again]);
+
+    expect(loggedIn(HELP)).toEqual([kept, missed, live]);
+  });
+
+  it('is followed by one that takes what a second drop missed in a channel that was read before the drop', async () => {
+    const { bot, id } = await handThread();
+    drop(bot);
+    const page = hold();
+    bot.discord.onResponse = async (channelId) => { if (channelId === id) await page.wait(); };
+    const read = connect(bot, 4);
+    await page.reached;
+    const before = await says(bot, 5, 'I take this one back.');
+    drop(bot);
+    await removes(bot, before);
+    const missed = await says(bot, 6, 'Is anyone here today?', { authorId: BEN });
+    const again = connect(bot, 7);
+    const live = await says(bot, 8, 'Good morning to all of you.');
+    page.release();
+    await Promise.all([read, again]);
+
+    expect(loggedIn(HELP)).toEqual([id, missed, live]);
+  });
+
+  it.each([['', false], [', also when a live post is logged there first', true]])('is followed by one that finds a thread that the second drop opened%s', async (_, isLive) => {
+    const bot = await listening();
+    const id = await says(bot, 1, QUESTION);
+    drop(bot);
+    const list = hold();
+    bot.discord.onList = list.wait;
+    const read = connect(bot, 2);
+    await list.reached;
+    drop(bot);
+    time(bot, 3);
+    await opensThread(bot, id);
+    const missed = await says(bot, 4, 'It says connection refused.', { channelId: id });
+    const again = connect(bot, 5);
+    const live = isLive ? [await says(bot, 6, 'Port 1234.', { channelId: id, authorId: BEN })] : [];
+    list.release();
+    await Promise.all([read, again]);
+
+    expect(loggedIn(id)).toEqual([missed, ...live]);
+  });
+
+  it('is followed by one that loses no post when the newest logged one is deleted live first', async () => {
+    const bot = await listening();
+    const newest = await says(bot, 1, 'I take this one back.');
+    drop(bot);
+    const page = hold();
+    bot.discord.onResponse = page.wait;
+    const read = connect(bot, 2);
+    await page.reached;
+    drop(bot);
+    const missed = await says(bot, 3, 'Is anyone here today?', { authorId: BEN });
+    chatter(bot, 4, 150);
+    const again = connect(bot, 10);
+    await removes(bot, newest);
+    const live = await says(bot, 11, 'Good morning to all of you.');
+    page.release();
+    await Promise.all([read, again]);
+
+    expect(loggedIn(HELP)).toEqual([missed, live]);
+  });
+
+  it('is followed by a full read when it began during the drop', async () => {
+    const bot = await listening();
+    const kept = await says(bot, 1, 'Hello there everyone.');
+    drop(bot);
+    bot.discord.failing[HELP] = OUTAGE;
+    await connect(bot, 2);
+    delete bot.discord.failing[HELP];
+    const newest = await says(bot, 3, 'I take this one back.');
+    drop(bot);
+    const page = hold();
+    bot.discord.onResponse = page.wait;
+    const run = hourly(bot, 60);
+    await page.reached;
+    await removes(bot, newest);
+    const missed = await says(bot, 61, 'Is anyone here today?', { authorId: BEN });
+    const again = connect(bot, 62);
+    const live = await says(bot, 63, 'Good morning to all of you.');
+    page.release();
+    await Promise.all([run, again]);
+
+    expect(loggedIn(HELP)).toEqual([kept, missed, live]);
   });
 
   it('is followed by a full read when it was the hourly retry and the bot connected afresh meanwhile', async () => {
@@ -665,5 +924,196 @@ describe('a read that still runs', () => {
     await Promise.all([read, again]);
 
     expect(loggedIn(HELP)).toEqual([kept]);
+  });
+});
+
+describe('a channel that could not be read', () => {
+  /** Anna's first post in #help, one of Ben's that the bot missed, and a connect that can't read #help. */
+  const unread = async ({ isResume = false } = {}) => {
+    const bot = await listening();
+    const first = await says(bot, 1, 'Hello there everyone.');
+    const second = await says(bot, 2, 'I take this one back.');
+    drop(bot);
+    const missed = await says(bot, 3, 'Is anyone here today?', { authorId: BEN });
+    bot.discord.failing[HELP] = OUTAGE;
+    await connect(bot, 4, { isResume });
+    delete bot.discord.failing[HELP];
+    expect(loggedIn(HELP)).toEqual([first, second]);
+    return { bot, first, second, missed };
+  };
+
+  it.each([['a fresh connect', false], ['a resume', true]])('is read by the hourly run after %s, also when a live post was logged first', async (_, isResume) => {
+    const { bot, first, second, missed } = await unread({ isResume });
+    const live = await says(bot, 5, 'Good morning to all of you.');
+    await hourly(bot, 60);
+
+    expect(loggedIn(HELP)).toEqual([first, second, missed, live]);
+  });
+
+  it('loses the live post that was deleted in the next drop, and still gets the one from the first', async () => {
+    const { bot, first, second, missed } = await unread();
+    const live = await says(bot, 5, 'Good morning to all of you.');
+    drop(bot);
+    await removes(bot, live);
+    await connect(bot, 6);
+
+    expect(loggedIn(HELP)).toEqual([first, second, missed]);
+  });
+
+  it('is still owed its full read after a resume that could read it', async () => {
+    const { bot, first, second, missed } = await unread();
+    drop(bot);
+    await removes(bot, second);
+    await connect(bot, 5, { isResume: true });
+    expect(loggedIn(HELP)).toEqual([first, second, missed]);
+    await hourly(bot, 60);
+
+    expect(loggedIn(HELP)).toEqual([first, missed]);
+  });
+
+  it('is the only one that the hourly run reads, once, and the log names it', async () => {
+    const { bot, id, first } = await handThread();
+    drop(bot);
+    const missed = await says(bot, 4, 'Is anyone here today?', { authorId: BEN });
+    bot.discord.failing[id] = OUTAGE;
+    await connect(bot, 5);
+    expect(bot.logs.filter((line) => line.includes('could not'))).toEqual([`Discord bot: could not read ${id} after reconnecting (503 Service Unavailable).`]);
+    delete bot.discord.failing[id];
+    bot.discord.pages.length = 0;
+    await hourly(bot, 60);
+    await hourly(bot, 120);
+
+    expect(bot.discord.pages).toEqual([id]);
+    expect([loggedIn(HELP), loggedIn(id)[0]]).toEqual([[id, missed], first]);
+  });
+
+  it('after a resume leaves the others read, and is the only one that the hourly run reads', async () => {
+    const { bot, id, first, newest } = await handThread();
+    const other = await says(bot, 4, 'How do I import a world file into the app?', { authorId: BEN });
+    await opensThread(bot, other);
+    const inOther = await says(bot, 5, 'It is a big file.', { channelId: other, authorId: BEN });
+    bot.discord.threads.get(other).archived = true;
+    drop(bot);
+    const inHelp = await says(bot, 6, 'Is anyone here today?', { authorId: BEN });
+    const inThread = await says(bot, 7, 'Yes, it is on.', { channelId: id });
+    bot.discord.failing[HELP] = OUTAGE;
+    await connect(bot, 8, { isResume: true });
+    expect([loggedIn(HELP), loggedIn(id)]).toEqual([[id, other], [first, newest, inThread]]);
+    expect(bot.logs).toContain(`Discord bot: could not read ${HELP} after reconnecting (503 Service Unavailable).`);
+
+    delete bot.discord.failing[HELP];
+    bot.discord.pages.length = 0;
+    await hourly(bot, 60);
+    expect(bot.discord.pages).toEqual([HELP]);
+    expect([loggedIn(HELP), loggedIn(other)]).toEqual([[id, other, inHelp], [inOther]]);
+  });
+
+  it.each([['a fresh connect', false], ['a resume', true]])('is a listed new thread after %s, which the hourly run reads, also when a live post was logged first', async (_, isResume) => {
+    const bot = await listening();
+    const id = await says(bot, 1, QUESTION);
+    drop(bot);
+    await opensThread(bot, id);
+    const missed = await says(bot, 2, 'It says connection refused.', { channelId: id });
+    bot.discord.failing[id] = OUTAGE;
+    await connect(bot, 3, { isResume });
+    delete bot.discord.failing[id];
+    const live = await says(bot, 4, 'Port 1234.', { channelId: id, authorId: BEN });
+    await hourly(bot, 60);
+
+    expect(loggedIn(id)).toEqual([missed, live]);
+  });
+
+  it('is no channel after a resume that read them all, a new thread too, so the hourly run reads nothing', async () => {
+    const { bot, id } = await handThread();
+    const other = await says(bot, 3.5, 'How do I import a world file into the app?', { authorId: BEN });
+    bot.discord.threads.get(id).archived = true;
+    drop(bot);
+    await opensThread(bot, other);
+    await connect(bot, 4, { isResume: true });
+    bot.discord.pages.length = 0;
+    const { length } = bot.logs;
+    await hourly(bot, 60);
+
+    expect([bot.discord.pages, bot.logs.slice(length)]).toEqual([[], []]);
+  });
+
+  it.each([
+    ['a fresh connect', {}],
+    ['a resume', { isResume: true }],
+    ['a fresh connect, and is archived by then', { isArchived: true }],
+    ['a fresh connect and a resume that got the list', { then: { isResume: true } }],
+    ['a fresh connect and another one that did not get it either', { then: { isResume: false, isFailing: true } }]
+  ])('is each thread when Discord did not list them after %s, also a new one with a live post', async (_, { isResume = false, isArchived = false, then = null }) => {
+    const bot = await listening();
+    const id = await says(bot, 1, QUESTION);
+    drop(bot);
+    await opensThread(bot, id);
+    const missed = await says(bot, 2, 'It says connection refused.', { channelId: id });
+    bot.discord.failing.threads = OUTAGE;
+    await connect(bot, 3, { isResume });
+    const live = await says(bot, 4, 'Port 1234.', { channelId: id, authorId: BEN });
+    if (then) {
+      drop(bot);
+      if (!then.isFailing) delete bot.discord.failing.threads;
+      await connect(bot, 5, then);
+    }
+    if (isArchived) {
+      bot.discord.threads.get(id).archived = true;
+      await bot.handle(await bot.discord.reads.fetchThread(id));
+    }
+    delete bot.discord.failing.threads;
+    await hourly(bot, 60);
+
+    expect(loggedIn(id)).toEqual([missed, live]);
+  });
+
+  it.each([['a fresh connect', false], ['a resume', true]])('is #help with nothing logged, where %s takes what came after a live post', async (_, isResume) => {
+    const bot = await listening();
+    drop(bot);
+    bot.discord.failing.threads = OUTAGE;
+    await connect(bot, 1);
+    delete bot.discord.failing.threads;
+    const live = await says(bot, 2, 'Good morning to all of you.');
+    drop(bot);
+    const missed = await says(bot, 3, 'Is anyone here today?', { authorId: BEN });
+    await connect(bot, 4, { isResume });
+
+    expect(loggedIn(HELP)).toEqual([live, missed]);
+  });
+
+  it('is #help with nothing logged, which is still owed its full read after a resume that took what came after a live post', async () => {
+    const bot = await listening();
+    drop(bot);
+    const list = hold();
+    bot.discord.onList = list.wait;
+    bot.discord.failing[HELP] = OUTAGE;
+    const read = connect(bot, 1);
+    await list.reached;
+    const live = await says(bot, 2, 'Good morning to all of you.');
+    list.release();
+    await read;
+    delete bot.discord.failing[HELP];
+    drop(bot);
+    await removes(bot, live);
+    const missed = await says(bot, 3, 'Is anyone here today?', { authorId: BEN });
+    await connect(bot, 4, { isResume: true });
+    expect(loggedIn(HELP)).toEqual([live, missed]);
+    await hourly(bot, 60);
+
+    expect(loggedIn(HELP)).toEqual([missed]);
+  });
+
+  it('is a new thread when Discord did not list the threads and nothing at all was logged', async () => {
+    const bot = await listening();
+    drop(bot);
+    const id = await says(bot, 1, QUESTION);
+    await opensThread(bot, id);
+    const missed = await says(bot, 2, 'It says connection refused.', { channelId: id });
+    bot.discord.failing.threads = OUTAGE;
+    await connect(bot, 3);
+    delete bot.discord.failing.threads;
+    await hourly(bot, 60);
+
+    expect(loggedIn(id)).toEqual([missed]);
   });
 });

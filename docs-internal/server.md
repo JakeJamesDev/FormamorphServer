@@ -88,7 +88,18 @@ shares the checkout, the env file, the database and the `settings` table with th
 | 🔕 Ignored players | Any member runs `/ignore-me` to stop the bot's replies to them, and again to turn them back on. Their posts are logged, with no check, image read or limit slot. A mention of the bot or a Reply to one of its posts still gets one answer. In the channel, that answer also reads what they posted just before. The bot keeps no note about them. `/forget-me` keeps the setting. |
 | 🚦 Worth-answering check | Haiku reads each message first. Small talk gets silence. For an uncalled #help message, Haiku also reads the channel's recent clean messages from everyone, cut to 300 characters, with each one Morphie replied to named by its thread. A message that only continues that discussion and asks nothing gets silence. Search and Sonnet never see these messages. A question that needs a person, or that the guide misses, gets a fixed "not sure" reply that mentions `userId`; explicit story text gets a fixed decline with the same mention. Only the rest reaches Sonnet. When Sonnet returns no usable answer, the player gets the "not sure" reply and the log shows `the answer call returned` with the stop reason. A failed call stays silent and logs `the answer call failed`. |
 | ⏳ Player limits | `limits.perHour` and `limits.perDay` replies per player, per UTC clock hour and UTC day. Over a limit, the bot reacts ⏳ once per window and stays quiet. An image-only message gets one request for the error text per 10 minutes. |
-| 🔌 Reconnects | A message sent while the gateway was down, or replayed by a resume, is logged and never answered. One from before the newest `/forget-me` is not logged, so no erased message comes back. After a fresh connect, the bot also takes the deletes and edits it missed. For that, it reads each channel and thread back to its oldest logged post. It fetches each source of a saved answer whose log row is gone. A channel it could not read is read again by the hourly run, and the log names it. |
+| 🔌 Reconnects | A message sent while the gateway was down, or replayed by a resume, is logged and never answered. One from before the newest `/forget-me` is not logged, so no erased message comes back. [What it reads](#reconnects). |
+
+<a id="reconnects"></a>
+
+**What the bot reads after a reconnect:**
+
+- 📥 **Missed posts.** It logs every post since the newest one it had logged from someone else, however many there are. It takes none older than `retentionDays`.
+- 🤖 **Only its own posts logged there.** It starts at the oldest of those.
+- 📭 **Nothing logged there.** It takes every post of a thread, and none of #help.
+- 🗑️ **Deletes and edits.** Only a fresh connect takes these. For them, the bot reads each channel and thread back to its oldest logged post. It also fetches each source of a saved answer whose log row is gone.
+- 🔁 **A second drop during a read.** One read runs at a time. A fresh connect starts one more read after it. A resume starts none.
+- ⏳ **A failed read.** The channel stays open, and the log names it. When Discord does not list the threads, all of them stay open. The hourly run reads only the open ones again, in full, from where they stood at the connect that opened them.
 
 <a id="query-model"></a>
 
@@ -194,7 +205,7 @@ A post shows the state, a link to the thread, the question, the answer, and the 
 | Permission | Why |
 |---|---|
 | View Channel | She gets no messages without it. |
-| Read Message History | She reads missed messages after a reconnect, and the message a thread was started on. Without it she logs no missed message and removes nothing, and the log says `the bot may not read its history`. After a fresh connect, the hourly run tries again. |
+| Read Message History | She reads missed messages after a reconnect, and the message a thread was started on. Without it she logs no missed message and removes nothing, and the log says `the bot may not read its history`. The hourly run tries again. |
 | Create Public Threads | She opens a thread for each answer. |
 | Send Messages in Threads | She answers in the thread. |
 | Send Messages | She answers in the channel when a thread cannot open. |

@@ -45,6 +45,9 @@ const newestOf = (messages) => messages.reduce((newest, { messageId }) => (isAft
 /** When a message or a thread was made, as an ISO instant, from its id. */
 const madeAt = (id) => new Date(Number(BigInt(id) >> 22n) + DISCORD_EPOCH_MS).toISOString();
 
+/** The id that Discord gives at an instant, in epoch milliseconds; what is made later gets a higher one. */
+const idAt = (ms) => String(BigInt(Math.max(0, ms - DISCORD_EPOCH_MS)) << 22n);
+
 /** A message the check found explicit, or could not read: no other model sees it (Q16, Q45). */
 const isWithheld = ({ screen }) => screen === 'explicit' || screen === 'failed';
 
@@ -226,6 +229,6 @@ const channelDiscussion = ({ id, channelId, authorId, createdAt }, userId, shown
 };
 
 module.exports = {
-  CONVERSATION_GAP_MS, asShown, channelDiscussion, conversationOf, isAfter, isPlayers, isScreenedClean, madeAt, messagesBefore, newestOf,
+  CONVERSATION_GAP_MS, asShown, channelDiscussion, conversationOf, idAt, isAfter, isPlayers, isScreenedClean, madeAt, messagesBefore, newestOf,
   questionOf, roleIn, runsOf, threadConversation
 };

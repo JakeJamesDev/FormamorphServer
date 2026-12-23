@@ -122,8 +122,11 @@ Each channel or thread has a **moment**: the point after which an unlogged post 
 - If only bot posts are logged, it is the oldest of those.
 - If nothing is logged, the moment is "nothing logged", which is older than any post.
 - Live posts never move it. A later connect never replaces a moment that is still open.
+  - One exception: in #help, a later connect replaces an open "nothing logged". That moment brings back no post, so keeping it would only hide the posts of the next drop.
 - It closes when a full read that started after the newest fresh connect succeeds in that channel.
 - A resume read closes only a moment taken at that resume, never one that was already open.
+- A resume keeps moments only for the channels it reads: #help and the listed active threads. If the list can't be fetched, every channel keeps one.
+- A resume during a read takes no moment.
 
 ### What counts as new
 
@@ -178,7 +181,7 @@ Each channel or thread has a **moment**: the point after which an unlogged post 
 
 - A channel is unread while it has an open moment and no read is running. The hourly run repeats the full read for unread channels only.
 - If #help or the list of active threads can't be fetched, every channel stays unread, including threads that the bot does not know yet.
-- If a resume read fails anywhere, the hourly run does one full read from the moments at that resume. Moments that were already open stay.
+- If a resume read fails anywhere, the hourly run does one full read of the channels that stayed unread, from the moments at that resume. Moments that were already open stay.
 - One failed channel does not stop the others.
 - All of this stays in memory only, as today. After a restart, posts from that gap are not logged. Deleted posts are still removed, because that check needs only the log.
 - A thread that Discord no longer knows is a deleted thread. Any other error is a failed read.
@@ -250,6 +253,7 @@ Each channel or thread has a **moment**: the point after which an unlogged post 
 - Finding posts that past gaps already lost. Nothing in the log shows them.
 - Keeping failed channels across a restart.
 - **Known limit:** posts from a switched-off time that are newer than the moment of their channel, or in a thread with nothing logged. They are logged at the next fresh connect, as today. The privacy policy doesn't promise otherwise, and the user accepted this on 2026-12-23.
+- **Known limit:** a thread that was opened offline, when the list of threads failed at the connect and the thread was archived before the hourly retry. Discord lists only active threads, so the bot does not find it until someone posts in it.
 - Telling staff when a channel stays unreadable.
 - Reply delivery in the bot, and the other candidates of the review.
 - The gateway's other jobs: commands, buttons, reactions and posting.

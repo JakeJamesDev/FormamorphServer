@@ -468,17 +468,6 @@ describe('the #help log', () => {
     expect(model.checks).toHaveLength(1);
   });
 
-  it('names the newest message of each channel, where a missed-history read starts', async () => {
-    const { core } = makeCore();
-    await openThread(core);
-    await say(core, 1);
-    const inThread = await say(core, 2, { channelId: THREAD, parentId: HELP });
-    const { posted } = await say(core, 3, { content: 'It still says connection refused though.' });
-
-    expect([DiscordHelpLog.newestIn(HELP), DiscordHelpLog.newestIn(THREAD), DiscordHelpLog.newestIn('999456789012345678')])
-      .toEqual([posted[0], inThread.posted[0], null]);
-  });
-
   it('skips other bots, other channels, and everything while the bot is disabled', async () => {
     const { core } = makeCore();
     const otherBot = await say(core, 1, { authorId: '553456789012345678', authorIsBot: true });

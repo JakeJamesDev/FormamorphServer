@@ -166,14 +166,17 @@ const DiscordHelpLog = {
     .get(authorId, at) !== undefined,
 
   /**
-   * Each channel or thread the log holds rows in, with its oldest and newest message by Discord id.
+   * Where each channel or thread with logged messages stands, by Discord id: at its newest one that the bot did not
+   * write, or at the oldest of the bot's when it holds no other. An answer can come after a message the bot missed.
    *
-   * @returns {{ channelId: string, oldestId: string, newestId: string }[]}
+   * @returns {{ channelId: string, momentId: string }[]}
    */
-  spans: () => db.prepare(`
-    SELECT channel_id AS channelId, CAST(MIN(CAST(message_id AS INTEGER)) AS TEXT) AS oldestId,
-      CAST(MAX(CAST(message_id AS INTEGER)) AS TEXT) AS newestId
-    FROM discord_help_log GROUP BY channel_id
+  moments: () => db.prepare(`
+    SELECT channel_id AS channelId, CAST(COALESCE(MAX(CASE WHEN is_bot THEN NULL ELSE id END), MIN(id)) AS TEXT) AS momentId
+    FROM (
+      SELECT channel_id, CAST(message_id AS INTEGER) AS id, message_id IN (SELECT message_id FROM discord_replies) AS is_bot
+      FROM discord_help_log
+    ) GROUP BY channel_id
   `).all(),
 
   /**
@@ -184,16 +187,6 @@ const DiscordHelpLog = {
    */
   idsIn: (channelId) => db.prepare('SELECT message_id FROM discord_help_log WHERE channel_id = ? ORDER BY CAST(message_id AS INTEGER)')
     .all(channelId).map((row) => row.message_id),
-
-  /**
-   * The newest logged message in a channel by Discord id, from which a missed-history read starts.
-   *
-   * @param {string} channelId
-   * @returns {string|null} The message id
-   */
-  newestIn: (channelId) => db.prepare(`
-    SELECT message_id FROM discord_help_log WHERE channel_id = ? ORDER BY CAST(message_id AS INTEGER) DESC LIMIT 1
-  `).get(channelId)?.message_id ?? null,
 
   /**
    * The oldest logged message in a channel or thread.
