@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { createRequire } from 'module';
 import { app, request, db, migrate } from './context.js';
 import { createUser, authHeader } from './helpers.js';
@@ -77,6 +77,56 @@ describe('a token from a retired generation', () => {
       .get('/api/auth/me')
       .set({ Authorization: `Bearer ${login.body.token}` });
     expect(res.status).toBe(200);
+  });
+});
+
+describe('what answers 401', () => {
+  it('is a token past its end', async () => {
+    const user = createUser();
+    const expired = jwt.sign({ id: user.id, tv: 0 }, process.env.JWT_SECRET, { expiresIn: -1 });
+
+    const res = await request(app).get('/api/auth/me').set({ Authorization: `Bearer ${expired}` });
+
+    expect(res.status).toBe(401);
+  });
+
+  it('is a token whose account is gone', async () => {
+    const user = createUser();
+    const orphan = headerAt(user, 0);
+    db.prepare('DELETE FROM users WHERE id = ?').run(user.id);
+
+    const res = await request(app).get('/api/auth/me').set(orphan);
+
+    expect(res.status).toBe(401);
+  });
+
+  it('is a token whose parts are not JSON', async () => {
+    const res = await request(app).get('/api/auth/me').set({ Authorization: 'Bearer bm90.anNvbg.c2ln' });
+
+    expect(res.status).toBe(401);
+  });
+
+  it.each(['/api/auth/me', '/api/messages/unread-count'])('is never a database fault on %s', async (route) => {
+    const session = currentHeader(createUser());
+    const real = db.prepare.bind(db);
+    const prepare = vi.spyOn(db, 'prepare').mockImplementation((sql) => {
+      if (/FROM users WHERE id = \?/.test(sql)) throw new Error('disk I/O error');
+      return real(sql);
+    });
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    try {
+      const faulted = await request(app).get(route).set(session);
+      expect(faulted.status).toBe(500);
+      expect(log).toHaveBeenCalled();
+    } finally {
+      prepare.mockRestore();
+      log.mockRestore();
+    }
+
+    // The same session works once the fault clears.
+    const after = await request(app).get(route).set(session);
+    expect(after.status).toBe(200);
   });
 });
 

@@ -904,9 +904,8 @@ describe('the schema step', () => {
   }, 20000);
 
   it('refuses to start at all without the Signal salt, before it touches the database', async () => {
-    // The one environment check the server makes, and the only one worth stopping for: an unsalted hash of
-    // an address is a lookup table away from the address, so a deploy that forgets the salt must not write
-    // one row. `ENV_FILE` names a missing file so the repo's own `.env` cannot hand the salt back.
+    // Worth stopping for: an unsalted hash of an address is a lookup table away from the address, so a
+    // deploy that forgets the salt must not write one row. `ENV_FILE` names a missing file so the repo's own `.env` cannot hand the salt back.
     const { dir, file } = oldestOnDisk();
 
     const { code, output } = await runScript('src/server.js', {
@@ -926,6 +925,23 @@ describe('the schema step', () => {
     expect(tableNames(untouched)).not.toContain('signals');
     expect(columnNames(untouched, 'worlds')).not.toContain('kind');
     untouched.close();
+  }, 20000);
+
+  it('refuses to start without the token secret, which would answer every session 401', async () => {
+    const { dir, file } = oldestOnDisk();
+
+    const { code, output } = await runScript('src/server.js', {
+      JWT_SECRET: undefined,
+      ENV_FILE: path.join(dir, '.env'),
+      DB_PATH: file,
+      STORAGE_ROOT: path.join(dir, 'storage'),
+      PORT: '0',
+      NODE_ENV: 'test'
+    }, { cwd: dir });
+
+    expect(code).toBe(1);
+    expect(output).toContain('JWT_SECRET is not set');
+    expect(output).not.toContain('Server running');
   }, 20000);
 
   it('starts with the salt set', async () => {

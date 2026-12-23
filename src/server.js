@@ -2,10 +2,15 @@ require('./config/loadEnv');
 
 // Before anything opens a database or serves a request: a Signal's whole protection is that the address is
 // salted before it is hashed, and an unsalted hash of an address is a lookup table away from the address.
-// A deploy that forgets the salt must not write one row, so this is fatal rather than loud — the only
-// environment check this server makes, and the one where carrying on is worse than not starting.
+// A deploy that forgets the salt must not write one row, so this is fatal rather than loud.
 if (!process.env.SIGNAL_SALT) {
   console.error('SIGNAL_SALT is not set — refusing to start rather than write unsalted address hashes.');
+  process.exit(1);
+}
+
+// Without the secret every token fails its check and answers 401, which signs out every client that asks.
+if (!process.env.JWT_SECRET) {
+  console.error('JWT_SECRET is not set — refusing to start rather than refuse every signed-in account.');
   process.exit(1);
 }
 

@@ -51,10 +51,17 @@ const authenticate = ({
     });
   }
 
+  let decoded;
   try {
-    // Verify token
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    decoded = jwt.verify(token, process.env.JWT_SECRET);
+  } catch {
+    return res.status(401).json({
+      success: false,
+      error: 'Not authorized to access this route'
+    });
+  }
 
+  try {
     // Get user from database. An ended suspension is lifted here, so no request is refused past its end.
     const user = readAccount(db
       .prepare('SELECT id, username, email, status, suspended_until, account_type, trusted_at, token_version, username_rename_required, language, created_at FROM users WHERE id = ?')
@@ -110,10 +117,8 @@ const authenticate = ({
 
     next();
   } catch (error) {
-    return res.status(401).json({
-      success: false,
-      error: 'Not authorized to access this route'
-    });
+    // A client ends its session on a 401, so a server fault must never answer one.
+    next(error);
   }
 };
 
