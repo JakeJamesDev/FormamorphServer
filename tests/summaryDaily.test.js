@@ -102,8 +102,8 @@ describe('the daily Summary', () => {
     expect(summary.mean.activeInstalls).toBe(1);
     expect(summary.mean.hostedAi).toMatchObject({ calls: 0, costMicros: 0, providerMicros: null });
     // `spend_gap` reads the day before the end day, which holds nothing here.
-    expect(summary.callouts.map((entry) => entry.code)).toEqual(['spend_near_ceiling', 'refused_requests_high']);
-    expect(summary.callouts.map((entry) => entry.value)).toEqual([null, null]);
+    expect(summary.callouts.map((entry) => entry.code)).toEqual(['spend_near_ceiling']);
+    expect(summary.callouts.map((entry) => entry.value)).toEqual([null]);
   });
 
   it('lists the day’s window refusals by prompt type, none as null, and no other code', () => {

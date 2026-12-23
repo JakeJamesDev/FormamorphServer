@@ -1766,7 +1766,7 @@ Each has a `code`, a `value`, and a `limit`. To change a limit or a minimum, edi
 | `pledge_unconfirmed_near` | A link with a Tier has gone 3 days or more unconfirmed | none | days / 3 |
 | `mail_rates` | A measured rate is at its alert level or above. One Callout per rate, named in `rate`. | the mail report's 200 mails | rate / alert limit |
 | `disk_level` | A disk is at or above the storage alert's first level. One Callout per disk, named in `disk`. | none | used fraction / 0.8 |
-| `refused_requests_high` | One network's refused requests on the end day are more than the `refusal_alert_level` count. One Callout, never one per network. A daily figure, so it can rise with no Refusal alert sent. | none | highest per-network total / the level's count. Value and limit null when no level is set. |
+| `refused_requests_high` | One network's refused requests on the end day are more than 2,000. One client that polls a refused route all day makes about 1,730. One Callout, never one per network. It does not follow the Refusal alert level. | none | highest per-network total / 2000 |
 
 The mail, disk, and reconcile limits are those of their own alerts, in `config/mail`, `config/storage`, and `utils/reconcilePatreon`.
 
@@ -1780,7 +1780,7 @@ The scheduled task in the Claude desktop app, daily at 06:00 local, before the w
 >
 > Write a short daily health report for the owner:
 > 1. When `callouts` is empty, answer in one line: all normal for `endDay`. Stop there.
-> 2. Otherwise, the Callouts first, one line each: what it means, its `value`, and its `limit`. A null `value` means the limit is not set on the server; say so. For a `refused_requests_high` Callout with a null value, also print the day's `refusedRequests` in one line.
+> 2. Otherwise, the Callouts first, one line each: what it means, its `value`, and its `limit`. A null `value` means the limit is not set on the server; say so.
 > 3. Then one line per section: installs, Formamorph AI (calls, spend, failures, provider spend), refusals, Pause, Patreon, mail, storage, queues, and bugs filed. Compare the end day with `weekBefore` and `mean` where they exist. A null figure is not measured; never read it as zero.
 >
 > If the command fails or prints no JSON, report the error text and stop. Do not retry with a different command.

@@ -6,7 +6,6 @@ const Setting = require('../models/Setting');
 const { HOSTED_AI, MICROS_PER_DOLLAR } = require('../config/hostedAi');
 const { CALLOUT_LIMITS: LIMITS } = require('../config/summary');
 const { ALERT_LEVELS } = require('../config/storage');
-const { REFUSAL_ALERT_LEVEL } = require('../config/refusalAlert');
 const { ALERT_AFTER_FAILURES } = require('./reconcilePatreon');
 const { shiftDay } = require('./summaryPeriods');
 
@@ -102,14 +101,13 @@ const diskLevel = ({ storage }) => {
     ? [callout('disk_level', disk.usedFraction, limit, { disk: disk.id })] : []));
 };
 
-/** One Callout for the day's highest network, against the alert level's count. Unset, it is listed with a null value. */
+/** One Callout for the day's highest network. Its limit is for a whole day, so the Refusal alert's level plays no part. */
 const refusedRequestsHigh = (refusedRequests) => {
-  const level = Setting.get(REFUSAL_ALERT_LEVEL);
-  if (!level) return [callout('refused_requests_high', null, null)];
+  const { limit } = LIMITS.refusedRequestsHigh;
   if (refusedRequests === null) return [];
   const value = refusedRequests[0]?.total ?? 0;
 
-  return value > level.count ? [callout('refused_requests_high', value, level.count)] : [];
+  return value > limit ? [callout('refused_requests_high', value, limit)] : [];
 };
 
 /**

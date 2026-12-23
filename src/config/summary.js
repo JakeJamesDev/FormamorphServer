@@ -39,7 +39,9 @@ const CALLOUT_LIMITS = {
   crashReports: { limit: 2 },
   cancellationsRise: { multiple: 2, minCancellations: 3 },
   cancelRequestsRise: { multiple: 2, minEvents: 3 },
-  declinedChargesRise: { multiple: 2, minEvents: 3 }
+  declinedChargesRise: { multiple: 2, minEvents: 3 },
+  // Above one client that polls a refused route all day, about 1,730.
+  refusedRequestsHigh: { limit: 2000 }
 };
 
 /** Each open bug status, by who the bug waits on. */

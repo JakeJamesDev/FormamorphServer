@@ -258,15 +258,14 @@ The Server Settings screen in the client gets one row pair for the alert level. 
 
 The Telemetry Summary spec owns the Summary contract. Its session agreed to this shape on 2026-12-04.
 
-- One Callout, `refused_requests_high`. Its value is the highest per-network total of the day. Its limit is the alert level's **count**.
+- One Callout, `refused_requests_high`. Its value is the highest per-network total of the day. Its limit is a fixed daily figure, 2,000 (`CALLOUT_LIMITS`). Changed on 2026-12-23: the alert level's count is for minutes, and one polling client passes it every day.
 - It is raised when the value is **more than** the limit. A value equal to the limit raises nothing.
 - This is a **daily comparison**. The alert compares a window of minutes, so a day can raise the Callout with no alert sent.
 - **One Callout, never one per network.** With no hash, entries could not be told apart; the five totals are in `refusedRequests`.
-- **While the level is not set,** the Callout is listed with a null value, as every Callout with an unset limit is. An unset level then never reads as a pass.
+- It does not follow the alert level, set or unset.
 
 ### Daily report
 
-- The daily health task prompt in the server doc gains one rule: for a `refused_requests_high` Callout with a null value, print the day's `refusedRequests` in one line.
 - That scheduled task does not exist on the owner's machine yet. The Telemetry Summary spec session makes the three tasks, on the owner's word. Until then, the figures are read from the Summary on request.
 - The plan was that the Telemetry Summary spec session adds the key, the Callout row and the prompt rule to its spec. That spec closed, and its session ended, before the counts ticket landed. So the server doc and this spec hold the contract for `refusedRequests` and `refused_requests_high`.
 
@@ -351,7 +350,6 @@ A good test here sends a request and reads the answer or the stored row. It does
 ## Open Items
 
 - 📏 **The alert level.** Set on 2026-12-23: 200 refused requests in 10 minutes.
-- 📅 **The daily Callout is always raised.** `refused_requests_high` compares a whole day's total with the 10-minute count. One polling client makes about 1,728 refused requests a day, so the Callout passes 200 every day.
 - 🔁 **Polling clients.** Old clients get a steady `403` on a route they poll. The per-status figures show it. If it fills the highest counts, exclude that route before the level is set. In the first minute after the deploy, 14 of 16 refusals were `403`.
 - 📓 **Caddy's error log.** When the proxy fails, Caddy writes the full request, query included, to the journal. The access log block does not change that.
 - ⚙️ **Alert cost.** The alert reads the level setting once per refused request, and holds up to the count plus one request times per network seen in the last window. Neither was measured under load.

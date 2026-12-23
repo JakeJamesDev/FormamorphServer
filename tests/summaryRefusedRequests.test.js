@@ -10,6 +10,7 @@ const HostedRefusal = require('../src/models/HostedRefusal');
 const Setting = require('../src/models/Setting');
 const { REFUSED_REQUESTS_SINCE } = require('../src/config/refusedRequests');
 const { REFUSAL_ALERT_LEVEL } = require('../src/config/refusalAlert');
+const { CALLOUT_LIMITS } = require('../src/config/summary');
 
 /**
  * `refusedRequests` in the daily Summary, from rows seeded for a past day.
@@ -111,19 +112,11 @@ describe('refusedRequests in the daily Summary', () => {
 
 describe('the refused_requests_high Callout', () => {
   const high = (options) => daily(options).callouts.filter((entry) => entry.code === 'refused_requests_high');
-  const setLevel = (count) => Setting.set(REFUSAL_ALERT_LEVEL, { count, windowMinutes: 10 });
+  const { limit } = CALLOUT_LIMITS.refusedRequestsHigh;
 
-  it('is listed with a null value while the level is not set', () => {
+  it('is raised when the highest total is more than the daily limit, not when under or equal', () => {
     countingSince('2026-11-20');
-    seed(END, 1, { notFound: 500 });
-
-    expect(high()).toEqual([{ code: 'refused_requests_high', value: null, limit: null }]);
-  });
-
-  it('is raised when the highest total is more than the level count, not when under or equal', () => {
-    countingSince('2026-11-20');
-    setLevel(10);
-    seed(END, 1, { notFound: 4, forbidden: 5 });
+    seed(END, 1, { notFound: 5, forbidden: limit - 6 });
     seed(END, 2, { notFound: 3 });
     expect(high()).toEqual([]);
 
@@ -131,20 +124,34 @@ describe('the refused_requests_high Callout', () => {
     expect(high()).toEqual([]);
 
     seed(END, 1, { tooMany: 1 });
-    expect(high()).toEqual([{ code: 'refused_requests_high', value: 11, limit: 10 }]);
+    expect(high()).toEqual([{ code: 'refused_requests_high', value: limit + 1, limit }]);
   });
 
   it('is one Callout for the day, however many networks are over', () => {
     countingSince('2026-11-20');
-    setLevel(10);
-    [1, 2, 3].forEach((index) => seed(END, index, { notFound: 20 + index }));
+    [1, 2, 3].forEach((index) => seed(END, index, { notFound: limit + index }));
 
-    expect(high()).toEqual([{ code: 'refused_requests_high', value: 23, limit: 10 }]);
+    expect(high()).toEqual([{ code: 'refused_requests_high', value: limit + 3, limit }]);
+  });
+
+  it('is not raised by a client that polls a refused route every 50 seconds all day', () => {
+    countingSince('2026-11-20');
+    seed(END, 1, { unauthorized: (24 * 60 * 60) / 50 });
+
+    expect(high()).toEqual([]);
+  });
+
+  it('does not follow the Refusal alert level, set or unset', () => {
+    countingSince('2026-11-20');
+    seed(END, 1, { notFound: 500 });
+    expect(high()).toEqual([]);
+
+    Setting.set(REFUSAL_ALERT_LEVEL, { count: 10, windowMinutes: 10 });
+    expect(high()).toEqual([]);
   });
 
   it('is not raised on a counted day with none refused, nor on a day not counted', () => {
-    setLevel(1);
-    seed('2026-12-02', 1, { notFound: 50 });
+    seed('2026-12-02', 1, { notFound: limit + 1 });
     expect(high({ endDay: '2026-12-02' })).toEqual([]);
 
     countingSince(END);
