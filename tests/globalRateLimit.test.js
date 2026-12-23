@@ -8,13 +8,18 @@ const { flushRefusedRequests } = require('../src/utils/refusedRequests');
 const { networkHash } = require('../src/utils/recordSignal');
 
 /**
- * The loose global limit: one budget per client address, and a refusal a browser can read.
+ * The loose global limits: one budget per client address, a second one for images, and a refusal a
+ * browser can read.
  */
 
 const BUDGET = 1000;
+const IMAGE_BUDGET = 2000;
 const SPENDER = '192.0.2.77';
+const VIEWER = '192.0.2.78';
+const IMAGE_ROUTES = ['/api/thumbnails', '/api/avatars', '/api/event-posters'];
 
 const hit = (address) => fromAddress(address, request(app).get('/api/no-such-route'));
+const image = (address, route) => fromAddress(address, request(app).get(`${route}/no-such-image.png`));
 
 describe('global rate limit', () => {
   it('refuses a spent address with a 429 a browser can read, and no header buys a new budget', async () => {
@@ -35,5 +40,20 @@ describe('global rate limit', () => {
     flushRefusedRequests();
     expect(db.prepare('SELECT not_found, too_many FROM refused_requests WHERE network_hash = ?').get(networkHash(SPENDER)))
       .toEqual({ not_found: BUDGET, too_many: 2 });
+
+    // Images still load for an address that spent this budget.
+    for (const route of IMAGE_ROUTES) expect((await image(SPENDER, route)).status).toBe(404);
   }, 30_000); // 1,001 sequential requests take ~2 s alone and over 5 s under full-suite load.
+
+  it('gives the image routes one shared budget, apart from every other route', async () => {
+    const batch = 40;
+    for (let sent = 0; sent < IMAGE_BUDGET; sent += batch) {
+      const answers = await Promise.all(Array.from({ length: batch }, (_, i) => (
+        image(VIEWER, IMAGE_ROUTES[(sent + i) % IMAGE_ROUTES.length]))));
+      expect(answers.filter(({ status }) => status !== 404)).toHaveLength(0);
+    }
+
+    for (const route of IMAGE_ROUTES) expect((await image(VIEWER, route)).status).toBe(429);
+    expect((await hit(VIEWER)).status).toBe(404);
+  }, 30_000);
 });

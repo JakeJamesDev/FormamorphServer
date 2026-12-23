@@ -11,6 +11,7 @@ const { INSTALL_HEADER_NAME } = require('./config/anonymousLikes');
 const { SETTINGS_PATH } = require('./config/settings');
 const { CONTENT_SIZE_HEADER } = require('./config/contentSizeHeader');
 const { HOSTED_AI_PATH, TURN_HEADER, USAGE_HEADER, PROMPT_TYPE_HEADER, isHostedAiPath } = require('./config/hostedAi');
+const { GLOBAL_WINDOW_MS, GLOBAL_LIMIT, IMAGE_LIMIT, isImagePath } = require('./config/globalRateLimit');
 const { clientIpKeyGenerator } = require('./utils/rateLimitKey');
 const { requestLoggers } = require('./utils/requestLog');
 const { countRefusedRequests } = require('./utils/refusedRequests');
@@ -63,19 +64,21 @@ app.use(cors({
   allowedHeaders: ['Content-Type', 'Authorization', 'If-None-Match', CLIENT_HEADER_NAME, FORMATS_HEADER_NAME, INSTALL_HEADER_NAME, TURN_HEADER, PROMPT_TYPE_HEADER],
   exposedHeaders: ['ETag', 'Retry-After', TURN_HEADER, USAGE_HEADER, CONTENT_SIZE_HEADER]
 }));
-// Ahead of the global rate limit, so its 429 is counted too.
+// Ahead of the global rate limits, so their 429s are counted too.
 app.use(countRefusedRequests);
 
-// Loose global rate limit (auth routes add a tighter one). After CORS, so a browser can read the 429.
-// The hosted proxy is exempt: its limits are per account, and every turn sends several calls.
-app.use(rateLimit({
-  windowMs: 15 * 60 * 1000,
-  limit: 1000,
+// Loose global rate limits (auth routes add a tighter one). After CORS, so a browser can read the 429.
+const globalLimiter = (limit, skip) => rateLimit({
+  windowMs: GLOBAL_WINDOW_MS,
+  limit,
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: clientIpKeyGenerator,
-  skip: (req) => isHostedAiPath(req.path)
-}));
+  skip
+});
+app.use(globalLimiter(IMAGE_LIMIT, (req) => !isImagePath(req.path)));
+// The hosted proxy is exempt: its limits are per account, and every turn sends several calls.
+app.use(globalLimiter(GLOBAL_LIMIT, (req) => isImagePath(req.path) || isHostedAiPath(req.path)));
 
 // urlencoded only acts on form posts (world uploads are JSON), so a tight cap here is safe
 app.use(express.urlencoded({ extended: false, limit: '100kb' }));
