@@ -1998,6 +1998,13 @@ The scheduled task in the Claude desktop app, weekly on Monday at 06:00 local, b
 
 ## Deploy log
 
+- **2026-12-23** — `9194f31`: thumbnails, avatars and event posters have their own limit of 2,000 requests per 15
+  minutes per network, and every other route keeps 1,000. Stored AVIF thumbnails are now served. No schema step, no
+  policy change, no new env key, no backup taken. 6,074 tests in 89 s (92 s wall). Both units active, `NRestarts=0`.
+  The live routes answer with both limits, and the five AVIF thumbnails answer 200. In 18 days of proxy log, 46
+  network-days met the old limit. A replay of 19 days against the new limits refused nobody, so expect the **Refusal
+  alert** mostly for scanners: 3 of the 14 runs in that log.
+
 - **2026-12-23** — `663a2c6`: faster admin reads (the Mentions count, translation strings and the Users list) and a
   shorter usage report read with a 60 s limit. No schema step, no policy change, no new env key, no backup taken.
   6,072 tests in 55 s (57 s wall). Both units active, `NRestarts=0`. A read-only process on the box counted Mentions in
