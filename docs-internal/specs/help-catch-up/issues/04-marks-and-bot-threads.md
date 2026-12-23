@@ -1,6 +1,6 @@
 # 04: Lost marks and threads with only bot posts
 
-Status: ready-for-human
+Status: done
 Source: close review 2026-12-23: a ✅ removed offline from the #help question can come back, and a player's post is lost in a thread where only the bot's post is logged
 Blocked by: 03
 Recommended model: Claude Opus 5.6 (`claude-opus-5-6`)

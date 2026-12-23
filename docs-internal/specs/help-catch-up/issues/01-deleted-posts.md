@@ -1,6 +1,6 @@
 # 01: Deleted posts leave the log
 
-Status: ready-for-human
+Status: done
 Blocked by: None (can start immediately)
 Recommended model: Claude Opus 5.6 (`claude-opus-5-6`)
 Reasoning effort: high

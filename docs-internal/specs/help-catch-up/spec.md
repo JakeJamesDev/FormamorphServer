@@ -1,6 +1,7 @@
 # Spec: Help Catch-up
 
-Status: ready-for-agent
+Status: done
+Status note: 2026-12-23, tickets 01-04, last landing 6bfeab6. The first close review found two gaps, and ticket 04 fixed both. Review: spec text corrected. Gates green on 2026-12-23: 6207 tests in 60.75 s. Not deployed.
 Spec session: help-catch-up — spec
 
 Server work only. Uses the Discord bot words of GLOSSARY.md: **Catch-up**, Bot core, Help thread, Solved thread, Saved answer, Staff post and `/forget-me`. Comes from the 2026-12-23 architecture review, candidate 1.
@@ -157,7 +158,7 @@ Each channel or thread has a **moment**: the point after which an unlogged post 
   - The deleted posts go before the new ones, so no new post makes a pair with a deleted question and no AI model reads that question.
   - The lost marks go last, because a reopening records the newest logged post of the thread, and the ✅ is often on the question in #help. If the thread of a lost mark could not be read, that mark waits for the retry. Other marks don't wait for it.
   - A lost mark is handled per thread, because two threads can share one ✅. A thread also counts as not read while a second fresh connect waits.
-  - A person who marks the thread solved in the meantime has the last word. The bot then puts its own ✅ on the message again, so the late lost mark finds it and does nothing. This holds also when the bot can't set or read that ✅. The hourly judgment is not a person.
+  - A person who marks the thread solved in the meantime has the last word. The bot then puts its own ✅ on the message again. The core counts what people decided on each thread, so the late lost mark does nothing, also when the bot can't set or read that ✅. The hourly judgment is not a person.
   - A lost mark still rejects the saved answer when the thread was reopened another way in the meantime, by the asker or by the hourly judgment. It does nothing when the operator decided on the answer since.
   - A lost mark found while the gateway is down waits until the read after the next connect, because the thread can have newer posts.
 - If the history fails, the thread's state waits for the retry too. If only the thread's state can't be read, that is logged and the posts are still handled, as today.
@@ -258,7 +259,8 @@ Each channel or thread has a **moment**: the point after which an unlogged post 
 - Keeping failed channels across a restart.
 - **Known limit:** posts from a switched-off time that are newer than the moment of their channel, or in a thread with nothing logged. They are logged at the next fresh connect, as today. The privacy policy doesn't promise otherwise, and the user accepted this on 2026-12-23.
 - **Known limit:** a thread that was opened offline and archived before the bot got the list of threads, in the same outage or before the hourly retry. Discord lists only active threads, so the bot does not find it until someone posts in it.
-- **Known limit:** two threads share one ✅ that was removed offline, and a person marks only one of them solved before the lost mark is handled. The ✅ is back for both, so the other thread stays solved.
+- **Known limit:** the asker reopens a thread between the connect and the end of the read of #help. The bot can't tell the operator's removal of the ✅ from its own, so the saved answer becomes a draft and is not rejected. This was so before.
+- **Known limit:** a lost mark that waits is only in memory. After a restart, the fresh connect finds it again only if the thread is still solved. If the asker or the hourly judgment reopened the thread before the restart, the saved answer is not rejected.
 - **Known limit:** a lost mark that waited for a retry also covers what the operator posted in the thread since the connect. The bot writes no answer from those posts until the operator posts again or marks the thread solved.
 - **Known limit:** a resume can replay two edits of a post after a read already took the second one. The log holds the first edit for a moment, until the second one is replayed.
 - Telling staff when a channel stays unreadable.
