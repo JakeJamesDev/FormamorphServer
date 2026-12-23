@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createRequire } from 'module';
 import Database from 'better-sqlite3';
 import { app, request, db, migrate } from './context.js';
@@ -6,6 +6,7 @@ import { createUser, authHeader } from './helpers.js';
 
 const require = createRequire(import.meta.url);
 const Policy = require('../src/models/Policy');
+const CorefContribution = require('../src/models/CorefContribution');
 const { eraseUser } = require('../src/utils/eraseUser');
 const { PASSAGE_MAX, NAME_MAX } = require('../src/utils/corefCorpus');
 const corefEntityNames = require('../src/schema/steps/corefEntityNames');
@@ -847,6 +848,62 @@ describe('the no-change queue', () => {
     expect(row(acceptedSame).state).toBe('accepted');
     expect((await count(staff)).body).toMatchObject({ pending: 1, noChange: 0 });
     expect((await reject(staff)).body.rejected).toBe(0);
+  });
+
+  it('counts a replaced contribution by its new corrections, in both directions', async () => {
+    const staff = mod();
+    const player = adult();
+    const id = (await submit(player)).body.data.id;
+    await submit(adult());
+    expect((await count(staff)).body).toMatchObject({ pending: 2, noChange: 0 });
+
+    expect((await submit(player, payload(QUOTE_ONLY))).body.data).toMatchObject({ id, replaced: true });
+    expect((await count(staff)).body).toMatchObject({ pending: 2, noChange: 1 });
+
+    expect((await submit(player)).body.data).toMatchObject({ id, replaced: true });
+    expect((await count(staff)).body).toMatchObject({ pending: 2, noChange: 0 });
+  });
+
+  it('leaves out a contribution that another process deletes during the count', async () => {
+    const staff = mod();
+    await submit(adult(), payload(QUOTE_ONLY));
+    const gone = (await submit(adult(), payload(QUOTE_ONLY))).body.data.id;
+
+    const readStamps = CorefContribution.pendingStamps;
+    const stamps = vi.spyOn(CorefContribution, 'pendingStamps').mockImplementationOnce(() => {
+      const listed = readStamps();
+      db.prepare('DELETE FROM coref_contributions WHERE id = ?').run(gone);
+      return listed;
+    });
+    try {
+      const res = await count(staff);
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({ pending: 1, noChange: 1 });
+    } finally {
+      stamps.mockRestore();
+    }
+  });
+
+  it('reads only the contributions it has not counted before', async () => {
+    const staff = mod();
+    await submit(adult(), payload(QUOTE_ONLY));
+    await submit(adult());
+    await count(staff);
+
+    const read = vi.spyOn(CorefContribution, 'findByIds');
+    const readAll = vi.spyOn(CorefContribution, 'pendingAll');
+    try {
+      expect((await count(staff)).body).toMatchObject({ pending: 2, noChange: 1 });
+      expect(read).not.toHaveBeenCalled();
+
+      const added = (await submit(adult(), payload(QUOTE_ONLY))).body.data.id;
+      expect((await count(staff)).body).toMatchObject({ pending: 3, noChange: 2 });
+      expect(read.mock.calls).toEqual([[[added]]]);
+      expect(readAll).not.toHaveBeenCalled();
+    } finally {
+      read.mockRestore();
+      readAll.mockRestore();
+    }
   });
 
   it('is closed to players', async () => {

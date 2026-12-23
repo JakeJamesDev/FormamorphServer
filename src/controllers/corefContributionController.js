@@ -9,6 +9,22 @@ const withLabels = (row) => {
 };
 const changesNoLabel = (row) => !exportClusters(row).changesLabels;
 
+/** Pending id → `{createdAt, noChange}`. Labels cost too much to work out for the whole queue on every count. */
+let known = new Map();
+
+/** How many contributions are pending, and how many of them change no label. */
+const countPending = () => {
+  const stamps = CorefContribution.pendingStamps();
+  const isKnown = ({ id, createdAt }) => known.get(id)?.createdAt === createdAt;
+  const unread = stamps.filter((stamp) => !isKnown(stamp)).map(({ id }) => id);
+  const fresh = new Map(unread.length === 0 ? [] : CorefContribution.findByIds(unread)
+    .map((row) => [row.id, { createdAt: row.createdAt, noChange: changesNoLabel(row) }]));
+
+  // Another process can delete a row between the two reads; such a row has no entry.
+  known = new Map(stamps.map(({ id }) => [id, fresh.get(id) || known.get(id)]).filter(([, entry]) => entry));
+  return { pending: known.size, noChange: [...known.values()].filter((entry) => entry.noChange).length };
+};
+
 /**
  * @desc    Contribute a passage's Character Mentions corrections
  * @route   POST /api/coref-contributions
@@ -61,8 +77,7 @@ exports.getQueue = async (req, res, next) => {
  */
 exports.getCount = async (req, res, next) => {
   try {
-    const noChange = CorefContribution.pendingAll().filter(changesNoLabel).length;
-    res.status(200).json({ success: true, pending: CorefContribution.pendingCount(), noChange });
+    res.status(200).json({ success: true, ...countPending() });
   } catch (error) {
     next(error);
   }

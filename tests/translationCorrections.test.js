@@ -183,6 +183,38 @@ describe('the snapshot upload', () => {
     expect((await detail('en', 'game', 'loadGame.deleteSave')).body.data.terms.map((term) => term.key)).toEqual(['save']);
   });
 
+  it('compiles a term once per snapshot, and matches the terms of the newest one', async () => {
+    const BuiltIn = globalThis.RegExp;
+    const compiled = [];
+    globalThis.RegExp = new Proxy(BuiltIn, {
+      construct: (target, args) => {
+        if (String(args[0]).includes('\\p{L}')) compiled.push(args[0]);
+        return new target(...args);
+      }
+    });
+    const termsOf = async (key) => (await detail('en', 'game', key)).body.data.terms.map((term) => term.english);
+    try {
+      expect((await upload(staffAccount())).status).toBe(200);
+      expect(await termsOf('loadGame.deleteSave')).toEqual(['save']);
+      expect(await termsOf('loadGame.deleteSave')).toEqual(['save']);
+      expect(await termsOf('loadGame.title')).toEqual([]);
+      expect(compiled).toHaveLength(1);
+
+      const next = SNAPSHOT();
+      next.languages.en.terms.save = { text: 'load game' };
+      next.languages.en.terms.guide = { text: 'guide' };
+      next.languages.en.terms.keep = { text: 'save' };
+      expect((await upload(staffAccount(), next)).status).toBe(200);
+      expect(await termsOf('loadGame.deleteSave')).toEqual(['save']);
+      expect(await termsOf('loadGame.title')).toEqual(['load game']);
+      expect(await termsOf('loadGame.hint')).toEqual(['guide']);
+      // "save" is in both snapshots, and an upload drops every kept pattern.
+      expect(compiled).toHaveLength(4);
+    } finally {
+      globalThis.RegExp = BuiltIn;
+    }
+  });
+
   it('keeps a pending correction whose English changed and marks it as written against older English', async () => {
     const author = person();
     const sent = await send(author, { language: 'qaa', namespace: 'game', key: 'loadGame.title', text: '[Load a Game]' });

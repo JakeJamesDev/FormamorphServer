@@ -74,6 +74,15 @@ const forPublic = (row, english, viewerId) => {
 const termValue = (value) => ('text' in value ? value.text : value.forms);
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+/** Term → its whole-word pattern. Kept because compiling the Unicode classes takes over a millisecond per term. */
+const termPatterns = new Map();
+const termPattern = (term) => {
+  if (!termPatterns.has(term)) {
+    termPatterns.set(term, new RegExp(`(?<![\\p{L}\\p{N}_])${escape(term)}(?![\\p{L}\\p{N}_])`, 'iu'));
+  }
+  return termPatterns.get(term);
+};
+
 /**
  * The released catalog strings, and the corrections and votes people send for them.
  */
@@ -89,6 +98,7 @@ const Translation = {
    */
   replaceSnapshot: db.transaction(({ release, languages }, userId) => {
     const now = new Date().toISOString();
+    termPatterns.clear();
     db.prepare('DELETE FROM translation_strings').run();
     db.prepare('DELETE FROM translation_languages').run();
     db.prepare('INSERT INTO translation_snapshots (release, uploaded_by, uploaded_at) VALUES (?, ?, ?)').run(release, userId, now);
@@ -232,8 +242,7 @@ const Translation = {
       .filter(({ value }) => {
         const term = 'text' in value ? value.text : value.forms.other;
         if (!term) return false;
-        const pattern = new RegExp(`(?<![\\p{L}\\p{N}_])${escape(term)}(?![\\p{L}\\p{N}_])`, 'iu');
-        return texts.some((text) => pattern.test(text));
+        return texts.some((text) => termPattern(term).test(text));
       })
       .map(({ key, value }) => ({
         key,

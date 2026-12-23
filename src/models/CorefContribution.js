@@ -108,6 +108,12 @@ const CorefContribution = {
     .all(limit)
     .map(present),
 
+  /** @returns {Array<{id: string, createdAt: string}>} Every pending contribution's id and send time, which a replacing send moves */
+  pendingStamps: () => db.prepare("SELECT id, created_at AS createdAt FROM coref_contributions WHERE state = 'pending'").all(),
+
+  /** @returns {Object[]} The contributions with these ids */
+  findByIds: (ids) => db.prepare(`${SELECT} WHERE c.id IN (SELECT value FROM json_each(?))`).all(JSON.stringify(ids)).map(present),
+
   /** @returns {Object[]} Every pending contribution */
   pendingAll: () => db.prepare(`${SELECT} WHERE c.state = 'pending'`).all().map(present),
 
@@ -127,9 +133,6 @@ const CorefContribution = {
     return CorefContribution.pendingAll().filter(test)
       .reduce((n, row) => n + reject.run(reviewerId, at, row.id).changes, 0);
   }),
-
-  /** @returns {number} How many contributions wait for review */
-  pendingCount: () => db.prepare("SELECT COUNT(*) AS n FROM coref_contributions WHERE state = 'pending'").get().n,
 
   /**
    * Accept or reject a pending contribution.

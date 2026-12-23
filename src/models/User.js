@@ -568,7 +568,8 @@ const User = {
     `;
 
     let query = `SELECT u.id, u.username, u.email, u.status, u.suspended_until, u.account_type, u.trusted_at, u.language, u.avatar_file, u.created_at, u.updated_at ${from}`;
-    let countQuery = `SELECT COUNT(*) as count ${from}`;
+    // The joins match at most one row per user and the filter reads only `users`, so the count skips them.
+    let countQuery = 'SELECT COUNT(*) as count FROM users u';
     // The reserved `[deleted user]` row is left out of every page and every count. It is where a departed
     // account's work is parked rather than somebody staff have business with, and listing it would only
     // invite acting on it.
