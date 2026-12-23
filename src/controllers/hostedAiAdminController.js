@@ -4,7 +4,7 @@ const HostedUsage = require('../models/HostedUsage');
 const { TIER_KEYS } = require('../config/hostedAi');
 const { weekStart, resetAt } = require('../utils/hostedMeter');
 const { breakdownOf } = require('../utils/hostedState');
-const { buildUsageReport } = require('../utils/hostedUsageReport');
+const { runUsageReport } = require('../utils/hostedUsageReportRun');
 
 /** The staff and admin routes of Formamorph AI: grants, a subject's week and the usage report. */
 
@@ -101,12 +101,12 @@ exports.getSpend = (req, res, next) => {
  * @route   GET /api/hosted-ai/admin/usage-report?days=N
  * @access  Private/Admin
  */
-exports.getUsageReport = (req, res, next) => {
+exports.getUsageReport = async (req, res, next) => {
   try {
     const days = req.query.days === undefined ? 14 : Number(req.query.days);
     if (!Number.isInteger(days) || days < 1 || days > 366) return bad(res, 'days must be a whole number from 1 to 366');
 
-    return res.status(200).json({ success: true, data: buildUsageReport(days) });
+    return res.status(200).json({ success: true, data: await runUsageReport(days) });
   } catch (error) {
     return next(error);
   }

@@ -9,6 +9,7 @@ const { FUNNEL_STEPS } = require('../config/funnel');
 const { DAY_MS, utcDay } = require('../config/time');
 const { weekStart, resetAt } = require('./hostedMeter');
 const { entitlement } = require('./hostedState');
+const { readUsage } = require('./hostedUsagePass');
 
 const SLOWEST_LIMIT = 5;
 const HEAVIEST_LIMIT = 5;
@@ -68,28 +69,33 @@ const buildRows = (days, month, today, yesterday) => {
   return [...builds.values()].sort((a, b) => b.month - a.month || b.yesterday - a.yesterday || b.today - a.today);
 };
 
-/** Daily and monthly active app installs and Formamorph AI accounts, by UTC calendar month. */
-const activeUsers = (now) => {
+/** The UTC days the active figures read: today, yesterday, the month's first day, and the earliest of them. */
+const activeSpan = (now) => {
   const today = utcDay(now);
   const yesterday = utcDay(new Date(Date.parse(today) - DAY_MS));
   const monthStart = `${today.slice(0, 7)}-01`;
-  const from = yesterday < monthStart ? yesterday : monthStart;
-  const accountDays = new Map(HostedUsageReport.accountDays(`${from}T00:00:00.000Z`).map((row) => [row.day, row.count]));
 
+  return { today, yesterday, monthStart, from: yesterday < monthStart ? yesterday : monthStart };
+};
+
+const dayStart = (day) => `${day}T00:00:00.000Z`;
+
+/** Daily and monthly active app installs and Formamorph AI accounts, by UTC calendar month. */
+const activeUsers = ({ today, yesterday, monthStart, from }, usage) => {
   const installDays = ActiveInstall.daysSince(from);
   const installMonth = ActiveInstall.months().get(today.slice(0, 7));
   const installCountsByDay = new Map([...installDays].map(([day, breakdown]) => [day, sumCounts(breakdown)]));
 
   return {
     installs: activeFigures(installCountsByDay, sumCounts(installMonth), today, yesterday, monthStart),
-    accounts: activeFigures(accountDays, HostedUsageReport.accountsSince(`${monthStart}T00:00:00.000Z`), today, yesterday, monthStart),
+    accounts: activeFigures(usage.accountDays, usage.monthAccounts, today, yesterday, monthStart),
     builds: buildRows(installDays, installMonth, today, yesterday)
   };
 };
 
 /** Every day of the range, oldest first, so an idle day still takes its place on a chart. */
-const dayRows = (dayNames, since) => {
-  const usage = new Map(HostedUsageReport.days(since).map((row) => [row.day, row]));
+const dayRows = (dayNames, days) => {
+  const usage = new Map(days.map((row) => [row.day, row]));
   const provider = new Map(HostedUsage.providerDaysSince(dayNames[0]).map((row) => [row.day, row.providerMicros]));
   const installs = installCounts(dayNames[0]);
   const firstInstallDay = ActiveInstall.firstDay();
@@ -102,26 +108,18 @@ const dayRows = (dayNames, since) => {
   }));
 };
 
-const promptTypeRows = (since) => {
-  const timings = HostedUsageReport.timings(since);
-
-  return HostedUsageReport.promptTypes(since).map(({ promptTokens, cachedTokens, ...row }) => {
-    const own = timings.filter((timing) => timing.promptType === row.promptType);
-    return {
-      ...row,
-      cachedShare: promptTokens > 0 ? cachedTokens / promptTokens : null,
-      firstTokenP50Ms: percentile(own.map((timing) => timing.firstTokenMs), 0.5),
-      tokensPerSecondP50: percentile(present(own.map(tokensPerSecond)), 0.5),
-      maxGapP90Ms: percentile(present(own.map((timing) => timing.maxGapMs)), 0.9)
-    };
-  });
-};
+const promptTypeRow = ({ promptTokens, cachedTokens, timings, ...row }) => ({
+  ...row,
+  cachedShare: promptTokens > 0 ? cachedTokens / promptTokens : null,
+  firstTokenP50Ms: percentile(timings.map((timing) => timing.firstTokenMs), 0.5),
+  tokensPerSecondP50: percentile(present(timings.map(tokensPerSecond)), 0.5),
+  maxGapP90Ms: percentile(present(timings.map((timing) => timing.maxGapMs)), 0.9)
+});
 
 /** Settled cost over reservation, or null with nothing reserved. */
 const withRatio = (row) => ({ ...row, ratio: row.reserveMicros > 0 ? row.costMicros / row.reserveMicros : null });
 
-const reservationRows = (since) => {
-  const promptTypes = HostedUsageReport.reservations(since);
+const reservationRows = (promptTypes) => {
   const sum = (field) => promptTypes.reduce((total, row) => total + row[field], 0);
 
   return {
@@ -130,33 +128,26 @@ const reservationRows = (since) => {
   };
 };
 
-const clientRows = (since) => {
-  const without = new Map(HostedUsageReport.turnsWithoutNarration(since).map((row) => [row.clientVersion, row.turns]));
-
-  return HostedUsageReport.clients(since).map((row) => ({ ...row, turnsWithoutNarration: without.get(row.clientVersion) || 0 }));
-};
-
 /** Each subject's share of its tier's weekly budget, null where the tier has no budget set. */
-const budgetShares = (now) => {
+const withBudgetShare = (subjects) => {
   const tiers = Setting.get(HOSTED_AI)?.tiers || {};
 
-  return new Map(HostedUsageReport.allowanceSpend(weekStart(now)).map(({ subject, tier, costMicros }) => {
-    const budget = tiers[tier]?.budget;
-    return [subject, { tier, share: budget ? costMicros / (budget * MICROS_PER_DOLLAR) : null }];
-  }));
+  return subjects.map((row) => {
+    const budget = tiers[row.tier]?.budget;
+    return { ...row, budgetShare: budget && row.allowanceMicros !== null ? row.allowanceMicros / (budget * MICROS_PER_DOLLAR) : null };
+  });
 };
 
-const tierRows = (since, shares, now) => {
+const tierRows = (tiers, subjects, now) => {
   const entitled = new Map();
   for (const userId of HostedUsageReport.entitledCandidates(now.toISOString())) {
     const tier = entitlement(userId, now)?.tier;
     if (tier) entitled.set(tier, (entitled.get(tier) || 0) + 1);
   }
-  const usage = new Map(HostedUsageReport.tiers(since).map((row) => [row.tier, row]));
-  const allShares = [...shares.values()];
+  const usage = new Map(tiers.map((row) => [row.tier, row]));
 
   return TIER_KEYS.map((tier) => {
-    const own = present(allShares.filter((entry) => entry.tier === tier).map((entry) => entry.share));
+    const own = present(subjects.filter((row) => row.tier === tier).map((row) => row.budgetShare));
     return {
       tier,
       entitled: entitled.get(tier) || 0,
@@ -183,34 +174,36 @@ const buildUsageReport = (days, now = new Date()) => {
   const since = new Date(today - (days - 1) * DAY_MS).toISOString();
   const dayNames = Array.from({ length: days }, (_, index) => new Date(today - (days - 1 - index) * DAY_MS).toISOString().slice(0, 10));
   const week = weekStart(now);
-  const shares = budgetShares(now);
-  const dayList = dayRows(dayNames, since);
-  const { promptTokens, cachedTokens, ...totals } = HostedUsageReport.totals(since);
+  const span = activeSpan(now);
+  const usage = readUsage({ since, week, month: dayStart(span.monthStart), accountDaysFrom: dayStart(span.from) }, SLOWEST_LIMIT);
+  const subjects = withBudgetShare(usage.subjects);
+  const dayList = dayRows(dayNames, usage.days);
+  const { promptTokens, cachedTokens, ...totals } = usage.totals;
   const offer = FunnelTotal.sumsSince(dayNames[0]);
 
   return {
     since,
     week: { since: week, resetAt: resetAt(now) },
-    activeUsers: activeUsers(now),
+    activeUsers: activeUsers(span, usage),
     totals: {
       ...totals,
       providerMicros: dayList.reduce((sum, day) => sum + (day.providerMicros || 0), 0),
       cachedShare: promptTokens > 0 ? cachedTokens / promptTokens : null
     },
     days: dayList,
-    promptTypes: promptTypeRows(since),
-    endings: HostedUsageReport.endings(since),
-    failures: HostedUsageReport.failures(since),
-    tiers: tierRows(week, shares, now),
-    slowest: HostedUsageReport.slowest(since, SLOWEST_LIMIT).map(({ outputTokens, durationMs, ...row }) => ({
-      ...row,
-      tokensPerSecond: row.firstTokenMs === null ? null : tokensPerSecond({ outputTokens, durationMs, firstTokenMs: row.firstTokenMs })
+    promptTypes: usage.promptTypes.map(promptTypeRow),
+    endings: usage.endings,
+    failures: usage.failures,
+    tiers: tierRows(usage.tiers, subjects, now),
+    slowest: usage.slowest.map(({ startedAt, promptType, firstTokenMs, maxGapMs, status, failure, outputTokens, durationMs }) => ({
+      startedAt, promptType, firstTokenMs, maxGapMs, status, failure,
+      tokensPerSecond: firstTokenMs === null ? null : tokensPerSecond({ outputTokens, durationMs, firstTokenMs })
     })),
-    heaviest: HostedUsageReport.subjects(week).slice(0, HEAVIEST_LIMIT).map(({ subject, ...row }) => ({
-      ...row, budgetShare: shares.get(subject)?.share ?? null
+    heaviest: subjects.slice(0, HEAVIEST_LIMIT).map(({ tier, turns, costMicros, budgetShare }) => ({
+      tier, turns, costMicros, budgetShare
     })),
-    reservations: reservationRows(since),
-    clients: clientRows(since),
+    reservations: reservationRows(usage.reservations),
+    clients: usage.clients,
     offer: FUNNEL_STEPS.map((step) => ({ step, count: offer.get(step) || 0 })),
     refusals: {
       days: HostedRefusal.days(dayNames[0]),
