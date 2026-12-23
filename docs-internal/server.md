@@ -1998,6 +1998,12 @@ The scheduled task in the Claude desktop app, weekly on Monday at 06:00 local, b
 
 ## Deploy log
 
+- **2026-12-23** — `663a2c6`: faster admin reads (the Mentions count, translation strings and the Users list) and a
+  shorter usage report read with a 60 s limit. No schema step, no policy change, no new env key, no backup taken.
+  6,072 tests in 55 s (57 s wall). Both units active, `NRestarts=0`. A read-only process on the box counted Mentions in
+  3.4 ms after a first read of 571 ms, and built the 7, 14 and 30-day reports in 3.4, 4.3 and 7.2 s. The live
+  translation string route answered in 16.5 ms (median).
+
 - **2026-12-23** — `414eac5`: the usage report sends `installs`, the mean full day per build and language in its range.
   The client's rebuilt Usage tab needs it, so this went out before that client. No schema step, no policy change, no
   new env key, no backup taken. 6,064 tests in 66 s (69 s wall). Both units active, `NRestarts=0`. A read-only process
