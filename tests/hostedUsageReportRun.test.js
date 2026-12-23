@@ -33,6 +33,7 @@ const seed = (target, turns) => {
 let file;
 let runUsageReport;
 let workers = [];
+let stuck = false;
 
 /** The runner loaded as a server with a database file loads it, with each worker it starts recorded. */
 const loadRunner = () => {
@@ -41,7 +42,7 @@ const loadRunner = () => {
   const { DB_PATH } = paths;
   threads.Worker = class extends RealWorker {
     constructor(...args) {
-      super(...args);
+      super(...(stuck ? ['for (;;);', { ...args[1], eval: true }] : args));
       const entry = { days: args[1].workerData.days, code: null, othersRunning: workers.filter((worker) => worker.code === null).length };
       workers.push(entry);
       entry.exited = new Promise((resolve) => {
@@ -127,6 +128,33 @@ describe('the usage report in its worker', () => {
     vi.stubEnv('DB_PATH', file);
 
     expect((await runUsageReport(7, NOW)).totals.calls).toBe(3000);
+  });
+});
+
+describe('a stuck worker', () => {
+  it('is stopped after a minute, and the report behind it then runs', async () => {
+    workers = [];
+    stuck = true;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const settled = [];
+      const first = runUsageReport(7, NOW).catch((error) => error).finally(() => settled.push(7));
+      await vi.waitFor(() => expect(workers).toHaveLength(1));
+      stuck = false;
+      const second = runUsageReport(1, NOW);
+
+      vi.advanceTimersByTime(MINUTE_MS - 1);
+      await new Promise((resolve) => { setImmediate(resolve); });
+      expect(settled).toEqual([]);
+
+      vi.advanceTimersByTime(1);
+      expect((await first).message).toBe('The usage report ran past 60 seconds');
+      expect((await second).days).toHaveLength(1);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      stuck = false;
+      vi.useRealTimers();
+    }
   });
 });
 

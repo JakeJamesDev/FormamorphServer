@@ -16,6 +16,9 @@ const WORKER_PATH = path.join(__dirname, 'hostedUsageReportWorker.js');
 /** Past this a report fails alone, before it can take the server's memory. */
 const HEAP_LIMIT_MB = 1024;
 
+/** Many times the longest report. Without a limit, one stuck worker would hold every later report. */
+const TIME_LIMIT_MS = 60_000;
+
 const inWorker = (days, now) => new Promise((resolve, reject) => {
   const worker = new Worker(WORKER_PATH, {
     workerData: { days, now: now.getTime() },
@@ -23,10 +26,19 @@ const inWorker = (days, now) => new Promise((resolve, reject) => {
     resourceLimits: { maxOldGenerationSizeMb: HEAP_LIMIT_MB }
   });
   let report;
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    worker.terminate();
+  }, TIME_LIMIT_MS);
   worker.once('message', (message) => { report = message; });
   worker.once('error', reject);
   // Settles on the exit, not the message, so the next report starts with this one's memory free.
-  worker.once('exit', (code) => (report ? resolve(report) : reject(new Error(`The usage report worker exited with code ${code}`))));
+  worker.once('exit', (code) => {
+    clearTimeout(timer);
+    if (report) resolve(report);
+    else reject(new Error(timedOut ? `The usage report ran past ${TIME_LIMIT_MS / 1000} seconds` : `The usage report worker exited with code ${code}`));
+  });
 });
 
 const pending = new Map();

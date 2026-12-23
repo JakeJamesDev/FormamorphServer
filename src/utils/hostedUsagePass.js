@@ -1,10 +1,11 @@
 const HostedUsageReport = require('../models/HostedUsageReport');
+const { DAY_MS } = require('../config/time');
 
 /**
  * One read of the usage rows that fills every figure the usage report takes from them.
  *
- * The report covers four spans at once (the range, the budget week, the calendar month and the day before
- * today), so each row is tested against each span. The rows come in id order.
+ * The report covers the range and the budget week at once, so each row is tested against both. The rows come
+ * in id order. The account counts reach back to the start of the month, so they come from an index instead.
  */
 
 const entry = (map, key, make) => {
@@ -85,16 +86,20 @@ const countSubject = (group, row) => {
   }
 };
 
+/** How far before the read a turn may have begun. The turn time limit is minutes. */
+const TURN_REACH_MS = DAY_MS;
+
 const turnKey = ({ subject, turnId }) => `${subject}\0${turnId}`;
 
 /**
  * Closed turns with no narration call, per client version of each turn's first row. A turn is judged on all
  * its rows and counts only when its first row is in range, so the range edge never changes the verdict.
  */
-const quietTurns = (turns, clientsFrom, firstId) => {
+const quietTurns = (turns, clientsFrom, firstId, from) => {
   const quiet = [...turns.values()].flatMap((own) => [...own.values()].filter((turn) => !turn.ruledOut && turn.startedAt >= clientsFrom));
   // A turn that began before the pass has its first row there, out of range.
-  const began = new Set(HostedUsageReport.turnsBefore(firstId, quiet.map((turn) => turn.turnId)).map(turnKey));
+  const reach = new Date(Date.parse(from) - TURN_REACH_MS).toISOString();
+  const began = new Set(HostedUsageReport.turnsBefore(firstId, reach, quiet.map((turn) => turn.turnId)).map(turnKey));
   const versions = new Map();
   for (const turn of quiet) {
     if (!began.has(turnKey(turn))) versions.set(turn.clientVersion, (versions.get(turn.clientVersion) || 0) + 1);
@@ -109,21 +114,20 @@ const quietTurns = (turns, clientsFrom, firstId) => {
  * @param {Object} spans - ISO instants, inclusive
  * @param {string} spans.since - Start of the report's range
  * @param {string} spans.week - Start of the budget week, for `tiers` and `subjects`
- * @param {string} spans.month - Start of the calendar month, for `monthAccounts`
- * @param {string} spans.accountDaysFrom - Start of `accountDays`
+ * @param {string} spans.month - Start of the calendar month, for `monthAccounts`, a UTC midnight
+ * @param {string} spans.accountDaysFrom - Start of `accountDays`, a UTC midnight no later than `month`
  * @param {number} slowestLimit - How many of the slowest calls to keep
  * @returns {Object} Sums per day, prompt type, tier, subject and client version
  */
 const readUsage = ({ since, week, month, accountDaysFrom }, slowestLimit) => {
-  const from = [since, week, month, accountDaysFrom].sort()[0];
+  const from = since < week ? since : week;
   const firstId = HostedUsageReport.firstIdSince(from);
   // Rows from before versions were recorded stay out of the client figures. Null leaves them empty.
   const trackedFrom = HostedUsageReport.trackedFrom();
   const clientsFrom = trackedFrom !== null && trackedFrom < since ? since : trackedFrom;
 
   const totals = tally();
-  const [days, promptTypes, endings, failures, reservations, clients, turns, tiers, subjects, accountDays] = Array.from({ length: 10 }, () => new Map());
-  const monthAccounts = new Set();
+  const [days, promptTypes, endings, failures, reservations, clients, turns, tiers, subjects] = Array.from({ length: 9 }, () => new Map());
   const slowest = [];
 
   for (const row of firstId === null ? [] : HostedUsageReport.callsFrom(firstId)) {
@@ -137,8 +141,6 @@ const readUsage = ({ since, week, month, accountDaysFrom }, slowestLimit) => {
       if (row.status === 'open' || row.promptType === 'narration') turn.ruledOut = true;
       if (row.startedAt >= clientsFrom) count(entry(clients, row.clientVersion, tally), row);
     }
-    if (row.startedAt >= accountDaysFrom) entry(accountDays, day, () => new Set()).add(row.subject);
-    if (row.startedAt >= month) monthAccounts.add(row.subject);
     if (row.startedAt >= week) {
       count(entry(tiers, row.tier, tally), row);
       countSubject(entry(subjects, row.subject, () => ({ tier: null, latestAt: '', turns: new Set(), costMicros: 0, allowanceMicros: null })), row);
@@ -160,7 +162,14 @@ const readUsage = ({ since, week, month, accountDaysFrom }, slowestLimit) => {
     }
   }
 
-  const quiet = clientsFrom === null || firstId === null ? new Map() : quietTurns(turns, clientsFrom, firstId);
+  const accountDays = new Map();
+  const monthAccounts = new Set();
+  for (const { subject, day } of HostedUsageReport.subjectDays(accountDaysFrom)) {
+    accountDays.set(day, (accountDays.get(day) || 0) + 1);
+    if (day >= month.slice(0, 10)) monthAccounts.add(subject);
+  }
+
+  const quiet = clientsFrom === null || firstId === null ? new Map() : quietTurns(turns, clientsFrom, firstId, from);
   const typeRows = listed(promptTypes, promptTypeRow);
   const sumTypes = (field) => typeRows.reduce((sum, row) => sum + row[field], 0);
 
@@ -187,7 +196,7 @@ const readUsage = ({ since, week, month, accountDaysFrom }, slowestLimit) => {
     subjects: mostFirst(listed(subjects, (subject, group) => ({
       subject, tier: group.tier, turns: group.turns.size, costMicros: group.costMicros, allowanceMicros: group.allowanceMicros
     })), 'costMicros'),
-    accountDays: new Map(listed(accountDays, (day, accounts) => [day, accounts.size])),
+    accountDays,
     monthAccounts: monthAccounts.size
   };
 };

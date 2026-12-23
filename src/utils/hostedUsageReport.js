@@ -17,7 +17,8 @@ const HEAVIEST_LIMIT = 5;
 /** Nearest-rank percentile, or null for no values. */
 const percentile = (values, share) => {
   if (!values.length) return null;
-  const sorted = [...values].sort((a, b) => a - b);
+  // A typed array sorts as numbers with no comparator, in half the time.
+  const sorted = Float64Array.from(values).sort();
   return sorted[Math.ceil(share * sorted.length) - 1];
 };
 

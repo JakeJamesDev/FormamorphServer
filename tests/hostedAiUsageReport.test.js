@@ -130,6 +130,12 @@ describe('GET /api/hosted-ai/admin/usage-report', () => {
     });
   });
 
+  it('orders timings by size, not by their digits', async () => {
+    for (const ms of [10_000, 900, 2000]) call({ first_token_ms: ms, max_gap_ms: ms, duration_ms: ms + 1000, output_tokens: ms / 100 });
+
+    expect((await read()).promptTypes[0]).toMatchObject({ firstTokenP50Ms: 2000, tokensPerSecondP50: 20, maxGapP90Ms: 10_000 });
+  });
+
   it('gives no speed for a type with no timed call, and no cached share with no prompt tokens', async () => {
     call({ prompt_type: 'help' });
 

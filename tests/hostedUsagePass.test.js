@@ -63,6 +63,36 @@ describe('reading the usage rows once', () => {
     expect(quiet(RANGE_ONLY)).toEqual([['1.0.0', 1]]);
   });
 
+  it('counts the month\'s accounts from before the range, and none from the month before', () => {
+    const spans = { ...SPANS, accountDaysFrom: '2026-10-31T00:00:00.000Z' };
+    call({ subject: 'older', started_at: '2026-10-30T23:59:59.999Z' });
+    call({ subject: 'eve', started_at: '2026-10-31T23:59:59.999Z' });
+    call({ subject: 'first', started_at: '2026-11-01T00:00:00.000Z' });
+    call({ subject: 'first', started_at: '2026-11-01T09:00:00.000Z' });
+
+    // No row is in the range or the week yet.
+    expect(readUsage(spans, 5)).toMatchObject({ accountDays: new Map([['2026-10-31', 1], ['2026-11-01', 1]]), monthAccounts: 1, days: [], subjects: [] });
+
+    call({ subject: 'first', started_at: '2026-11-10T12:00:00.000Z' });
+    call({ subject: 'late', started_at: '2026-11-10T12:00:01.000Z' });
+    const usage = readUsage(spans, 5);
+
+    expect(usage.accountDays).toEqual(new Map([['2026-10-31', 1], ['2026-11-01', 1], ['2026-11-10', 2]]));
+    expect(usage.monthAccounts).toBe(2);
+    expect(usage.totals).toMatchObject({ calls: 2, accounts: 2 });
+  });
+
+  it('reads back to the start of the budget week when the range is shorter', () => {
+    call({ started_at: '2026-11-09T00:00:00.000Z' });
+    call({ turn_id: 't2', started_at: '2026-11-12T08:00:00.000Z' });
+
+    const usage = readUsage({ ...SPANS, since: '2026-11-12T00:00:00.000Z' }, 5);
+
+    expect(usage.totals.calls).toBe(1);
+    expect(usage.subjects).toMatchObject([{ turns: 2, costMicros: 200 }]);
+    expect(usage.tiers).toMatchObject([{ turns: 2, costMicros: 200 }]);
+  });
+
   it('takes a subject\'s tier from its latest start time, not its last row', () => {
     call({ tier: 'supporter_plus', started_at: '2026-11-10T12:00:02.000Z' });
     call({ tier: 'supporter', started_at: '2026-11-10T12:00:01.000Z' });

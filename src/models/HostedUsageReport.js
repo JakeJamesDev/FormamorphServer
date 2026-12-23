@@ -68,11 +68,17 @@ const HostedUsageReport = {
     FROM hosted_usage WHERE id >= ? ORDER BY id
   `).iterate(firstId),
 
-  /** Which of the named turns have a row before an id. */
-  turnsBefore: (firstId, turnIds) => db.prepare(`
+  /** Each subject's days with a call, from an instant on. The index holds both columns, so no row is read. */
+  subjectDays: (since) => db.prepare(`
+    SELECT DISTINCT subject, substr(started_at, 1, 10) AS day
+    FROM hosted_usage INDEXED BY idx_hosted_usage_subject WHERE started_at >= ?
+  `).all(since),
+
+  /** Which of the named turns have a row before an id, looking back to `since`. */
+  turnsBefore: (firstId, since, turnIds) => db.prepare(`
     SELECT DISTINCT subject, turn_id AS turnId FROM hosted_usage
-    WHERE id < ? AND turn_id IN (SELECT value FROM json_each(?))
-  `).all(firstId, JSON.stringify(turnIds)),
+    WHERE id < ? AND started_at >= ? AND turn_id IN (SELECT value FROM json_each(?))
+  `).all(firstId, since, JSON.stringify(turnIds)),
 
   /** Sums per the tier on each row, from `since`, inclusive, to `before`, exclusive. */
   tiers: (since, before) => db.prepare(`
