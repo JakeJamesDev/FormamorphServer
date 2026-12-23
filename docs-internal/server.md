@@ -1998,6 +1998,12 @@ The scheduled task in the Claude desktop app, weekly on Monday at 06:00 local, b
 
 ## Deploy log
 
+- **2026-12-23** — `807185f`: a protected route answers 401 only for a bad sign-in, and a server fault answers 500. The
+  server also refuses to start without `JWT_SECRET`, which was already set. No schema step, no policy change, no new env
+  key, no backup taken. 6,080 tests in 61 s (66 s wall). Both units active, `NRestarts=0`, no 5xx or error in the
+  journal. A bad token still answers 401, and signed-in reads answer 200 and 304. Client commit `141a0d02c` needs this
+  revision live before its release, because it ends the session on a second 401.
+
 - **2026-12-23** — `9194f31`: thumbnails, avatars and event posters have their own limit of 2,000 requests per 15
   minutes per network, and every other route keeps 1,000. Stored AVIF thumbnails are now served. No schema step, no
   policy change, no new env key, no backup taken. 6,074 tests in 89 s (92 s wall). Both units active, `NRestarts=0`.
