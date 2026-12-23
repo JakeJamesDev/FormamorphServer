@@ -8,6 +8,9 @@ const PAGE_SIZE = 100;
 
 const byId = (a, b) => (isAfter(a, b) ? 1 : -1);
 
+/** Whether an edit is at least as new as another one. A post without an edit counts as the oldest. */
+const isAtLeastAsNew = (edit, other) => (edit.editedAt ?? 0) >= (other.editedAt ?? 0);
+
 const oldestFirst = (posts) => [...posts].sort((a, b) => byId(a.id, b.id));
 
 /**
@@ -26,8 +29,8 @@ const oldestFirst = (posts) => [...posts].sort((a, b) => byId(a.id, b.id));
  *   may not read the history, which Discord itself answers with an empty page
  * - `has(id)` → whether Discord holds a post. False only when Discord says that it does not exist
  *
- * A post is `{ id, isSystem, isMarked, toMessage, toEdit }`; `isMarked` is whether the bot's own ✅ is on it, and the two
- * functions give it as the core's `message` and `edit` events, as it is when they are called.
+ * A post is a copy, `{ id, isSystem, isMarked, message, edit }`; `isMarked` is whether the bot's own ✅ is on it, and the
+ * other two are the core's events for it. A live edit after the copy was made comes through `edited`.
  *
  * @param {Object} deps
  * @param {ReturnType<import('./core').createBotCore>} deps.core
@@ -46,6 +49,8 @@ const createCatchUp = ({ core, history, post, settings, now = () => new Date(), 
   const moments = new Map();
   /** Whether a channel that `moments` lacks is open too, with nothing logged: no list of threads came since the connect. */
   let areOthersOpen = false;
+  /** The newest live edit of each post since the running reads began, by post id: a page can hold an older text. */
+  const liveEdits = new Map();
 
   const helpChannelId = () => settings().channelId || null;
 
@@ -87,6 +92,20 @@ const createCatchUp = ({ core, history, post, settings, now = () => new Date(), 
     return momentId !== null && isAfter(momentId, retainedId) ? momentId : retainedId;
   };
 
+  /** The live edit of a post, unless its copy holds a newer one. */
+  const liveEditOf = ({ id, edit }) => {
+    const live = liveEdits.get(id);
+
+    return live && isAtLeastAsNew(live, edit) ? live : null;
+  };
+
+  /** A post as the core's `message` event, with its newest text. */
+  const messageOf = (each) => {
+    const live = liveEditOf(each);
+
+    return live ? { ...each.message, content: live.content, images: live.images, moreImages: live.moreImages } : each.message;
+  };
+
   const logUnread = (id, error) => log(`Discord bot: could not read ${id} after reconnecting (${error.message}).`);
 
   /** Log what one channel or thread got since its moment. */
@@ -98,7 +117,7 @@ const createCatchUp = ({ core, history, post, settings, now = () => new Date(), 
       found.push(...posts.filter(({ isSystem }) => !isSystem));
       after = posts.length === PAGE_SIZE ? posts.at(-1).id : null;
     }
-    for (const each of found) if (!DiscordHelpLog.get(each.id)) await core.handle(each.toMessage());
+    for (const each of found) if (!DiscordHelpLog.get(each.id)) await core.handle(messageOf(each));
   };
 
   /**
@@ -174,7 +193,7 @@ const createCatchUp = ({ core, history, post, settings, now = () => new Date(), 
       unseen.delete(each.id);
       if (each.isSystem) return;
       if (!each.isMarked) unmarkedIds.push(each.id);
-      if (isNew(each.id) || each.toEdit().editedAt !== null) found.push(each);
+      if (isNew(each.id) || each.edit.editedAt !== null) found.push(each);
     });
     // Each one, because a history that was cut short lacks deleted posts and others alike.
     const missing = [...unseen];
@@ -194,10 +213,10 @@ const createCatchUp = ({ core, history, post, settings, now = () => new Date(), 
     if (missing.length > 0) await core.handle({ type: 'missing', ids: missing }, post);
     for (const each of found.reverse()) {
       if (DiscordHelpLog.get(each.id)) {
-        const edit = each.toEdit();
-        if (edit.editedAt !== null) await core.handle(edit, post);
+        // The core took a live edit when it came.
+        if (each.edit.editedAt !== null && !liveEditOf(each)) await core.handle(each.edit, post);
       } else if (isNew(each.id)) {
-        await core.handle(each.toMessage());
+        await core.handle(messageOf(each));
       }
     }
     // Last, because a reopening covers the newest logged post.
@@ -240,16 +259,22 @@ const createCatchUp = ({ core, history, post, settings, now = () => new Date(), 
   const run = (read) => {
     reading = read.catch((error) => log(`Discord bot: could not read missed history (${error.message}).`)).finally(() => {
       reading = null;
-      if (!isFreshWaiting) return;
+      const helpId = isFreshWaiting ? helpChannelId() : null;
       isFreshWaiting = false;
-      const helpId = helpChannelId();
       if (helpId) run(readFull(helpId));
+      else liveEdits.clear();
     });
   };
 
   const readsEnd = async () => { while (reading) await reading; };
 
   return {
+    /** Someone edited a post live: `edit` is the core's event, which the core gets too. */
+    edited: (edit) => {
+      const held = liveEdits.get(edit.id);
+      if (reading && (!held || isAtLeastAsNew(edit, held))) liveEdits.set(edit.id, edit);
+    },
+
     /** The bot connected with a new session: Discord replays nothing of what it missed. Resolves once no read runs. */
     freshConnect: () => {
       const helpId = helpChannelId();

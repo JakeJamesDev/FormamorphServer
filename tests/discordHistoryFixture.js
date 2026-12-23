@@ -39,12 +39,12 @@ const makeHistory = () => {
   };
 
   const isThread = (channelId) => discord.threads.has(channelId);
-  discord.add = ({ channelId = HELP, authorId, content = '', replyTo = null, isSystem = false, isBot = false, components }) => {
+  discord.add = ({ channelId = HELP, authorId, content = '', replyTo = null, isSystem = false, isBot = false, components, attachments = new Map() }) => {
     made += 1;
     const id = String((BigInt(discord.ms - DISCORD_EPOCH_MS) << 22n) + BigInt(made));
     const message = {
       id, channelId, channel: { isThread: () => isThread(channelId), parentId: isThread(channelId) ? HELP : null },
-      author: { id: authorId, bot: isBot || authorId === BOT }, content, system: isSystem, components,
+      author: { id: authorId, bot: isBot || authorId === BOT }, content, system: isSystem, components, attachments,
       reference: replyTo ? { type: 0, messageId: replyTo } : null, createdTimestamp: discord.ms, editedTimestamp: null, marks: new Set()
     };
     discord.messages.set(id, message);
@@ -63,13 +63,13 @@ const makeHistory = () => {
   };
   const threadOf = (id) => threadEvent(discord.threads.get(id), discord.messages.get(id) ?? null);
 
-  // An event is built when it is asked for, as the gateway's adapter does.
+  // A copy, as the gateway's adapter gives: an edit after it does not show.
   const postOf = (message) => ({
     id: message.id,
     isSystem: message.system,
     isMarked: message.marks.has(BOT),
-    toMessage: () => messageEvent(message, { missed: true }),
-    toEdit: () => editEvent(message)
+    message: messageEvent(message, { missed: true }),
+    edit: editEvent(message)
   });
   const channelOf = (id) => {
     let asked = 0;
@@ -91,8 +91,9 @@ const makeHistory = () => {
         const found = after === null
           ? held.filter((message) => before === null || BigInt(message.id) < BigInt(before)).slice(-limit)
           : held.filter((message) => BigInt(message.id) > BigInt(after)).slice(0, limit);
+        const posts = found.reverse().map(postOf);
         await discord.onResponse(id, page);
-        return found.reverse().map(postOf);
+        return posts;
       },
       has: async (messageId) => {
         if (!discord.isReadable) throw MISSING_ACCESS;
@@ -165,11 +166,18 @@ const online = async (options) => {
   const bot = makeBot({ ...options, discord: makeHistory() });
   /** The ids of the posts Catch-up gave the core as missed. */
   bot.missed = [];
+  /** The text of each post and edit that Catch-up gave the core. */
+  bot.given = [];
+  /** `(event)`, while the core is busy with an event of Catch-up. */
+  bot.onGiven = async () => {};
   bot.catchUp = createCatchUp({
     core: {
-      handle: (event, post) => {
+      handle: async (event, post) => {
         if (event.type === 'message') bot.missed.push(event.id);
-        return bot.core.handle(event, post);
+        if (event.type === 'message' || event.type === 'edit') bot.given.push(event.content);
+        const actions = await bot.core.handle(event, post);
+        await bot.onGiven(event);
+        return actions;
       }
     },
     history: bot.discord.history,
@@ -196,11 +204,14 @@ const removes = async (bot, ...ids) => {
   if (bot.isOnline) await bot.handle({ type: 'delete', ids });
 };
 
-/** Someone edits a message at `minutes`. */
-const edits = async (bot, minutes, id, content) => {
+/** Someone edits a message at `minutes`. A live edit goes to Catch-up and to the core, as the gateway sends it. */
+const edits = async (bot, minutes, id, content, changes = {}) => {
   time(bot, minutes);
-  const message = Object.assign(bot.discord.messages.get(id), { content, editedTimestamp: bot.discord.ms });
-  if (bot.isOnline) await bot.handle(editEvent(message));
+  const message = Object.assign(bot.discord.messages.get(id), { content, editedTimestamp: bot.discord.ms, ...changes });
+  if (!bot.isOnline) return;
+  const edit = editEvent(message);
+  bot.catchUp.edited(edit);
+  await bot.handle(edit);
 };
 
 /** Anna opens a thread by hand on a message of hers. */

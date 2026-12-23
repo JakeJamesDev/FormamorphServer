@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { createRequire } from 'module';
 import { db } from './context.js';
-import { ANNA, BEN, BOT, DAY, HELP, MINUTE, QUESTION, USER, VERDICT, configure, isSolved, press, refusal, reset, savedOf, staffPosts, stateOf } from './discordStaffFixture.js';
+import { ANNA, BEN, BOT, DAY, HELP, MINUTE, QUESTION, SOLVED, USER, VERDICT, configure, isSolved, press, refusal, reset, savedOf, staffPosts, stateOf } from './discordStaffFixture.js';
 import {
   MISSING_ACCESS, chatter, connect, drop, edits, hold, hourly, loggedIn, online, opensThread, removes, says, textOf, time
 } from './discordHistoryFixture.js';
@@ -18,8 +18,21 @@ beforeEach(reset);
 const listening = () => online({ verdict: () => ({ ...VERDICT, isSupportQuestion: false }) });
 const pause = async () => { for (let i = 0; i < 10; i += 1) await new Promise((resolve) => { setImmediate(resolve); }); };
 const threadRow = (id) => db.prepare('SELECT title, archived, erased_id AS erasedId FROM discord_threads WHERE thread_id = ?').get(id);
+const imagesIn = (id) => db.prepare('SELECT image_count AS count FROM discord_help_log WHERE message_id = ?').get(id).count;
 const OUTAGE = refusal(0, '503 Service Unavailable');
 const newestPost = (bot, channelId) => bot.discord.in(channelId).filter(({ author }) => author.id === BOT).at(-1).id;
+
+/** Connect, and hold the first page of #help once Discord has made it. The function it returns ends the read. */
+const heldRead = async (bot, minutes, options) => {
+  const page = hold();
+  bot.discord.onResponse = async (id) => { if (id === HELP) await page.wait(); };
+  const read = connect(bot, minutes, options);
+  await page.reached;
+  return async () => {
+    page.release();
+    await read;
+  };
+};
 
 /** Anna asks, the user answers in the thread of the bot's answer, and a saved answer is in use a day later. */
 const savedThread = async () => {
@@ -453,6 +466,141 @@ describe('what else changed while the bot was offline', () => {
     await read;
 
     expect([textOf(missed), textOf(first), threadRow(id).title]).toEqual(['My key is a secret.', 'It says connection refused.', 'My port']);
+  });
+});
+
+describe('a post edited live while a page with its older text is on its way', () => {
+  it('keeps its new text when it was logged', async () => {
+    const bot = await listening();
+    const id = await says(bot, 1, 'Hello there everyone.');
+    drop(bot);
+    await edits(bot, 2, id, 'My key is hunter2.');
+    const endRead = await heldRead(bot, 3);
+    await edits(bot, 4, id, 'My key is a secret.');
+    await endRead();
+
+    expect(textOf(id)).toBe('My key is a secret.');
+    expect(bot.given).not.toContain('My key is hunter2.');
+  });
+
+  it.each([['a fresh connect', false], ['a resume', true]])('is logged once after %s, with its new text, when it was not logged yet', async (_, isResume) => {
+    const bot = await listening();
+    const first = await says(bot, 1, 'Hello there everyone.');
+    drop(bot);
+    const missed = await says(bot, 2, 'My key is hunter2.');
+    const endRead = await heldRead(bot, 3, { isResume });
+    await edits(bot, 4, missed, 'My key is a secret.');
+    await endRead();
+
+    expect([loggedIn(HELP), textOf(missed)]).toEqual([[first, missed], 'My key is a secret.']);
+    expect([bot.missed, bot.given]).toEqual([[missed], ['My key is a secret.']]);
+  });
+
+  it.each([['a fresh connect', false], ['a resume', true]])('is logged after %s with its new text when the edit came while the core took the post before it', async (_, isResume) => {
+    const bot = await listening();
+    await says(bot, 1, 'Hello there everyone.');
+    drop(bot);
+    const before = await says(bot, 2, 'Is anyone here today?', { authorId: BEN });
+    const missed = await says(bot, 3, 'My key is hunter2.');
+    bot.onGiven = async ({ id }) => { if (id === before) await edits(bot, 5, missed, 'My key is a secret.'); };
+    await connect(bot, 4, { isResume });
+
+    expect([textOf(missed), bot.given]).toEqual(['My key is a secret.', ['Is anyone here today?', 'My key is a secret.']]);
+  });
+
+  it('is logged without the images that the edit took off', async () => {
+    const bot = await listening();
+    await says(bot, 1, 'Hello there everyone.');
+    drop(bot);
+    const attachments = new Map(['1', '2'].map((id) => [id, { id, url: `https://cdn.example.test/${id}.png`, contentType: 'image/png', size: 1000, width: 10, height: 10 }]));
+    const missed = await says(bot, 2, 'See these.', { attachments });
+    const endRead = await heldRead(bot, 3);
+    await edits(bot, 4, missed, 'See this.', { attachments: new Map([...attachments].slice(1)) });
+    await endRead();
+
+    expect(imagesIn(missed)).toBe(1);
+  });
+
+  it('keeps the later text when it was edited twice, logged or not', async () => {
+    const bot = await listening();
+    const logged = await says(bot, 1, 'Hello there everyone.');
+    drop(bot);
+    await edits(bot, 2, logged, 'My key is hunter2.');
+    const missed = await says(bot, 3, 'My key is hunter3.');
+    const endRead = await heldRead(bot, 4);
+    for (const id of [logged, missed]) {
+      await edits(bot, 5, id, 'My key is hunter4.');
+      await edits(bot, 6, id, 'My key is a secret.');
+    }
+    await endRead();
+
+    expect([textOf(logged), textOf(missed)]).toEqual(['My key is a secret.', 'My key is a secret.']);
+    expect(bot.given.filter((text) => text !== 'My key is a secret.')).toEqual([]);
+  });
+
+  it('gets the text of the history when that holds a newer edit, which a second drop hid, logged or not', async () => {
+    const { bot, id, first } = await handThread();
+    drop(bot);
+    const missed = await says(bot, 4, 'Port 1234.', { channelId: id });
+    const endRead = await heldRead(bot, 5);
+    await edits(bot, 6, first, 'My key is hunter2.');
+    await edits(bot, 6, missed, 'My key is hunter2 too.');
+    drop(bot);
+    await edits(bot, 7, first, 'It says connection refused.');
+    await edits(bot, 7, missed, 'My port is a secret.');
+    await endRead();
+
+    expect([textOf(first), textOf(missed)]).toEqual(['It says connection refused.', 'My port is a secret.']);
+    expect(bot.given).not.toContain('My key is hunter2 too.');
+  });
+
+  it("clears the saved answer that was written from it once, so a text written after that stays", async () => {
+    const { bot, id } = await savedThread();
+    drop(bot);
+    await edits(bot, 4 + DAY, id, 'How do I connect LM Studio on port 1234?');
+    const endRead = await heldRead(bot, 5 + DAY);
+    await edits(bot, 6 + DAY, id, 'How do I connect LM Studio on my port?');
+    expect([stateOf(id), savedOf(id).answer]).toEqual(['draft', '']);
+    await says(bot, 90 + DAY, 'That did it.', { channelId: id });
+    for (const action of ['reopen', 'solve']) await press(bot, newestPost(bot, id), ANNA, action);
+    const rewritten = savedOf(id);
+    expect(rewritten.answer).toBe(SOLVED.answer);
+    await endRead();
+
+    expect([savedOf(id), textOf(id)]).toEqual([rewritten, 'How do I connect LM Studio on my port?']);
+  });
+});
+
+describe('a live edit that no read can meet', () => {
+  it('changes the log, and nothing when its post is not logged', async () => {
+    const bot = await listening();
+    const id = await says(bot, 1, 'My key is hunter2.');
+    configure({ enabled: false });
+    const unlogged = await says(bot, 2, 'Nobody logs this one.');
+    configure();
+    await edits(bot, 3, id, 'My key is a secret.');
+    await edits(bot, 3, unlogged, 'Nobody logs this one either.');
+
+    expect([loggedIn(HELP), textOf(id), bot.given]).toEqual([[id], 'My key is a secret.', []]);
+  });
+
+  // Discord never goes back to an older text. Only a history that does shows what Catch-up kept.
+  it.each([['before a read', false], ['during a read that ended', true]])('is forgotten when it came %s', async (_, isDuring) => {
+    const bot = await listening();
+    await says(bot, 1, 'Hello there everyone.');
+    drop(bot);
+    const endRead = await heldRead(bot, 2);
+    if (!isDuring) await endRead();
+    configure({ enabled: false });
+    const id = await says(bot, 3, 'As it was.');
+    configure();
+    await edits(bot, 4, id, 'My key is hunter2.');
+    await endRead();
+    Object.assign(bot.discord.messages.get(id), { content: 'As it was.', editedTimestamp: null });
+    drop(bot);
+    await connect(bot, 5);
+
+    expect(textOf(id)).toBe('As it was.');
   });
 });
 

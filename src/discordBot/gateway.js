@@ -74,8 +74,9 @@ const historyChannel = (client, channel) => ({
       id: message.id,
       isSystem: message.system,
       isMarked: hasOwnMark(message.reactions.cache.values()),
-      toMessage: () => messageEvent(message, { missed: true }),
-      toEdit: () => editEvent(message)
+      // Copies, because discord.js patches a live edit into the message.
+      message: messageEvent(message, { missed: true }),
+      edit: editEvent(message)
     }));
   },
   has: async (messageId) => {
@@ -244,7 +245,9 @@ const startGateway = async ({ core, token, settings, log = console.log }) => {
   client.on(Events.MessageUpdate, async (_old, message) => {
     if (message.system || message.content === null) return;
     try {
-      await core.handle(editEvent(message), post);
+      const edit = editEvent(message);
+      catchUp.edited(edit);
+      await core.handle(edit, post);
     } catch (error) {
       log(`Discord bot: an edit failed (${error.message}).`);
     }
