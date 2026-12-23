@@ -1239,15 +1239,18 @@ Without that file journald uses 10% of the disk, 4 GB at most.
 
 A cron job for the `formamorph` user runs `/usr/local/bin/formamorph-backup` daily at **04:17 UTC**.
 Output goes to `/var/log/formamorph-backup.log`. The script before the 2026-09-09 rewrite is kept at
-`/usr/local/bin/formamorph-backup.prev`.
+`/usr/local/bin/formamorph-backup.prev`, and the one before the 2026-12-23 cleanup rule at
+`/usr/local/bin/formamorph-backup.2026-12-23`.
 
 The script does, in order:
 
 1. Copies the database with the driver's online backup API into `backups/db-<YYYY-MM-DD>.db` and runs
    `integrity_check` on the copy. A bad check stops the run.
-2. Compresses it with `zstd -9` and removes the raw copy. A snapshot is about 1 MB.
+2. Compresses it with `zstd -9` and removes the raw copy. A snapshot is about 60 MB (2026-12-22).
 3. `rclone copyto` the `.zst` to `r2:formamorph-backups/db-history/<YYYY-MM-DD>.db.zst`, then prunes that
-   folder with `--min-age 14d`. Local `.zst` snapshots older than 14 days are pruned the same way.
+   folder with `--min-age 14d`. Then it deletes local copies older than 14 days: the `.zst` snapshots, the
+   leftover `-shm` and `-wal` files, and every `backups/pre-*` copy made by hand. The Privacy Policy lets no
+   database copy outlive 30 days, so name every manual copy `pre-…`. The rule does not enter subfolders.
 4. Refuses to continue if `/srv/formamorph/storage` is empty (guard against syncing an empty tree).
 5. `rclone sync /srv/formamorph/storage r2:formamorph-files` with
    `--backup-dir r2:formamorph-backups/files-deleted/<YYYY-MM-DD>`. A file removed or overwritten on the
