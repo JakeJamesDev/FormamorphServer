@@ -989,21 +989,18 @@ describe('withheld text (Q45)', () => {
       const user = await say(core, 2, { authorId: USER, content: 'Turn on CORS in LM Studio.', replyTo: anna.event.id });
       const ben = await say(core, 20, { authorId: BEN, content: 'How do I import a world file?' });
       const kept = [user.event.id, ...anna.posted, ...ben.posted];
-      await core.handle({ type: 'reconcile', channelId: HELP, seenIds: kept, from: null, until: at(1) });
+      await core.handle({ type: 'missing', ids: rows('discord_help_log').map((row) => row.message_id).filter((id) => !kept.includes(id)) });
 
       expect(rows('discord_help_log').map((row) => row.message_id).sort()).toEqual([...kept].sort());
       expect(pairs()).toEqual([{ kind: 'user', questionId: null, answerId: user.event.id }]);
     });
 
-    it('leaves messages outside the span it read', async () => {
+    it('leaves the messages it was not told of', async () => {
       const { core } = makeCore();
       const before = await say(core, 1);
       const inside = await say(core, 20, { authorId: BEN, content: 'How do I import a world file?' });
       const after = await say(core, 40, { authorId: CARL, content: 'How do I export a world file?' });
-      await core.handle({
-        type: 'reconcile', channelId: HELP, seenIds: [...before.posted, ...inside.posted, ...after.posted],
-        from: new Date(CONNECTED_AT + 10 * MINUTE).toISOString(), until: new Date(CONNECTED_AT + 30 * MINUTE).toISOString()
-      });
+      await core.handle({ type: 'missing', ids: [inside.event.id] });
 
       const left = rows('discord_help_log').map((row) => row.message_id);
       expect(left).toContain(before.event.id);
@@ -1011,12 +1008,12 @@ describe('withheld text (Q45)', () => {
       expect(left).not.toContain(inside.event.id);
     });
 
-    it('drops every message of a deleted thread, and no other', async () => {
+    it('drops every message of a thread, and no other', async () => {
       const THREAD = '553456789012345678';
       const { core } = makeCore();
       const main = await say(core, 1);
       await say(core, 2, { channelId: THREAD, parentId: HELP, authorId: BEN, content: 'How do I import a world file?' });
-      await core.handle({ type: 'reconcile', channelId: THREAD, seenIds: [], from: null, until: at(1) });
+      await core.handle({ type: 'missing', ids: rows('discord_help_log', 'channel_id = ?', THREAD).map((row) => row.message_id) });
 
       expect(rows('discord_help_log', 'channel_id = ?', THREAD)).toEqual([]);
       expect(rows('discord_help_log', 'message_id = ?', main.event.id)).toHaveLength(1);

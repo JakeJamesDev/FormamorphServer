@@ -133,19 +133,28 @@ Each channel or thread has a **moment**: the point after which an unlogged post 
 - System messages bound a read and are never logged.
 - New posts go to the core oldest first, marked as missed.
 - If a post was edited live while the read ran, Catch-up hands over the text with the later edit time. The older text never reaches the core.
+- Until ticket 03 lands, the adapter builds each event when Catch-up delivers it. discord.js then still shows a live edit in the posts it keeps in its cache, as today. Ticket 03 replaces this with copies and the rule above.
 
 ### What counts as deleted
 
 - A **full read** goes back to the older of two points: the channel's oldest logged post, and its moment. With "nothing logged", it goes back to the start of the retention period, or to the oldest logged post if that is older.
 - A logged post is deleted when it was logged before the read of its channel began, and the complete history does not hold it.
 - The adapter fails the read of a channel where the bot lacks View Channel or Read Message History.
-- Before the first deletion in a channel counts, Catch-up fetches one of the missing posts by its id. Only Discord's "Unknown Message" confirms it. Any other result is a failed read. This catches a permission lost between two pages.
+- A deletion counts only after a fetch of that post by its id answers "Unknown Message". Any other answer is a failed read of the channel. This catches a permission lost between two pages, also when it is back before the check.
+  - One check for the whole channel is not enough: the post it asks for can be really gone while the others still exist.
+  - It costs one request for each deleted post, once, because the post then leaves the log. A deleted thread needs none.
 - Nothing from a channel goes to the core until its history is complete and confirmed.
 - An empty history that passes both checks is complete.
 - A post logged after the read began is never counted as deleted. A live delete event covers it.
 
 ### Order and clocks
 
+- After the history of a channel is complete and confirmed, the core gets its news in this order: the thread's state, the deleted posts, the new and edited posts, and then the posts that lost the bot's ✅.
+  - The thread's state goes first, because the core keeps on the stored thread that a saved answer was erased.
+  - The deleted posts go before the new ones, so no new post makes a pair with a deleted question and no AI model reads that question.
+  - The lost marks go last, because a reopening records the newest logged post.
+- If the history fails, the thread's state waits for the retry too. If only the thread's state can't be read, that is logged and the posts are still handled, as today.
+- A deleted post that held the bot's ✅ reopens nothing, as today.
 - Posts are compared by their Discord id, which holds Discord's own time. The time stored in the log is never used for this.
 
 ### Overlapping connects
@@ -249,6 +258,7 @@ Each channel or thread has a **moment**: the point after which an unlogged post 
 
 - **Until this ships:** nobody should take Read Message History from the bot in #help. The next fresh connect would erase the log.
 - **First connect after the deploy:** it removes every deleted post that is still in the log. A saved answer built on one goes too, with its staff post. This is correct, but the operator may see answers disappear.
+- **Slow first connect:** the first connect after the deploy also checks every old deletion with one request each.
 - **Longer reads:** at an assumed 100 posts a day, #help takes about 365 requests after a year, or 1 to 2 minutes. Each old thread with a kept post adds a request or two. The hourly run waits for all of it.
 - **After the deploy:** stop the bot, delete the newest post in a test thread, start the bot, and check that the post is gone from the log.
 - The user approved the rules on 2026-12-23. An adversarial review and a mediator then checked them the same day, and the user approved the resulting edits. A throwaway prototype of the combined rules passed 18 scenarios on the real core. It is not in the repo.

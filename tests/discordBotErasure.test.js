@@ -106,10 +106,8 @@ describe('a deleted source', () => {
   });
 
   it('counts when a history read does not find it', async () => {
-    const { bot, id, answer, fix } = await thread();
-    await bot.handle({
-      type: 'reconcile', channelId: id, seenIds: [answer.id, fix], markedIds: [], from: null, until: new Date(instant(3 * DAY)).toISOString()
-    });
+    const { bot, id, member } = await thread();
+    await bot.handle({ type: 'missing', ids: [member] });
 
     expectGone(bot, id);
   });

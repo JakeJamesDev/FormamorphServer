@@ -125,23 +125,6 @@ const DiscordBotData = {
   `, before, before), userId))(),
 
   /**
-   * Messages a history read did not find: every logged message of the span it read, except those it saw.
-   *
-   * @param {Object} read
-   * @param {string} read.channelId
-   * @param {string[]} read.seenIds
-   * @param {string|null} read.from - ISO instant, inclusive; null from the first row
-   * @param {string} read.until - ISO instant, exclusive
-   * @param {string|null} userId - The user's account id from the setting
-   * @returns {string[]}
-   */
-  forgetMissing: ({ channelId, seenIds, from, until }, userId) => {
-    const seen = new Set(seenIds);
-
-    return DiscordBotData.forgetMessages(DiscordHelpLog.idsBetween(channelId, from, until).filter((id) => !seen.has(id)), userId);
-  },
-
-  /**
    * A thread deleted in Discord: every logged post in it, its saved answer, and its row. Channel messages that belonged to
    * it stay.
    *

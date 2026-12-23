@@ -52,7 +52,7 @@ For you: After the deploy, delete a test post that a saved answer used and check
 **Known limits**
 
 - A rejection, and the mark of a player's edit, live on the thread row and the answer. When both have expired, they are gone.
-- A fresh connect reads 50 pages of a channel. A post older than that, still in the log and deleted while the bot was offline, stays. The log names the date.
+- A fresh connect reads 50 pages of a channel. A post older than that, still in the log and deleted while the bot was offline, stays. The log names the date. (Removed by the [Help Catch-up spec](../../help-catch-up/spec.md): a fresh connect reads back to the oldest logged post.)
 
 **Not verified**
 

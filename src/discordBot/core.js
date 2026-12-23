@@ -64,11 +64,10 @@ const NO_EMBEDDER = createQueryEmbedder({ models: {} });
  * - `{ type: 'edit', id, content, images, moreImages, editedAt }`; `editedAt` is when someone last edited the message, in epoch
  *   milliseconds, or null
  * - `{ type: 'delete', ids }`
- * - `{ type: 'reconcile', channelId, seenIds, markedIds, from, until }`: a history read after a fresh connect saw
- *   `seenIds` in a channel or thread from `from` (ISO, inclusive; null from its first row) to `until` (ISO,
- *   exclusive), so every other logged message of that span was deleted; `markedIds` are the seen ones with the
- *   bot's own ✅
- * - `{ type: 'sources' }`: that read is done, so look in Discord for the sources of saved answers the log no longer holds
+ * - `{ type: 'missing', ids }`: logged messages Catch-up did not find in Discord, so they were deleted while the bot was
+ *   away. A ✅ that went with one is not set again
+ * - `{ type: 'unmarked', channelId, ids }`: messages Catch-up read in a channel or thread that do not have the bot's own ✅
+ * - `{ type: 'sources' }`: a full read of Catch-up ended, so look in Discord for the sources of saved answers the log no longer holds
  * - `{ type: 'thread', id, parentId, creatorId, starter, name, archived }`: a thread was created, changed, or read
  *   from Discord; `starter` is the message it was started on, `{ authorId, isBot }`, or null for none
  * - `{ type: 'threadDelete', id }`
@@ -522,7 +521,7 @@ const createBotCore = ({
 
   const onThread = (event) => {
     const config = settings();
-    if (event.parentId === null || event.parentId !== config.channelId) return [];
+    if (event.parentId === null || event.parentId !== config.channelId || goneThreads.has(event.id)) return [];
     const isNew = !DiscordThread.get(event.id);
     // While disabled, only a thread stored before changes.
     if (!config.enabled && isNew) return [];
@@ -940,10 +939,8 @@ const createBotCore = ({
     }
     if (event.type === 'press') return onPress(event, post);
     if (event.type === 'reaction' || event.type === 'reactionClear') return solvedThreads.onReaction(event, post);
-    if (event.type === 'reconcile') {
-      saved.onErased(DiscordBotData.forgetMissing(event, settings().userId));
-      return solvedThreads.onReconcile(event, post);
-    }
+    if (event.type === 'missing') saved.onErased(DiscordBotData.forgetMessages(event.ids, settings().userId));
+    if (event.type === 'unmarked') return solvedThreads.onUnmarked(event, post);
     if (event.type === 'delete') return onDelete(event.ids, post);
     if (event.type === 'edit') await onEdit(event);
     if (event.type === 'threadDelete') {

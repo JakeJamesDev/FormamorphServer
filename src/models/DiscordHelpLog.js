@@ -166,35 +166,33 @@ const DiscordHelpLog = {
     .get(authorId, at) !== undefined,
 
   /**
-   * Each channel or thread the log holds rows in, with its oldest and newest row.
+   * Each channel or thread the log holds rows in, with its oldest and newest message by Discord id.
    *
-   * @returns {{ channelId: string, oldest: string, newest: string }[]}
+   * @returns {{ channelId: string, oldestId: string, newestId: string }[]}
    */
   spans: () => db.prepare(`
-    SELECT channel_id AS channelId, MIN(created_at) AS oldest, MAX(created_at) AS newest
+    SELECT channel_id AS channelId, CAST(MIN(CAST(message_id AS INTEGER)) AS TEXT) AS oldestId,
+      CAST(MAX(CAST(message_id AS INTEGER)) AS TEXT) AS newestId
     FROM discord_help_log GROUP BY channel_id
   `).all(),
 
   /**
-   * Logged messages of one channel in a time range.
+   * Every logged message of one channel or thread, oldest first by Discord id.
    *
    * @param {string} channelId
-   * @param {string|null} from - ISO instant, inclusive; null reads from the first row
-   * @param {string} until - ISO instant, exclusive
    * @returns {string[]} Message ids
    */
-  idsBetween: (channelId, from, until) => db.prepare(`
-    SELECT message_id FROM discord_help_log WHERE channel_id = ? AND created_at >= ? AND created_at < ?
-  `).all(channelId, from ?? '', until).map((row) => row.message_id),
+  idsIn: (channelId) => db.prepare('SELECT message_id FROM discord_help_log WHERE channel_id = ? ORDER BY CAST(message_id AS INTEGER)')
+    .all(channelId).map((row) => row.message_id),
 
   /**
-   * The newest logged message in a channel, from which a missed-history read starts.
+   * The newest logged message in a channel by Discord id, from which a missed-history read starts.
    *
    * @param {string} channelId
    * @returns {string|null} The message id
    */
   newestIn: (channelId) => db.prepare(`
-    SELECT message_id FROM discord_help_log WHERE channel_id = ? ORDER BY created_at DESC LIMIT 1
+    SELECT message_id FROM discord_help_log WHERE channel_id = ? ORDER BY CAST(message_id AS INTEGER) DESC LIMIT 1
   `).get(channelId)?.message_id ?? null,
 
   /**

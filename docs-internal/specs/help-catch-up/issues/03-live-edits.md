@@ -14,6 +14,7 @@ The gateway tells Catch-up of each live edit. See the last rule of "What counts 
 
 ## Acceptance criteria
 
+- [ ] The adapter hands out copies of each page. Ticket 01 let it build each event at delivery, so that discord.js edits still showed.
 - [ ] A logged post is edited live during a held page. After the read, the log holds the new text.
 - [ ] A post that isn't logged yet is edited live during a held page. It is logged once, with the new text.
 - [ ] In both cases, the core never sees the old text. The in-memory history hands out copies, as the adapter does.

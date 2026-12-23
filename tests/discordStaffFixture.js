@@ -136,9 +136,8 @@ const makeBot = ({ discord = makeDiscord(), summary = () => SOLVED, verdict = ()
     schedule: () => ({}),
     cancel: () => {}
   });
-  bot.handle = (event, extra = {}) => bot.core.handle(event, (actions) => (
-    perform(actions, { ...discord.port, ...extra }, { botId: BOT, now: () => clock, log })
-  ));
+  bot.post = (actions, extra = {}) => perform(actions, { ...discord.port, ...extra }, { botId: BOT, now: () => clock, log });
+  bot.handle = (event, extra = {}) => bot.core.handle(event, (actions) => bot.post(actions, extra));
   bot.core.connected({
     id: BOT,
     at: CONNECTED_AT,

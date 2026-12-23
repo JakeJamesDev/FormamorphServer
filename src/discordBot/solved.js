@@ -210,9 +210,10 @@ const createSolvedThreads = ({ settings, inHelp, inTurn, threadOf, selfId, saved
       return event.added ? onUserCheck(event, post) : [];
     },
 
-    /** A history read after a fresh connect: a ✅ that went meanwhile reopens its thread. */
-    onReconcile: async ({ channelId, seenIds, markedIds }, post) => {
-      const gone = DiscordThread.marksIn(channelId).filter((id) => seenIds.includes(id) && !markedIds.includes(id));
+    /** Messages Catch-up read without the ✅: one that went meanwhile reopens its thread. */
+    onUnmarked: async ({ channelId, ids }, post) => {
+      const unmarked = new Set(ids);
+      const gone = DiscordThread.marksIn(channelId).filter((id) => unmarked.has(id));
       const actions = [];
       for (const messageId of gone) actions.push(...await onMarkGone({ channelId, messageId }, post));
 

@@ -561,12 +561,10 @@ describe("the removal of the bot's ✅", () => {
     expect([isSolved(event.id), shown(bot, answer)]).toEqual([false, [...RATINGS, MARK]]);
   });
 
-  /** What the gateway reads back of #help after a fresh connect. */
-  const reconnect = async (bot, changes = {}) => {
-    const seenIds = [...bot.discord.messages.values()].filter(({ channelId }) => channelId === HELP).map(({ id }) => id);
-    await bot.handle({
-      type: 'reconcile', channelId: HELP, seenIds, markedIds: bot.discord.marked(), from: null, until: new Date(clock.getTime() + MINUTE).toISOString(), ...changes
-    });
+  /** What Catch-up reads of the ✅ in #help after a fresh connect. */
+  const reconnect = async (bot, { seenIds, markedIds = bot.discord.marked() } = {}) => {
+    const seen = seenIds ?? [...bot.discord.messages.values()].filter(({ channelId }) => channelId === HELP).map(({ id }) => id);
+    await bot.handle({ type: 'unmarked', channelId: HELP, ids: seen.filter((id) => !markedIds.includes(id)) });
   };
 
   it('while the bot was offline reopens the thread at the reconnect', async () => {
@@ -580,14 +578,14 @@ describe("the removal of the bot's ✅", () => {
     expect([isSolved(event.id), shown(restarted, answer)]).toEqual([false, [...RATINGS, MARK]]);
   });
 
-  it('is not read into a ✅ that stands, that came during the read, or that is older than the read', async () => {
+  it('is not read into a ✅ that stands, that came during the read, or that the read did not reach', async () => {
     const { bot, event } = await solvedThread();
     await reconnect(bot);
     await reconnect(bot, { markedIds: [] });
     expect(isSolved(event.id)).toBe(true);
 
     bot.discord.failing.fetchMark = refusal(0, '503 Service Unavailable');
-    await reconnect(bot, { seenIds: [], markedIds: [], from: clock.toISOString() });
+    await reconnect(bot, { seenIds: [], markedIds: [] });
     expect(isSolved(event.id)).toBe(true);
   });
 });

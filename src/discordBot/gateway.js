@@ -1,15 +1,15 @@
 /**
- * The Discord adapter: the gateway connection, the guild command, and posting. Not unit-tested; the core,
- * `perform` and the event mapping in `events` carry the behavior.
+ * The Discord adapter: the gateway connection, the guild command, reading history, and posting. Not unit-tested; the
+ * core, Catch-up, `perform` and the event mapping in `events` carry the behavior.
  */
 
 const {
   Client, Events, GatewayIntentBits, Partials, PermissionFlagsBits, MessageFlags,
   SlashCommandBuilder, InteractionContextType, RESTJSONErrorCodes, GatewayDispatchEvents, Routes
 } = require('discord.js');
-const DiscordHelpLog = require('../models/DiscordHelpLog');
 const DiscordThread = require('../models/DiscordThread');
 const { hourly } = require('../utils/hourly');
+const { createCatchUp } = require('./catchUp');
 const { COMMAND, FORGET_COMMAND, IGNORE_COMMAND, perform } = require('./core');
 const {
   editEvent, hasOwnMark, imagesOfMessage, isLastingFetchError, isUnknownChannel, isUnknownMessage, messageEvent, pressEvent, reactionClearEvent, reactionEvent, threadEvent,
@@ -56,144 +56,57 @@ const readThread = async (client, thread) => {
   return threadEvent(thread, starter);
 };
 
-/** Pages of history read per channel after a reconnect. */
-const MISSED_PAGES = 10;
-const PAGE_SIZE = 100;
-
-/**
- * Log what #help and its active threads got while the gateway was down. Each message goes to the core as
- * missed, so it is logged and never answered. A channel with nothing logged yet starts at its thread's
- * creation, or is skipped.
- */
-const logMissed = async ({ client, core, channelId, log }) => {
-  const channel = await client.channels.fetch(channelId);
-  const { threads } = await channel.threads.fetchActive();
-  for (const each of [channel, ...threads.values()]) {
-    let after = DiscordHelpLog.newestIn(each.id) ?? (each.isThread() ? each.id : null);
-    for (let page = 0; after !== null && page < MISSED_PAGES; page += 1) {
-      const batch = [...(await each.messages.fetch({ after, limit: PAGE_SIZE })).values()]
-        .sort((a, b) => a.createdTimestamp - b.createdTimestamp);
-      for (const message of batch) {
-        if (!message.system) await core.handle(messageEvent(message, { missed: true }));
-      }
-      after = batch.length === PAGE_SIZE ? batch[batch.length - 1].id : null;
+/** A channel's history as Catch-up reads it. */
+const historyChannel = (client, channel) => ({
+  id: channel.id,
+  isThread: channel.isThread(),
+  readThread: () => readThread(client, channel),
+  page: async ({ before = null, after = null, limit }) => {
+    // Without Read Message History, Discord answers with an empty history, not an error.
+    if (!channel.permissionsFor(client.user)?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory])) {
+      throw new Error('the bot may not read its history');
     }
-  }
-  log(`Discord bot: read missed #help history (${threads.size} active threads).`);
-};
+    // A cached message keeps a reaction that went meanwhile.
+    if (before === null && after === null) channel.messages.cache.clear();
+    const messages = await channel.messages.fetch({ limit, ...(before && { before }), ...(after && { after }) });
 
-/** Pages of history read back per channel or thread after a fresh connect. */
-const RECONCILE_PAGES = 50;
-
-/**
- * Read a channel's history newest first, back to `oldest` or the page cap.
- *
- * @returns {{ messages: Object[], from: string|null, until: string, capped: boolean }} `from` is the oldest
- *   message read when the cap cut the read, else null
- */
-const readBack = async (channel, oldest) => {
-  const messages = [];
-  // Discord's clock, not ours: a message posted after the first page is never in the span.
-  const untilOf = () => (messages.length > 0 ? new Date(messages[0].createdTimestamp + 1).toISOString() : new Date().toISOString());
-  let before = null;
-  for (let page = 0; page < RECONCILE_PAGES; page += 1) {
-    const batch = [...(await channel.messages.fetch({ limit: PAGE_SIZE, ...(before ? { before } : {}) })).values()]
-      .sort((a, b) => b.createdTimestamp - a.createdTimestamp);
-    messages.push(...batch);
-    const last = batch[batch.length - 1];
-    if (batch.length < PAGE_SIZE || (oldest !== null && last.createdTimestamp <= Date.parse(oldest))) {
-      return { messages, from: null, until: untilOf(), capped: false };
-    }
-    before = last.id;
-  }
-
-  return { messages, from: new Date(messages[messages.length - 1].createdTimestamp).toISOString(), until: untilOf(), capped: true };
-};
-
-/**
- * Bring one channel or thread in line with Discord after a fresh connect.
- *
- * @param {Object} options
- * @param {string} options.id
- * @param {Object|null} options.known - The channel, when Discord just listed it
- * @param {{ oldest: string, newest: string }|null} options.span - What the log held of it before the connect
- */
-const reconcileChannel = async ({ client, core, post, log, id, known, span }) => {
-  let each = known;
-  try {
-    // Forced, because the cache may hold the state from before the disconnect.
-    each ??= await client.channels.fetch(id, { force: true });
-  } catch (error) {
-    if (error.code !== RESTJSONErrorCodes.UnknownChannel) throw error;
-    // A deleted thread took its messages with it.
-    await core.handle({ type: 'threadDelete', id }, post);
-    return;
-  }
-  // An archived thread whose row expired stays out until someone posts in it.
-  if (each.isThread() && (known || DiscordThread.get(id))) {
+    return [...messages.values()].map((message) => ({
+      id: message.id,
+      isSystem: message.system,
+      isMarked: hasOwnMark(message.reactions.cache.values()),
+      toMessage: () => messageEvent(message, { missed: true }),
+      toEdit: () => editEvent(message)
+    }));
+  },
+  has: async (messageId) => {
     try {
-      await core.handle(await readThread(client, each));
+      await channel.messages.fetch({ message: messageId, force: true });
+      return true;
     } catch (error) {
-      log(`Discord bot: could not read thread ${id} after reconnecting (${error.message}).`);
+      if (isUnknownMessage(error)) return false;
+      throw error;
     }
   }
-  // A channel with nothing logged yet is skipped; a new thread is read from its start.
-  if (span === null && !each.isThread()) return;
-  // A cached message keeps a reaction that went meanwhile.
-  each.messages.cache.clear();
-  const read = await readBack(each, span?.oldest ?? null);
-  if (read.capped) log(`Discord bot: read ${RECONCILE_PAGES} pages of ${id} after reconnecting; deletions before ${read.from} stay.`);
-  for (const message of [...read.messages].reverse()) {
-    // Older messages were posted while the bot was disabled, and are not logged.
-    const isNew = span === null || message.createdTimestamp > Date.parse(span.newest);
-    if (message.system) continue;
-    if (DiscordHelpLog.get(message.id)) {
-      if (message.editedTimestamp !== null) await core.handle(editEvent(message), post);
-    } else if (isNew) {
-      await core.handle(messageEvent(message, { missed: true }));
-    }
-  }
-  if (span) {
-    await core.handle({
-      type: 'reconcile',
-      channelId: id,
-      seenIds: read.messages.map((message) => message.id),
-      markedIds: read.messages.filter((message) => hasOwnMark(message.reactions.cache.values())).map((message) => message.id),
-      from: read.from,
-      until: read.until
-    }, post);
-  }
-};
+});
 
-/**
- * After a fresh connect: log what was missed, drop logged messages deleted meanwhile (HB-Q45), take the edits made meanwhile,
- * reopen a thread whose ✅ went meanwhile, refresh the threads, and look for the sources of saved answers the log lost.
- * `spans` is what the log held before the connect: a message that came since is no end of what was missed.
- *
- * @returns {Promise<Set<string>>} The channels and threads it could not read. `only` is such a set, to read those alone
- */
-const reconcileMissed = async ({ client, core, post, channelId, log, spans: logged, only }) => {
-  const channel = await client.channels.fetch(channelId);
-  const { threads } = await channel.threads.fetchActive();
-  const spans = new Map(logged.map((span) => [span.channelId, span]));
-  const targets = new Map([[channel.id, channel], ...threads]);
-  for (const id of [...spans.keys(), ...DiscordThread.activeIds()]) if (!targets.has(id)) targets.set(id, null);
+/** Discord's history, for Catch-up. */
+const historyPort = (client) => ({
+  channels: async (helpId) => {
+    const help = await client.channels.fetch(helpId);
+    const { threads } = await help.threads.fetchActive();
 
-  const unread = new Set();
-  for (const [id, known] of targets) {
-    if (only && !only.has(id)) continue;
+    return [help, ...threads.values()].map((channel) => historyChannel(client, channel));
+  },
+  channel: async (id) => {
     try {
-      await reconcileChannel({ client, core, post, log, id, known, span: spans.get(id) ?? null });
+      // Forced, because the cache may hold the state from before the disconnect.
+      return historyChannel(client, await client.channels.fetch(id, { force: true }));
     } catch (error) {
-      log(`Discord bot: could not read ${id} after reconnecting (${error.message}).`);
-      unread.add(id);
+      if (isUnknownChannel(error)) return null;
+      throw error;
     }
   }
-  await core.handle({ type: 'sources' }, post);
-  log(`Discord bot: read #help history after a fresh connect (${(only ?? targets).size - unread.size} channels and threads).`);
-
-  return unread;
-};
+});
 
 const postingPort = (client) => ({
   openThread: async ({ channelId, messageId, name, autoArchiveMinutes }) => {
@@ -288,50 +201,14 @@ const startGateway = async ({ core, token, settings, log = console.log }) => {
 
   const guildId = () => client.channels.cache.get(settings().channelId)?.guildId ?? null;
 
-  // A resume replays missed events, deletes included; a fresh session replays nothing, so it reconciles.
-  let reading = null;
-  let readingFresh = false;
-  let freshWaiting = false;
-  /** What the last fresh read could not read: `{ only, spans }`, or null. `only` is null for everything. */
-  let unread = null;
+  const catchUp = createCatchUp({ core, history: historyPort(client), post, channelId: () => settings().channelId || null, log });
 
-  /** Start a read of the missed history; a fresh one takes `{ only, spans }`. */
-  const read = (fresh, { only = null, spans }) => {
-    const { channelId } = settings();
-    const options = { client, core, post, channelId, log };
-    const fail = (error) => log(`Discord bot: could not read missed history (${error.message}).`);
-    reading = (fresh
-      ? reconcileMissed({ ...options, spans, only }).then(
-        (failed) => { unread = failed.size > 0 ? { only: failed, spans } : null; },
-        (error) => {
-          fail(error);
-          unread = { only, spans };
-        }
-      )
-      : logMissed(options).catch(fail)
-    ).finally(() => {
-      reading = null;
-      if (freshWaiting) {
-        freshWaiting = false;
-        live(true);
-      }
-    });
-  };
-
-  const live = (fresh) => {
-    // What the log held of an unread channel counts from before the connect that failed to read it.
-    const stale = (unread?.spans ?? []).filter((span) => !unread.only || unread.only.has(span.channelId));
-    const spans = DiscordHelpLog.spans().map((span) => stale.find((each) => each.channelId === span.channelId) ?? span);
+  // A resume replays missed events, deletes included; a fresh session replays nothing.
+  const live = (isFresh) => {
     core.connected({ id: client.user?.id ?? null, at: Date.now(), fetch: fetchImages, fetchThread, fetchMark, fetchSource, roleId, guildId });
-    const { channelId } = settings();
-    if (!channelId || !client.user) return;
-    if (reading) {
-      // ClientReady follows the first ShardReady while its read runs.
-      freshWaiting ||= fresh && !readingFresh;
-      return;
-    }
-    readingFresh = fresh;
-    read(fresh, { spans });
+    if (!client.user) return;
+    if (isFresh) catchUp.freshConnect();
+    else catchUp.resumed();
   };
   client.on(Events.ShardReady, () => live(true));
   client.on(Events.ShardResume, () => live(false));
@@ -450,13 +327,7 @@ const startGateway = async ({ core, token, settings, log = console.log }) => {
 
   const judging = hourly(async () => {
     // A thread is quiet only when the history missed while offline says so too.
-    while (reading) await reading;
-    if (unread && settings().channelId) {
-      // A fresh connect meanwhile still gets its own read.
-      readingFresh = false;
-      read(true, unread);
-      while (reading) await reading;
-    }
+    await catchUp.settle();
     try {
       await core.handle({ type: 'hour' }, post);
     } catch (error) {
