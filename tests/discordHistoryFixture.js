@@ -34,8 +34,7 @@ const makeHistory = () => {
     /** Runs while the list of threads is on its way. */
     onList: async () => {},
     /** The channel or thread of each page that was asked for. */
-    pages: [],
-    lookups: []
+    pages: []
   };
 
   const isThread = (channelId) => discord.threads.has(channelId);
@@ -133,7 +132,6 @@ const makeHistory = () => {
     fetchThread: async (id) => threadOf(id),
     fetchMark: async ({ channelId, messageId }) => find(channelId, messageId).marks.has(BOT),
     fetchSource: async ({ channelId, messageId }) => {
-      discord.lookups.push(messageId);
       if (!discord.isReadable) throw MISSING_ACCESS;
       return discord.messages.get(messageId)?.channelId === channelId ? editEvent(discord.messages.get(messageId)) : null;
     }

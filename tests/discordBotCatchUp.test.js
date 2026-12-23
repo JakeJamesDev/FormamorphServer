@@ -299,7 +299,7 @@ describe('a post that is still in Discord', () => {
   it('stays when a page fails partway, which also logs nothing, and the retry does both once', async () => {
     const { bot, first, second, newest, missed } = await withGap();
     await removes(bot, first);
-    bot.discord.onRequest = async (_, page) => { if (page === 2) throw refusal(0, '503 Service Unavailable'); };
+    bot.discord.onRequest = async (_, page) => { if (page === 2) throw OUTAGE; };
     await connect(bot, 12);
     expect(loggedIn(HELP)).toEqual([first, second, newest]);
 
@@ -327,7 +327,7 @@ describe('a post that is still in Discord', () => {
     drop(bot);
     await removes(bot, newest);
     const missed = await says(bot, 4, 'It works now.', { channelId: id });
-    bot.discord.failing.state = refusal(0, '503 Service Unavailable');
+    bot.discord.failing.state = OUTAGE;
     await connect(bot, 5);
 
     expect(loggedIn(id)).toEqual([first, missed]);
@@ -338,7 +338,7 @@ describe('a post that is still in Discord', () => {
     const { bot, id, first, newest } = await handThread();
     drop(bot);
     await removes(bot, newest);
-    bot.discord.failing.threads = refusal(0, '503 Service Unavailable');
+    bot.discord.failing.threads = OUTAGE;
     await connect(bot, 5);
     expect(loggedIn(id)).toEqual([first, newest]);
 
@@ -703,7 +703,7 @@ describe('a post that the log never held', () => {
     const first = await says(bot, 1, 'Hello there everyone.');
     drop(bot);
     const missed = await says(bot, 2, 'Is anyone here today?', { authorId: BEN });
-    bot.discord.failing[HELP] = refusal(0, '503 Service Unavailable');
+    bot.discord.failing[HELP] = OUTAGE;
     await connect(bot, 3);
     const live = await says(bot, 4, 'Good morning to all of you.');
     expect(loggedIn(HELP)).toEqual([first, live]);
@@ -1040,7 +1040,7 @@ describe('a read that still runs', () => {
     const kept = await says(bot, 1, 'Hello there everyone.');
     const newest = await says(bot, 2, 'I take this one back.');
     drop(bot);
-    bot.discord.failing[HELP] = refusal(0, '503 Service Unavailable');
+    bot.discord.failing[HELP] = OUTAGE;
     await connect(bot, 3);
     delete bot.discord.failing[HELP];
     const page = hold();
