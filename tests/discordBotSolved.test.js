@@ -561,11 +561,8 @@ describe("the removal of the bot's ✅", () => {
     expect([isSolved(event.id), shown(bot, answer)]).toEqual([false, [...RATINGS, MARK]]);
   });
 
-  /** What Catch-up reads of the ✅ in #help after a fresh connect. */
-  const reconnect = async (bot, { seenIds, markedIds = bot.discord.marked() } = {}) => {
-    const seen = seenIds ?? [...bot.discord.messages.values()].filter(({ channelId }) => channelId === HELP).map(({ id }) => id);
-    await bot.handle({ type: 'unmarked', channelId: HELP, ids: seen.filter((id) => !markedIds.includes(id)) });
-  };
+  /** Catch-up tells that it read a question in #help without the ✅ of its thread, when the core had counted `rulings`. */
+  const tellsLost = (bot, id, rulings) => bot.handle({ type: 'unmarked', threadId: id, channelId: HELP, messageId: id, rulings });
 
   it('while the bot was offline reopens the thread at the reconnect', async () => {
     const { bot, event, answer } = await solvedThread();
@@ -573,19 +570,18 @@ describe("the removal of the bot's ✅", () => {
     await react(bot, event, BOT, false);
     const restarted = makeBot({ discord: bot.discord });
     expect(isSolved(event.id)).toBe(true);
-    await reconnect(restarted);
+    await tellsLost(restarted, event.id, restarted.core.rulingsOf(event.id));
 
     expect([isSolved(event.id), shown(restarted, answer)]).toEqual([false, [...RATINGS, MARK]]);
   });
 
-  it('is not read into a ✅ that stands, that came during the read, or that the read did not reach', async () => {
-    const { bot, event } = await solvedThread();
-    await reconnect(bot);
-    await reconnect(bot, { markedIds: [] });
-    expect(isSolved(event.id)).toBe(true);
+  it('is not read into a ✅ that is there again after the read', async () => {
+    const { bot, event, answer } = await solvedThread();
+    const rulings = bot.core.rulingsOf(event.id);
+    await press(bot, answer, ANNA);
+    await press(bot, answer, ANNA);
+    await tellsLost(bot, event.id, rulings);
 
-    bot.discord.failing.fetchMark = refusal(0, '503 Service Unavailable');
-    await reconnect(bot, { seenIds: [], markedIds: [] });
     expect(isSolved(event.id)).toBe(true);
   });
 });
@@ -649,6 +645,16 @@ describe('where the ✅ goes', () => {
     await press(bot, next, BEN);
     await press(bot, next, BEN);
     expect([isSolved(id), bot.discord.marked()]).toEqual([false, []]);
+  });
+
+  it('is not set again in an archived thread, where Discord takes none', async () => {
+    const bot = makeBot();
+    const { id, first, answer } = await bareThread(bot);
+    await press(bot, answer, BEN);
+    await archive(bot, id);
+    await pressId(bot, answer, BEN, 'solve');
+
+    expect([isSolved(id), bot.discord.marked(), bot.logs]).toEqual([true, [first.id], []]);
   });
 
   it('moves to the first post when the question is deleted', async () => {

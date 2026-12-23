@@ -1,7 +1,10 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { createRequire } from 'module';
 import { db } from './context.js';
-import { ANNA, BEN, BOT, DAY, HELP, MINUTE, QUESTION, SOLVED, USER, VERDICT, configure, isSolved, press, refusal, reset, savedOf, staffPosts, stateOf } from './discordStaffFixture.js';
+import {
+  ANNA, BEN, BOT, CHECK, DAY, HELP, MINUTE, QUESTION, SOLVED, UNSOLVED, USER, VERDICT, approve, configure, isSolved, press, refusal, reset,
+  savedOf, staffPosts, stateOf
+} from './discordStaffFixture.js';
 import {
   MISSING_ACCESS, chatter, connect, drop, edits, hold, hourly, loggedIn, online, opensThread, removes, says, textOf, time
 } from './discordHistoryFixture.js';
@@ -22,6 +25,9 @@ const imagesIn = (id) => db.prepare('SELECT image_count AS count FROM discord_he
 const OUTAGE = refusal(0, '503 Service Unavailable');
 const newestPost = (bot, channelId) => bot.discord.in(channelId).filter(({ author }) => author.id === BOT).at(-1).id;
 
+/** Discord lets the bot open no thread, so it answers in #help. */
+const refuseThreads = (bot) => { bot.discord.port.openThread = async () => { throw refusal(50013, 'Missing Permissions'); }; };
+
 /** Connect, and hold the first page of #help once Discord has made it. The function it returns ends the read. */
 const heldRead = async (bot, minutes, options) => {
   const page = hold();
@@ -35,8 +41,8 @@ const heldRead = async (bot, minutes, options) => {
 };
 
 /** Anna asks, the user answers in the thread of the bot's answer, and a saved answer is in use a day later. */
-const savedThread = async () => {
-  const bot = await online();
+const savedThread = async (options) => {
+  const bot = await online(options);
   const id = await says(bot, 1, QUESTION);
   const fix = await says(bot, 2, 'Turn on CORS.', { authorId: USER, channelId: id });
   await hourly(bot, 3 + DAY);
@@ -469,6 +475,305 @@ describe('what else changed while the bot was offline', () => {
   });
 });
 
+describe("the bot's ✅ that the operator took off a question while the bot was offline", () => {
+  const isMarked = (bot, id) => bot.discord.messages.get(id).marks.has(BOT);
+  const stateIn = (bot, id) => [isSolved(id), stateOf(id), isMarked(bot, id)];
+  const REOPENED = [false, 'rejected, decided', false];
+  const KEPT = [true, 'in_use', false];
+
+  /** A saved answer in use. Offline, the operator says in its thread that it was wrong, and takes the ✅ off. */
+  const takenOff = async ({ beforeDrop = async () => {}, ...options } = {}) => {
+    const { bot, id } = await savedThread(options);
+    expect(stateIn(bot, id)).toEqual([true, 'in_use', true]);
+    await beforeDrop(bot);
+    drop(bot);
+    await says(bot, 4 + DAY, 'That was not it.', { authorId: USER, channelId: id });
+    bot.discord.messages.get(id).marks.delete(BOT);
+    return { bot, id };
+  };
+
+  it('reopens the thread for good: the post from before it brings no new judgment', async () => {
+    const { bot, id } = await takenOff();
+    await connect(bot, 5 + DAY);
+    expect(stateIn(bot, id)).toEqual(REOPENED);
+    await hourly(bot, 6 + 2 * DAY);
+
+    expect(stateIn(bot, id)).toEqual(REOPENED);
+  });
+
+  it('does so after the hourly run that can read the thread', async () => {
+    const { bot, id } = await takenOff();
+    bot.discord.failing[id] = OUTAGE;
+    await connect(bot, 5 + DAY);
+    await hourly(bot, 60 + DAY);
+    expect(stateIn(bot, id)).toEqual(KEPT);
+    delete bot.discord.failing[id];
+    await hourly(bot, 120 + DAY);
+    expect(stateIn(bot, id)).toEqual(REOPENED);
+    await hourly(bot, 121 + 2 * DAY);
+
+    expect(stateIn(bot, id)).toEqual(REOPENED);
+  });
+
+  it('does so when a second drop hid the post until the next read', async () => {
+    const { bot, id } = await savedThread();
+    drop(bot);
+    bot.discord.messages.get(id).marks.delete(BOT);
+    const page = hold();
+    bot.discord.onResponse = async (channelId) => { if (channelId === id) await page.wait(); };
+    const read = connect(bot, 4 + DAY);
+    await page.reached;
+    drop(bot);
+    await says(bot, 5 + DAY, 'That was not it.', { authorId: USER, channelId: id });
+    const again = connect(bot, 6 + DAY);
+    page.release();
+    await Promise.all([read, again]);
+    await hourly(bot, 7 + 2 * DAY);
+
+    expect(stateIn(bot, id)).toEqual(REOPENED);
+  });
+
+  it('reopens the threads that could be read, and leaves the one that could not', async () => {
+    let other;
+    const { bot, id } = await takenOff({
+      beforeDrop: async (live) => {
+        other = await says(live, 3.5 + DAY, 'How do I import a world file into the app?', { authorId: BEN });
+        await press(live, newestPost(live, other), BEN, 'solve');
+        expect([isSolved(other), isMarked(live, other)]).toEqual([true, true]);
+      }
+    });
+    bot.discord.messages.get(other).marks.delete(BOT);
+    bot.discord.failing[id] = OUTAGE;
+    await connect(bot, 6 + DAY);
+
+    expect([isSolved(id), isSolved(other)]).toEqual([true, false]);
+  });
+
+  it('reopens one of the two threads that share it, when only that one could be read', async () => {
+    const bot = await online();
+    refuseThreads(bot);
+    const question = await says(bot, 1, QUESTION);
+    const inline = newestPost(bot, HELP);
+    for (const id of [question, inline]) {
+      await opensThread(bot, id);
+      await says(bot, 2, 'It says connection refused.', { channelId: id });
+      await press(bot, newestPost(bot, id), USER, 'solve');
+    }
+    expect([isSolved(question), isSolved(inline), isMarked(bot, question)]).toEqual([true, true, true]);
+    drop(bot);
+    bot.discord.messages.get(question).marks.delete(BOT);
+    bot.discord.failing[question] = OUTAGE;
+    await connect(bot, 3);
+    expect([isSolved(question), isSolved(inline)]).toEqual([true, false]);
+    delete bot.discord.failing[question];
+    await hourly(bot, 60);
+
+    expect([isSolved(question), isSolved(inline)]).toEqual([false, false]);
+  });
+
+  it.each([
+    ["the operator's ✅", (bot, id) => bot.handle({ type: 'reaction', channelId: HELP, parentId: null, messageId: id, userId: USER, emoji: CHECK, added: true })],
+    ["the asker's press", (bot, id) => press(bot, newestPost(bot, id), ANNA, 'solve')],
+    ["the operator's ✅ on the saved answer", (bot) => approve(bot)]
+  ])('reopens nothing after %s, which came before the thread could be read', async (_, solves) => {
+    const { bot, id } = await takenOff();
+    bot.discord.failing[id] = OUTAGE;
+    await connect(bot, 5 + DAY);
+    await solves(bot, id);
+    // Set again at once, because a restart forgets the lost one.
+    expect(isMarked(bot, id)).toBe(true);
+    delete bot.discord.failing[id];
+    await hourly(bot, 60 + DAY);
+
+    expect([isSolved(id), savedOf(id).state, isMarked(bot, id)]).toEqual([true, 'in_use', true]);
+  });
+
+  it.each([
+    ['Discord refused to set it again at first', ({ port }) => {
+      const { react } = port;
+      port.react = async () => {
+        port.react = react;
+        throw OUTAGE;
+      };
+    }],
+    ['Discord does not answer for it', ({ reads }) => { reads.fetchMark = async () => { throw OUTAGE; }; }]
+  ])("reopens nothing after the asker's press, also when %s", async (_, breaks) => {
+    const { bot, id } = await takenOff();
+    breaks(bot.discord);
+    bot.discord.failing[id] = OUTAGE;
+    await connect(bot, 5 + DAY);
+    await press(bot, newestPost(bot, id), ANNA, 'solve');
+    delete bot.discord.failing[id];
+    await hourly(bot, 60 + DAY);
+
+    expect([isSolved(id), savedOf(id).state, isMarked(bot, id)]).toEqual([true, 'in_use', true]);
+  });
+
+  it("reopens nothing after the asker's press, also when the question was deleted in the next drop", async () => {
+    const { bot, id } = await takenOff();
+    bot.discord.failing[id] = OUTAGE;
+    await connect(bot, 5 + DAY);
+    await press(bot, newestPost(bot, id), ANNA, 'solve');
+    drop(bot);
+    await removes(bot, id);
+    delete bot.discord.failing[id];
+    await connect(bot, 6 + DAY);
+
+    expect(isSolved(id)).toBe(true);
+  });
+
+  /** Nobody can read the thread at the connect, and Anna or the hourly judgment reopens it before the retry. */
+  const reopenedFirst = async ({ verdicts = [SOLVED] } = {}) => {
+    const { bot, id } = await takenOff({ summary: (n) => verdicts[Math.min(n, verdicts.length) - 1] });
+    bot.discord.failing[id] = OUTAGE;
+    await connect(bot, 5 + DAY);
+    return { bot, id };
+  };
+  /** The operator posts in the thread, and a day later the hourly run judges it while it still can't be read. */
+  const isJudged = async (bot, id, day) => {
+    await says(bot, 6 + day * DAY, 'I will look again.', { authorId: USER, channelId: id });
+    await hourly(bot, 7 + (day + 1) * DAY);
+  };
+
+  it.each([
+    ['the asker reopened its thread', [SOLVED], async (bot, id) => press(bot, newestPost(bot, id), ANNA, 'reopen'), false, 'draft'],
+    ['the hourly judgment reopened its thread', [SOLVED, UNSOLVED], (bot, id) => isJudged(bot, id, 1), false, 'draft'],
+    ['the hourly judgment reopened its thread and solved it again', [SOLVED, UNSOLVED, SOLVED], async (bot, id) => {
+      await isJudged(bot, id, 1);
+      await isJudged(bot, id, 2);
+    }, true, 'in_use']
+  ])('still rejects the saved answer when %s before it could be read', async (_, verdicts, reopens, isSolvedThen, stateThen) => {
+    const { bot, id } = await reopenedFirst({ verdicts });
+    await reopens(bot, id);
+    expect([isSolved(id), stateOf(id)]).toEqual([isSolvedThen, stateThen]);
+    delete bot.discord.failing[id];
+    await hourly(bot, 60 + 3 * DAY);
+    expect(stateIn(bot, id)).toEqual(REOPENED);
+    await hourly(bot, 61 + 4 * DAY);
+
+    expect(stateIn(bot, id)).toEqual(REOPENED);
+  });
+
+  it('rejects nothing when the operator approved the answer after the asker reopened its thread', async () => {
+    const { bot, id } = await reopenedFirst();
+    await press(bot, newestPost(bot, id), ANNA, 'reopen');
+    await approve(bot);
+    const before = [isSolved(id), stateOf(id)];
+    expect(before).toEqual([false, 'in_use, decided']);
+    delete bot.discord.failing[id];
+    await hourly(bot, 60 + DAY);
+
+    expect([isSolved(id), stateOf(id)]).toEqual(before);
+  });
+
+  it("is not one that the bot took off itself, when the asker reopened the thread while #help was read", async () => {
+    const { bot, id } = await savedThread();
+    drop(bot);
+    const page = hold();
+    bot.discord.onRequest = async (channelId) => { if (channelId === HELP) await page.wait(); };
+    const read = connect(bot, 4 + DAY);
+    await page.reached;
+    await press(bot, newestPost(bot, id), ANNA, 'reopen');
+    page.release();
+    await read;
+
+    expect(stateIn(bot, id)).toEqual([false, 'draft', false]);
+  });
+
+  it('waits for the next connect when the hourly run finds it during a drop, which can hide a post of the thread', async () => {
+    const { bot, id } = await savedThread();
+    drop(bot);
+    bot.discord.failing[HELP] = OUTAGE;
+    await connect(bot, 4 + DAY);
+    drop(bot);
+    await says(bot, 5 + DAY, 'That was not it.', { authorId: USER, channelId: id });
+    bot.discord.messages.get(id).marks.delete(BOT);
+    delete bot.discord.failing[HELP];
+    await hourly(bot, 60 + DAY);
+    expect(stateIn(bot, id)).toEqual(KEPT);
+    await connect(bot, 61 + DAY, { isResume: true });
+    await hourly(bot, 120 + DAY);
+    expect(stateIn(bot, id)).toEqual(REOPENED);
+    await hourly(bot, 121 + 2 * DAY);
+
+    expect(stateIn(bot, id)).toEqual(REOPENED);
+  });
+
+  it('still reopens the thread after a judgment that lacked the post', async () => {
+    const { bot, id } = await takenOff();
+    bot.discord.failing[id] = OUTAGE;
+    await connect(bot, 5 + DAY);
+    await says(bot, 6 + DAY, 'I will look again.', { authorId: USER, channelId: id });
+    const { summaries } = bot;
+    await hourly(bot, 7 + 2 * DAY);
+    expect([bot.summaries, ...stateIn(bot, id)]).toEqual([summaries + 1, ...KEPT]);
+    delete bot.discord.failing[id];
+    await hourly(bot, 60 + 2 * DAY);
+
+    expect(stateIn(bot, id)).toEqual(REOPENED);
+  });
+
+  it('reopens the thread an hour later when the core failed on it', async () => {
+    const { bot, id } = await takenOff();
+    const { handle } = bot.core;
+    bot.core.handle = async (event, post) => {
+      if (event.type === 'unmarked') throw new Error('database is locked');
+      return handle(event, post);
+    };
+    await connect(bot, 5 + DAY);
+    bot.core.handle = handle;
+    expect(stateIn(bot, id)).toEqual(KEPT);
+    expect(bot.logs.filter((line) => line.includes('could not'))).toEqual([`Discord bot: could not reopen ${id} after reconnecting (database is locked).`]);
+    await hourly(bot, 60 + DAY);
+
+    expect(stateIn(bot, id)).toEqual(REOPENED);
+  });
+
+  it("reopens nothing after the operator's ✅ on the saved answer that came while the bot asked Discord for the one it lost", async () => {
+    const { bot, id } = await takenOff();
+    const asked = hold();
+    const { fetchMark } = bot.discord.reads;
+    bot.discord.reads.fetchMark = async (message) => {
+      const isThere = await fetchMark(message);
+      await asked.wait();
+      return isThere;
+    };
+    const read = connect(bot, 5 + DAY);
+    await asked.reached;
+    const approval = approve(bot);
+    asked.release();
+    await Promise.all([read, approval]);
+
+    expect(stateIn(bot, id)).toEqual([true, 'in_use, decided', true]);
+  });
+
+  it('is not one that still stands, when Discord does not answer for it', async () => {
+    const { bot, id } = await savedThread();
+    drop(bot);
+    bot.discord.reads.fetchMark = async () => { throw OUTAGE; };
+    await connect(bot, 4 + DAY);
+
+    expect(stateIn(bot, id)).toEqual([true, 'in_use', true]);
+  });
+
+  it('is not one on a message that the read did not reach, when Discord does not answer for it', async () => {
+    const bot = await online();
+    const id = await says(bot, 1, QUESTION);
+    await press(bot, newestPost(bot, id), ANNA, 'solve');
+    chatter(bot, 2, 100);
+    const newest = await says(bot, 5, 'Good morning to all of you.', { authorId: BEN });
+    // The question left the log, and its ✅ still stands.
+    db.prepare('DELETE FROM discord_help_log WHERE message_id = ?').run(id);
+    drop(bot);
+    bot.discord.reads.fetchMark = async () => { throw OUTAGE; };
+    bot.discord.pages.length = 0;
+    await connect(bot, 6);
+
+    expect([loggedIn(HELP), bot.discord.pages.filter((channelId) => channelId === HELP)]).toEqual([[newest], [HELP]]);
+    expect(isSolved(id)).toBe(true);
+  });
+});
+
 describe('a post edited live while a page with its older text is on its way', () => {
   it('keeps its new text when it was logged', async () => {
     const bot = await listening();
@@ -665,6 +970,86 @@ describe('a post that the log never held', () => {
     await connect(bot, 5);
 
     expect(loggedIn(id)).toEqual([first, missed, second]);
+  });
+
+  /** Ben posts in a thread that Anna opened on her question, while the bot is offline and writes the answer that lands in it. */
+  const answeredLate = async () => {
+    const model = hold();
+    const bot = await online({ onAnswer: model.wait });
+    const asked = says(bot, 1, QUESTION);
+    await model.reached;
+    drop(bot);
+    const [{ id }] = bot.discord.in(HELP);
+    time(bot, 2);
+    await opensThread(bot, id);
+    const missed = await says(bot, 3, 'I use port 1234 by the way.', { channelId: id, authorId: BEN });
+    time(bot, 4);
+    model.release();
+    await asked;
+    const answer = newestPost(bot, id);
+    expect(loggedIn(id)).toEqual([answer]);
+    return { bot, id, missed, answer };
+  };
+
+  it.each([['a fresh connect', false], ['a resume', true]])("is logged after %s in a thread where the log holds only the bot's answer, which came after it", async (_, isResume) => {
+    const { bot, id, missed, answer } = await answeredLate();
+    await connect(bot, 5, { isResume });
+
+    expect(loggedIn(id)).toEqual([missed, answer]);
+  });
+
+  it.each([['a fresh connect', false], ['a resume', true]])('stays out of such a thread after %s when it is past the retention period', async (_, isResume) => {
+    const { bot, id, answer } = await answeredLate();
+    const young = await says(bot, 5 + DAY, 'Port 1234.', { channelId: id });
+    await connect(bot, 5 + 181 * DAY - 60, { isResume });
+
+    expect(loggedIn(id)).toEqual([answer, young]);
+  });
+
+  it('stays out of such a thread when it is from before /forget-me', async () => {
+    const { bot, id, answer } = await answeredLate();
+    bot.discord.failing[id] = OUTAGE;
+    await connect(bot, 5);
+    delete bot.discord.failing[id];
+    time(bot, 6);
+    await bot.handle({ type: 'command', name: FORGET_COMMAND, subcommand: null, userId: BEN, isAdmin: false }, { respond: async () => {} });
+    const later = await says(bot, 7, 'Port 1234.', { channelId: id });
+    await hourly(bot, 60);
+
+    expect(loggedIn(id).filter((each) => bot.discord.messages.get(each).author.id !== BOT)).toEqual([later]);
+    expect(loggedIn(id)).toContain(answer);
+  });
+
+  it("is logged in #help when it came after the oldest of the bot's posts, which are all the log holds there", async () => {
+    const models = [hold(), hold()];
+    let answers = 0;
+    const bot = await online({
+      onAnswer: async () => {
+        answers += 1;
+        await models[answers - 1].wait();
+      }
+    });
+    refuseThreads(bot);
+    configure({ enabled: false });
+    await says(bot, 1, 'Nobody logs this one.');
+    configure();
+    models[0].release();
+    const first = await says(bot, 2, QUESTION);
+    const askedToo = says(bot, 3, 'And how do I change the port of the server?', { authorId: BEN });
+    await models[1].reached;
+    const second = loggedIn(HELP).at(-1);
+    drop(bot);
+    const missed = await says(bot, 4, 'It says connection refused.', { authorId: BEN });
+    time(bot, 5);
+    models[1].release();
+    await askedToo;
+    // The questions leave the log, and the answers stay.
+    db.prepare('DELETE FROM discord_help_log WHERE message_id IN (?, ?)').run(first, second);
+    const posts = bot.discord.in(HELP).filter(({ author }) => author.id === BOT).map(({ id }) => id);
+    expect([posts.length, loggedIn(HELP)]).toEqual([2, posts]);
+    await connect(bot, 6);
+
+    expect(loggedIn(HELP)).toEqual([posts[0], second, missed, posts[1]]);
   });
 
   it("is logged in its place, so the operator's missed reply makes a pair with it", async () => {

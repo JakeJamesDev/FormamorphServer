@@ -95,9 +95,10 @@ shares the checkout, the env file, the database and the `settings` table with th
 **What the bot reads after a reconnect:**
 
 - 📥 **Missed posts.** It logs every post since the newest one it had logged from someone else, however many there are. It takes none older than `retentionDays`.
-- 🤖 **Only its own posts logged there.** It starts at the oldest of those.
+- 🤖 **Only its own posts logged there.** In #help it starts at the oldest of those. It takes every post of a thread, because its answer can land after a post it missed.
 - 📭 **Nothing logged there.** It takes every post of a thread, and none of #help.
 - 🗑️ **Deletes and edits.** Only a fresh connect takes these. For them, the bot reads each channel and thread back to its oldest logged post. It also fetches each source of a saved answer whose log row is gone.
+- ✅ **A ✅ of the bot that someone took off.** Only a fresh connect sees it. The bot reopens the thread once that thread is read too, if need be by the hourly run. A person who marks the thread solved before that has the last word, and so has the operator's ✅ or ❌ on the saved answer.
 - 🔁 **A second drop during a read.** One read runs at a time. A fresh connect starts one more read after it. A resume starts none.
 - ⏳ **A failed read.** The channel stays open, and the log names it. When Discord does not list the threads, all of them stay open. The hourly run reads only the open ones again, in full, from where they stood at the connect that opened them.
 

@@ -59,9 +59,16 @@ const DiscordThread = {
   /** The threads whose ✅ from the bot stands on a message, as `get` returns each. */
   markedOn: (messageId) => db.prepare(`SELECT ${COLUMNS} FROM discord_threads WHERE mark_id = ?`).all(messageId).map(parsed),
 
-  /** @returns {string[]} The messages of a channel or thread that the ✅ of a solved thread stands on */
-  marksIn: (channelId) => db.prepare('SELECT mark_id FROM discord_threads WHERE solved = 1 AND mark_channel_id = ?')
-    .all(channelId).map((row) => row.mark_id),
+  /**
+   * The ✅ of each solved thread that stands in a channel or thread. Two threads can share one.
+   *
+   * @param {string} channelId
+   * @returns {{ threadId: string, channelId: string, messageId: string }[]}
+   */
+  marksIn: (channelId) => db.prepare(`
+    SELECT thread_id AS threadId, mark_channel_id AS channelId, mark_id AS messageId FROM discord_threads
+    WHERE solved = 1 AND mark_channel_id = ?
+  `).all(channelId),
 
   /**
    * @param {string} threadId

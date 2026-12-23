@@ -167,17 +167,20 @@ const DiscordHelpLog = {
 
   /**
    * Where each channel or thread with logged messages stands, by Discord id: at its newest one that the bot did not
-   * write, or at the oldest of the bot's when it holds no other. An answer can come after a message the bot missed.
+   * write. An answer can come after a message the bot missed, so a thread with only posts of the bot stands nowhere yet.
+   * #help then stands at the oldest of them, because its history has no start to read from.
    *
-   * @returns {{ channelId: string, momentId: string }[]}
+   * @param {string} helpId - The id of #help
+   * @returns {{ channelId: string, momentId: string|null }[]}
    */
-  moments: () => db.prepare(`
-    SELECT channel_id AS channelId, CAST(COALESCE(MAX(CASE WHEN is_bot THEN NULL ELSE id END), MIN(id)) AS TEXT) AS momentId
+  moments: (helpId) => db.prepare(`
+    SELECT channel_id AS channelId,
+      CAST(COALESCE(MAX(CASE WHEN is_bot THEN NULL ELSE id END), CASE WHEN channel_id = ? THEN MIN(id) END) AS TEXT) AS momentId
     FROM (
       SELECT channel_id, CAST(message_id AS INTEGER) AS id, message_id IN (SELECT message_id FROM discord_replies) AS is_bot
       FROM discord_help_log
     ) GROUP BY channel_id
-  `).all(),
+  `).all(helpId),
 
   /**
    * Every logged message of one channel or thread, oldest first by Discord id.

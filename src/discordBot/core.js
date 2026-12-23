@@ -66,7 +66,8 @@ const NO_EMBEDDER = createQueryEmbedder({ models: {} });
  * - `{ type: 'delete', ids }`
  * - `{ type: 'missing', ids }`: logged messages Catch-up did not find in Discord, so they were deleted while the bot was
  *   away. A ✅ that went with one is not set again
- * - `{ type: 'unmarked', channelId, ids }`: messages Catch-up read in a channel or thread that do not have the bot's own ✅
+ * - `{ type: 'unmarked', threadId, channelId, messageId, rulings }`: Catch-up read the message that holds a solved thread's ✅,
+ *   and the bot's own ✅ was not on it. It can come long after that read, and `rulings` is what `rulingsOf` gave before it
  * - `{ type: 'sources' }`: a full read of Catch-up ended, so look in Discord for the sources of saved answers the log no longer holds
  * - `{ type: 'thread', id, parentId, creatorId, starter, name, archived }`: a thread was created, changed, or read
  *   from Discord; `starter` is the message it was started on, `{ authorId, isBot }`, or null for none
@@ -994,6 +995,12 @@ const createBotCore = ({
     disconnected: () => {
       liveSince = null;
     },
+
+    /** Whether the gateway is live, so the log misses nothing since the last read. */
+    isLive: () => liveSince !== null,
+
+    /** `(threadId)` → how often a person marked the thread solved or the user decided on it, since the start. */
+    rulingsOf: solvedThreads.rulingsOf,
 
     /** Rebuild the note timers from stored rows, at start. */
     restoreNotes: () => notes.restore(),

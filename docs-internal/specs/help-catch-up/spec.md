@@ -105,7 +105,7 @@ One **Catch-up** module owns every read of missed #help history: after a fresh c
 
 - Catch-up takes the Bot core and a source of channel history. It is told of a fresh connect, a resume and each live edit, and it offers the hourly run a way to wait for reads and retry failed channels.
 - It reports what it finds through the events that the core already takes. The core keeps every rule about what a new, edited or deleted post means.
-- The core's event for deleted posts may change its fields. Its meaning stays: these logged posts are gone.
+- The core's old event for a history read is now two: one names the deleted posts, and one names the posts without the bot's ✅. Their meaning stays.
 - The Discord side is an adapter in the gateway: it lists active threads, fetches a channel or thread, pages through its history, fetches one post by its id, and tells "gone" from "failed". The module holds no discord.js objects.
 - The adapter returns fresh data. It must not serve a post, a reaction or a thread state from before the drop out of the discord.js cache, as today.
 
@@ -119,7 +119,7 @@ One **Catch-up** module owns every read of missed #help history: after a fresh c
 Each channel or thread has a **moment**: the point after which an unlogged post counts as missed.
 
 - It is taken at a fresh connect or a resume. It is the newest logged post there **that the bot did not write**.
-- If only bot posts are logged, it is the oldest of those.
+- If only bot posts are logged in #help, it is the oldest of those. A thread with only bot posts counts as "nothing logged", because the bot's answer can land after a player's post that it missed.
 - If nothing is logged, the moment is "nothing logged", which is older than any post.
 - Live posts never move it. A later connect never replaces a moment that is still open.
   - One exception: in #help, a later connect replaces an open "nothing logged". That moment brings back no post, so keeping it would only hide the posts of the next drop.
@@ -136,7 +136,7 @@ Each channel or thread has a **moment**: the point after which an unlogged post 
 - System messages bound a read and are never logged.
 - New posts go to the core oldest first, marked as missed.
 - If a post was edited live while the read ran, Catch-up hands over the text with the later edit time. The older text never reaches the core.
-- Until ticket 03 lands, the adapter builds each event when Catch-up delivers it. discord.js then still shows a live edit in the posts it keeps in its cache, as today. Ticket 03 replaces this with copies and the rule above.
+- A logged post that was edited live during the read gets no second edit from the read, because the core already took the live one.
 
 ### What counts as deleted
 
@@ -152,10 +152,14 @@ Each channel or thread has a **moment**: the point after which an unlogged post 
 
 ### Order and clocks
 
-- After the history of a channel is complete and confirmed, the core gets its news in this order: the thread's state, the deleted posts, the new and edited posts, and then the posts that lost the bot's ✅.
+- After the history of a channel is complete and confirmed, the core gets its news in this order: the thread's state, the deleted posts, and the new and edited posts. The posts that lost the bot's ✅ follow after every channel is read.
   - The thread's state goes first, because the core keeps on the stored thread that a saved answer was erased.
   - The deleted posts go before the new ones, so no new post makes a pair with a deleted question and no AI model reads that question.
-  - The lost marks go last, because a reopening records the newest logged post.
+  - The lost marks go last, because a reopening records the newest logged post of the thread, and the ✅ is often on the question in #help. If the thread of a lost mark could not be read, that mark waits for the retry. Other marks don't wait for it.
+  - A lost mark is handled per thread, because two threads can share one ✅. A thread also counts as not read while a second fresh connect waits.
+  - A person who marks the thread solved in the meantime has the last word. The bot then puts its own ✅ on the message again, so the late lost mark finds it and does nothing. This holds also when the bot can't set or read that ✅. The hourly judgment is not a person.
+  - A lost mark still rejects the saved answer when the thread was reopened another way in the meantime, by the asker or by the hourly judgment. It does nothing when the operator decided on the answer since.
+  - A lost mark found while the gateway is down waits until the read after the next connect, because the thread can have newer posts.
 - If the history fails, the thread's state waits for the retry too. If only the thread's state can't be read, that is logged and the posts are still handled, as today.
 - A deleted post that held the bot's ✅ reopens nothing, as today.
 - Posts are compared by their Discord id, which holds Discord's own time. The time stored in the log is never used for this.
@@ -179,7 +183,7 @@ Each channel or thread has a **moment**: the point after which an unlogged post 
 
 ### Failed channels
 
-- A channel is unread while it has an open moment and no read is running. The hourly run repeats the full read for unread channels only.
+- A channel is unread while it has an open moment and no read is running. The hourly run repeats the full read for unread channels only. Two hourly runs that wait for the same read share one retry.
 - If #help or the list of active threads can't be fetched, every channel stays unread, including threads that the bot does not know yet.
 - If a resume read fails anywhere, the hourly run does one full read of the channels that stayed unread, from the moments at that resume. Moments that were already open stay.
 - One failed channel does not stop the others.
@@ -188,7 +192,7 @@ Each channel or thread has a **moment**: the point after which an unlogged post 
 
 ### Unchanged
 
-- What the core does with each event, and who gets an answer.
+- What the core does with each event, and who gets an answer. One exception: the core ignores the state of a thread that was just deleted, because that state now arrives after the history.
 - The look at each saved answer's source whose log row is gone, after each fresh read.
 - The gateway's live events, commands and posting, except that a live edit is also reported to Catch-up.
 - Settings, tables, columns and the privacy policy text.
@@ -253,7 +257,10 @@ Each channel or thread has a **moment**: the point after which an unlogged post 
 - Finding posts that past gaps already lost. Nothing in the log shows them.
 - Keeping failed channels across a restart.
 - **Known limit:** posts from a switched-off time that are newer than the moment of their channel, or in a thread with nothing logged. They are logged at the next fresh connect, as today. The privacy policy doesn't promise otherwise, and the user accepted this on 2026-12-23.
-- **Known limit:** a thread that was opened offline, when the list of threads failed at the connect and the thread was archived before the hourly retry. Discord lists only active threads, so the bot does not find it until someone posts in it.
+- **Known limit:** a thread that was opened offline and archived before the bot got the list of threads, in the same outage or before the hourly retry. Discord lists only active threads, so the bot does not find it until someone posts in it.
+- **Known limit:** two threads share one ✅ that was removed offline, and a person marks only one of them solved before the lost mark is handled. The ✅ is back for both, so the other thread stays solved.
+- **Known limit:** a lost mark that waited for a retry also covers what the operator posted in the thread since the connect. The bot writes no answer from those posts until the operator posts again or marks the thread solved.
+- **Known limit:** a resume can replay two edits of a post after a read already took the second one. The log holds the first edit for a moment, until the second one is replayed.
 - Telling staff when a channel stays unreadable.
 - Reply delivery in the bot, and the other candidates of the review.
 - The gateway's other jobs: commands, buttons, reactions and posting.

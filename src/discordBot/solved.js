@@ -38,18 +38,15 @@ const buttonsOf = (messageId) => {
 const createSolvedThreads = ({ settings, inHelp, inTurn, threadOf, selfId, saved, log }) => {
   let fetchMark = null;
 
-  /** How often each thread was marked solved, so a removal knows of one that came after it. */
-  const solves = new Map();
-  const solvesOf = (threadId) => solves.get(threadId) ?? 0;
-
-  const setSolved = (threadId, solved) => {
-    if (solved) solves.set(threadId, solvesOf(threadId) + 1);
-    DiscordThread.setSolved(threadId, solved);
-  };
+  /** How often a person marked each thread solved or the user decided on it, so a removal knows of a ruling after it. */
+  const rulings = new Map();
+  const rulingsOf = (threadId) => rulings.get(threadId) ?? 0;
+  const countRuling = (threadId) => rulings.set(threadId, rulingsOf(threadId) + 1);
 
   /** A person marked a thread solved or reopened it, which the saved answer follows. */
   const decide = (threadId, solved, { byUser }) => {
-    setSolved(threadId, solved);
+    if (solved || byUser) countRuling(threadId);
+    DiscordThread.setSolved(threadId, solved);
     if (solved) saved.onSolved(threadId, { byUser });
     else saved.onReopened(threadId, { byUser });
   };
@@ -60,12 +57,16 @@ const createSolvedThreads = ({ settings, inHelp, inTurn, threadOf, selfId, saved
    *
    * @param {string} threadId
    * @param {Function} post - Performs the actions
-   * @param {string|null} [shownOn] - The post whose buttons show the state already
+   * @param {Object} [options]
+   * @param {string|null} [options.shownOn] - The post whose buttons show the state already
+   * @param {boolean} [options.byPerson] - Whether a person just said so. The ✅ of a solved thread is then set again where it
+   *   stands: it can be gone with no news of it yet, and that news must not undo what they said
    */
-  const show = (threadId, post, shownOn = null) => inTurn(`solved:${threadId}`, async () => {
+  const show = (threadId, post, { shownOn = null, byPerson = false } = {}) => inTurn(`solved:${threadId}`, async () => {
     const thread = DiscordThread.get(threadId);
     if (!thread) return [];
     const { solved, archived, markId, markChannelId, buttonPostId } = thread;
+    const isMarkFixed = archived && markChannelId === threadId;
     const actions = [];
     // Discord takes no edit and no reaction in an archived thread.
     if (buttonPostId !== null && buttonPostId !== shownOn && !archived) {
@@ -77,7 +78,10 @@ const createSolvedThreads = ({ settings, inHelp, inTurn, threadOf, selfId, saved
         firstPostId: archived ? null : DiscordHelpLog.oldestIn(threadId)
       });
     }
-    if (!solved && markId !== null && !(archived && markChannelId === threadId)) {
+    if (solved && markId !== null && byPerson && !isMarkFixed) {
+      actions.push({ type: 'mark', threadId, channelId: markChannelId, messageId: markId, firstPostId: null });
+    }
+    if (!solved && markId !== null && !isMarkFixed) {
       actions.push({ type: 'unmark', threadId, channelId: markChannelId, messageId: markId });
     }
     await post(actions);
@@ -99,7 +103,7 @@ const createSolvedThreads = ({ settings, inHelp, inTurn, threadOf, selfId, saved
     decide(thread.threadId, SOLVED_AFTER[action], { byUser: userId === config.userId });
     first = { type: 'updateButtons', components: buttonsOf(messageId) };
     await post([first]);
-    const actions = [first, ...(await show(thread.threadId, post, messageId))];
+    const actions = [first, ...(await show(thread.threadId, post, { shownOn: messageId, byPerson: true }))];
     await saved.writeOwed(thread.threadId, post);
 
     return actions;
@@ -112,7 +116,7 @@ const createSolvedThreads = ({ settings, inHelp, inTurn, threadOf, selfId, saved
     const thread = event.parentId === null ? DiscordThread.get(DiscordThread.ofMessage(event.messageId)) : await threadOf(event);
     if (!thread) return [];
     decide(thread.threadId, true, { byUser: true });
-    const actions = await show(thread.threadId, post);
+    const actions = await show(thread.threadId, post, { byPerson: true });
     await saved.writeOwed(thread.threadId, post);
 
     return actions;
@@ -136,13 +140,13 @@ const createSolvedThreads = ({ settings, inHelp, inTurn, threadOf, selfId, saved
   const onMarkGone = async ({ channelId, messageId }, post) => {
     const actions = [];
     for (const { threadId } of DiscordThread.markedOn(messageId)) {
-      const solvedBefore = solvesOf(threadId);
+      const rulingsBefore = rulingsOf(threadId);
       const isGone = await inTurn(`solved:${threadId}`, async () => {
         const stands = () => DiscordThread.get(threadId)?.markId === messageId;
         if (!stands() || await isMarked({ channelId, messageId }) || !stands()) return false;
         DiscordThread.setMark(threadId, null);
         // A later press or ✅ from the user is the last word. Only the user may take her ✅ off.
-        if (solvesOf(threadId) === solvedBefore) decide(threadId, false, { byUser: true });
+        if (rulingsOf(threadId) === rulingsBefore) decide(threadId, false, { byUser: true });
         return true;
       });
       if (isGone) actions.push(...await show(threadId, post));
@@ -165,16 +169,17 @@ const createSolvedThreads = ({ settings, inHelp, inTurn, threadOf, selfId, saved
     const wasReopened = before.state === 'rejected' && before.reopenedThread;
     // A row younger than the answer was made again.
     const isMarkUnknown = !thread || (thread.markId === null && thread.createdAt > before.createdAt);
+    countRuling(threadId);
     if (isApproval) {
       saved.onApproved(threadId);
-      if (wasReopened) setSolved(threadId, true);
+      if (wasReopened) DiscordThread.setSolved(threadId, true);
     } else {
-      setSolved(threadId, false);
+      DiscordThread.setSolved(threadId, false);
       saved.onRejected(threadId, { reopensThread: wasReopened || thread?.solved === true || (isMarkUnknown && before.state === 'in_use') });
     }
 
     return async (post) => {
-      const shown = thread ? await show(threadId, post) : [];
+      const shown = thread ? await show(threadId, post, { byPerson: true }) : [];
       const place = { threadId, channelId: settings().channelId, messageId: questionOf(threadId) };
       const actions = [
         ...(!isApproval && isMarkUnknown ? [{ type: 'unmark', ...place }] : []),
@@ -189,6 +194,8 @@ const createSolvedThreads = ({ settings, inHelp, inTurn, threadOf, selfId, saved
   return {
     takeStaffDecision,
 
+    rulingsOf,
+
     /** `readMark` is `({ channelId, messageId })` → whether the bot's ✅ is on the message now. */
     connected: (readMark) => {
       fetchMark = readMark;
@@ -198,7 +205,7 @@ const createSolvedThreads = ({ settings, inHelp, inTurn, threadOf, selfId, saved
 
     /** Show what a judgment said: the thread's state, its button and the ✅. */
     judged: async (threadId, solved, post) => {
-      setSolved(threadId, solved);
+      DiscordThread.setSolved(threadId, solved);
       await show(threadId, post);
     },
 
@@ -210,14 +217,20 @@ const createSolvedThreads = ({ settings, inHelp, inTurn, threadOf, selfId, saved
       return event.added ? onUserCheck(event, post) : [];
     },
 
-    /** Messages Catch-up read without the ✅: one that went meanwhile reopens its thread. */
-    onUnmarked: async ({ channelId, ids }, post) => {
-      const unmarked = new Set(ids);
-      const gone = DiscordThread.marksIn(channelId).filter((id) => unmarked.has(id));
-      const actions = [];
-      for (const messageId of gone) actions.push(...await onMarkGone({ channelId, messageId }, post));
+    /**
+     * Catch-up read the message of a solved thread's ✅ without it, so the user took it off. Only a ruling after that
+     * read, which counted `rulings`, stands against it: the asker or a judgment can have reopened the thread since.
+     */
+    onUnmarked: async ({ threadId, channelId, messageId, rulings: rulingsBefore }, post) => {
+      await inTurn(`solved:${threadId}`, async () => {
+        const isThere = await isMarked({ channelId, messageId });
+        const thread = DiscordThread.get(threadId);
+        if (!thread) return;
+        if (!isThere && thread.markId === messageId) DiscordThread.setMark(threadId, null);
+        if (rulingsOf(threadId) === rulingsBefore) decide(threadId, false, { byUser: true });
+      });
 
-      return actions;
+      return show(threadId, post);
     },
 
     /** Deleted messages took their ✅ along, so a solved thread gets one in the next place. */

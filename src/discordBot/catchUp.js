@@ -18,8 +18,9 @@ const oldestFirst = (posts) => [...posts].sort((a, b) => byId(a.id, b.id));
  * and when, and tells the core what it found. The core keeps what each event means. One read runs at a time.
  *
  * Each channel has a moment from a connect until a read brings it in line: the logged post after which one that is not
- * logged was missed, or null when nothing was logged. Posts logged live since, and later connects, do not move it. Only
- * null in #help gives way to a later connect: it counts no post as missed, so a newer moment loses none.
+ * logged was missed, or null when nothing was logged, or only the bot's posts in a thread. Posts logged live since, and
+ * later connects, do not move it. Only null in #help gives way to a later connect: it counts no post as missed, so a
+ * newer moment loses none.
  *
  * Posts are ordered by their Discord ids, which carry Discord's clock. The log's times mix that clock with ours.
  *
@@ -52,7 +53,12 @@ const createCatchUp = ({ core, history, post, settings, now = () => new Date(), 
   /** The newest live edit of each post since the running reads began, by post id: a page can hold an older text. */
   const liveEdits = new Map();
 
+  /** The ✅ of solved threads that a read found gone and the core does not know of yet, by thread id. */
+  const lostMarks = new Map();
+
   const helpChannelId = () => settings().channelId || null;
+
+  const isOpen = (id) => areOthersOpen || moments.has(id);
 
   /**
    * Take the moment of each channel that has none open, and of #help when its open one is null.
@@ -62,12 +68,12 @@ const createCatchUp = ({ core, history, post, settings, now = () => new Date(), 
    */
   const openMoments = (helpId) => {
     const opened = areOthersOpen ? null : new Set();
-    for (const { channelId, momentId } of DiscordHelpLog.moments()) {
-      const isOpen = areOthersOpen || moments.has(channelId);
+    for (const { channelId, momentId } of DiscordHelpLog.moments(helpId)) {
+      const wasOpen = isOpen(channelId);
       const openId = moments.get(channelId) ?? null;
-      const isTaken = !isOpen || (channelId === helpId && openId === null);
+      const isTaken = !wasOpen || (channelId === helpId && openId === null);
       moments.set(channelId, isTaken ? momentId : openId);
-      if (!isOpen) opened.add(channelId);
+      if (!wasOpen) opened.add(channelId);
     }
     areOthersOpen = true;
     return opened;
@@ -166,7 +172,24 @@ const createCatchUp = ({ core, history, post, settings, now = () => new Date(), 
   };
 
   /**
-   * Bring one channel or thread in line with Discord. Nothing goes to the core until its history is complete.
+   * Tell the core of each lost ✅ whose thread is in line, so that the reopening covers the posts the thread got. The
+   * others wait for the read of theirs. While the bot is offline all of them wait, because any thread can get posts.
+   */
+  const giveLostMarks = async () => {
+    for (const [threadId, mark] of lostMarks) {
+      if (isOpen(threadId) || !core.isLive()) continue;
+      try {
+        await core.handle({ type: 'unmarked', ...mark }, post);
+        lostMarks.delete(threadId);
+      } catch (error) {
+        log(`Discord bot: could not reopen ${threadId} after reconnecting (${error.message}).`);
+      }
+    }
+  };
+
+  /**
+   * Bring one channel or thread in line with Discord. Nothing goes to the core until its history is complete. A ✅ that
+   * is gone waits in `lostMarks`: it is often on a question in #help, and its thread is read later.
    *
    * @param {string} id
    * @param {Object|null} listed - The channel, when Discord just listed it
@@ -186,15 +209,19 @@ const createCatchUp = ({ core, history, post, settings, now = () => new Date(), 
     const [oldestId] = [logged[0], afterId].filter(Boolean).sort(byId);
     if (!oldestId) return;
 
+    const marks = DiscordThread.marksIn(id).map((mark) => ({ ...mark, rulings: core.rulingsOf(mark.threadId) }));
     const unseen = new Set(logged);
-    const unmarkedIds = [];
+    const unmarked = new Set();
     const found = [];
     await readBack(channel, oldestId, (each) => {
       unseen.delete(each.id);
       if (each.isSystem) return;
-      if (!each.isMarked) unmarkedIds.push(each.id);
+      if (!each.isMarked) unmarked.add(each.id);
       if (isNew(each.id) || each.edit.editedAt !== null) found.push(each);
     });
+    // One reopened during the read can lack its ✅ because the bot took it off.
+    const isSolved = new Set(DiscordThread.marksIn(id).map(({ threadId }) => threadId));
+    const lost = marks.filter(({ threadId, messageId }) => unmarked.has(messageId) && isSolved.has(threadId));
     // Each one, because a history that was cut short lacks deleted posts and others alike.
     const missing = [...unseen];
     for (const postId of missing) {
@@ -219,8 +246,7 @@ const createCatchUp = ({ core, history, post, settings, now = () => new Date(), 
         await core.handle(messageOf(each));
       }
     }
-    // Last, because a reopening covers the newest logged post.
-    await core.handle({ type: 'unmarked', channelId: id, ids: unmarkedIds }, post);
+    for (const mark of lost) lostMarks.set(mark.threadId, mark);
   };
 
   /**
@@ -236,7 +262,7 @@ const createCatchUp = ({ core, history, post, settings, now = () => new Date(), 
     const ids = new Set(openIds);
     if (areAllOpen) {
       // The log can hold a thread that opened since the connect and is archived by now.
-      const known = [...DiscordHelpLog.moments().map(({ channelId }) => channelId), ...DiscordThread.activeIds()];
+      const known = [...DiscordHelpLog.moments(helpId).map(({ channelId }) => channelId), ...DiscordThread.activeIds()];
       for (const id of [...listed.keys(), ...known]) ids.add(id);
       nameOpen(ids);
     }
@@ -251,6 +277,7 @@ const createCatchUp = ({ core, history, post, settings, now = () => new Date(), 
         logUnread(id, error);
       }
     }
+    await giveLostMarks();
     await core.handle({ type: 'sources' }, post);
     log(`Discord bot: read #help history in full (${count} channels and threads).`);
   };
@@ -296,12 +323,15 @@ const createCatchUp = ({ core, history, post, settings, now = () => new Date(), 
       return readsEnd();
     },
 
-    /** For the hourly run: wait for the reads, then read each channel in full that is still open. */
+    /** For the hourly run: wait for the reads, then read each channel in full that is still open, and give the marks still owed. */
     settle: async () => {
       await readsEnd();
       const helpId = helpChannelId();
       // Another hourly run can have waited too, and started the read first.
-      if (helpId && !reading && (areOthersOpen || moments.size > 0)) run(readFull(helpId));
+      if (helpId && !reading) {
+        if (areOthersOpen || moments.size > 0) run(readFull(helpId));
+        else if (lostMarks.size > 0) run(giveLostMarks());
+      }
       await readsEnd();
     }
   };

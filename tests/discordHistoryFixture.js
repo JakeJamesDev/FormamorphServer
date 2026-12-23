@@ -118,7 +118,8 @@ const makeHistory = () => {
     discord.add({ channelId, authorId: BOT, content, replyTo: messageId, components }).id
   );
   discord.port = {
-    openThread: async ({ messageId, name }) => discord.startThread(messageId, { name }),
+    // A message has at most one thread, and the gateway goes on with the one that is there.
+    openThread: async ({ messageId, name }) => { if (!isThread(messageId)) discord.startThread(messageId, { name }); },
     reply: post,
     send: post,
     edit: async ({ channelId, messageId, content, components }) => { Object.assign(find(channelId, messageId), { content, components }); },
@@ -170,6 +171,7 @@ const online = async (options) => {
   bot.onGiven = async () => {};
   bot.catchUp = createCatchUp({
     core: {
+      ...bot.core,
       handle: async (event, post) => {
         if (event.type === 'message') bot.missed.push(event.id);
         if (event.type === 'message' || event.type === 'edit') bot.given.push(event.content);
