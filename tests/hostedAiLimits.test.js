@@ -31,19 +31,27 @@ const delta = (content) => event({ id: 'c1', choices: [{ delta: { content } }] }
 const DONE = 'data: [DONE]\n\n';
 
 // `script` answers chat calls; `balance` and `usage` answer the provider reads. Each read is kept in `reads`.
+// Like the provider, a usage read answers only the days it asks for; `unready` days in the range fail it whole.
 let script;
 let received;
 let held;
 let balance;
 let usage;
+let unready;
 let reads;
+const usageReply = (from, to) => {
+  if (unready.some((day) => day >= from && day <= to)) return [503, { error: { code: 'service_unavailable' } }];
+  const [status, body] = usage;
+  const byDay = body.byDay?.filter(({ date }) => date >= from && date <= to);
+  return [status, { ...body, byDay }];
+};
 const fake = useFakeUpstream((req, res, entry) => {
   received.push(entry);
   script(req, res, entry);
 }, {
   other: (req, res, url) => {
     reads.push({ path: url.pathname, method: req.method, headers: req.headers, query: Object.fromEntries(url.searchParams) });
-    const [status, body] = url.pathname === '/balance' ? balance : usage;
+    const [status, body] = url.pathname === '/balance' ? balance : usageReply(url.searchParams.get('from'), url.searchParams.get('to'));
     res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(body));
   }
 });
@@ -144,6 +152,7 @@ beforeEach(() => {
   reads = [];
   balance = [200, { usd_balance: '20.00' }];
   usage = [200, { byDay: [] }];
+  unready = [];
   mail = captureTransport();
   setMailTransport(mail);
 });
@@ -339,7 +348,10 @@ describe('the provider daily spend', () => {
 
     expect(stored).toBe(2);
     expect(reads[0].headers.authorization).toBe('Bearer test-upstream-key');
-    expect(reads[0].query).toEqual({ from: '2026-10-28', to: '2026-10-29', group_by: 'day' });
+    expect(reads.map((read) => read.query)).toEqual([
+      { from: '2026-10-28', to: '2026-10-28', group_by: 'day' },
+      { from: '2026-10-29', to: '2026-10-29', group_by: 'day' }
+    ]);
     expect(HostedProviderSpend.between('2026-10-01', '2026-10-31')).toEqual([
       { day: '2026-10-28', provider_micros: 0, recorded_micros: 5, read_at: '2026-10-30T00:30:00.000Z' },
       { day: '2026-10-29', provider_micros: 1500, recorded_micros: 1235, read_at: '2026-10-30T00:30:00.000Z' }
@@ -354,7 +366,7 @@ describe('the provider daily spend', () => {
 
     await recordProviderSpend(new Date('2026-10-30T01:30:00Z'));
 
-    expect(reads).toHaveLength(2);
+    expect(reads.map((read) => read.query.from)).toEqual(['2026-10-28', '2026-10-29', '2026-10-28', '2026-10-29']);
     expect(HostedProviderSpend.between('2026-10-29', '2026-10-29')).toEqual([
       { day: '2026-10-29', provider_micros: 3000, recorded_micros: 40, read_at: '2026-10-30T01:30:00.000Z' }
     ]);
@@ -367,7 +379,7 @@ describe('the provider daily spend', () => {
     const stored = await recordProviderSpend(new Date('2026-10-30T00:30:00Z'));
 
     expect(stored).toBe(3);
-    expect(reads[0].query).toMatchObject({ from: '2026-10-27', to: '2026-10-29' });
+    expect(reads.map((read) => read.query.from)).toEqual(['2026-10-27', '2026-10-28', '2026-10-29']);
     expect(HostedProviderSpend.between('2026-10-27', '2026-10-29').map((row) => [row.day, row.provider_micros])).toEqual([
       ['2026-10-27', 250_000], ['2026-10-28', 0], ['2026-10-29', 1_000_000]
     ]);
@@ -376,12 +388,43 @@ describe('the provider daily spend', () => {
   it('stores nothing from a failed or malformed reply', async () => {
     usage = [500, {}];
     const failed = await recordProviderSpend(new Date('2026-10-30T00:30:00Z'));
-    usage = [200, { byDay: [{ date: '2026-10-29', netCostUsd: null }] }];
+    usage = [200, { byDay: [{ date: '2026-10-28', netCostUsd: null }, { date: '2026-10-29', netCostUsd: null }] }];
     const malformed = await recordProviderSpend(new Date('2026-10-30T00:30:00Z'));
 
     expect(failed).toBe(0);
     expect(malformed).toBe(0);
-    expect(HostedProviderSpend.lastDay()).toBeNull();
+    expect(HostedProviderSpend.between('2026-10-01', '2026-10-31')).toEqual([]);
+  });
+
+  it('stores the days the provider answers when others fail, and fills the gap once they answer', async () => {
+    HostedProviderSpend.record({ day: '2026-10-25', providerMicros: 7, recordedMicros: 7, readAt: '2026-10-26T00:30:00.000Z' });
+    usage = [200, { byDay: ['26', '27', '28', '29'].map((day) => ({ date: `2026-10-${day}`, netCostUsd: 1 })) }];
+    const stored = () => HostedProviderSpend.between('2026-10-26', '2026-10-31').map((row) => row.day);
+
+    unready = ['2026-10-27'];
+    const partial = await recordProviderSpend(new Date('2026-10-30T00:30:00Z'));
+    const withGap = stored();
+    unready = [];
+    // A day on, the gap is older than the two days every run reads again.
+    await recordProviderSpend(new Date('2026-10-31T00:30:00Z'));
+
+    expect(partial).toBe(3);
+    expect(withGap).toEqual(['2026-10-26', '2026-10-28', '2026-10-29']);
+    expect(stored()).toEqual(['2026-10-26', '2026-10-27', '2026-10-28', '2026-10-29', '2026-10-30']);
+  });
+
+  it('stores no zero for a day the provider has no figure for, and keeps the stored one', async () => {
+    HostedProviderSpend.record({ day: '2026-10-28', providerMicros: 7, recordedMicros: 7, readAt: '2026-10-29T00:30:00.000Z' });
+    const missingRollupDays = ['2026-10-28', '2026-10-29'];
+    usage = [200, { byDay: [], source: { missingRollupDays } }];
+    const empty = await recordProviderSpend(new Date('2026-10-30T00:30:00Z'));
+    const kept = HostedProviderSpend.between('2026-10-28', '2026-10-29').map((row) => [row.day, row.provider_micros]);
+    usage = [200, { byDay: [{ date: '2026-10-29', netCostUsd: 1 }], source: { missingRollupDays } }];
+    const live = await recordProviderSpend(new Date('2026-10-30T01:30:00Z'));
+
+    expect(empty).toBe(0);
+    expect(kept).toEqual([['2026-10-28', 7]]);
+    expect(live).toBe(1);
   });
 });
 

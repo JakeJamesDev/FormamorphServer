@@ -66,9 +66,32 @@ const daysBetween = (fromDay, toDay) => {
   return days;
 };
 
+/** The provider's spend on one UTC day, in micro-dollars. Throws when it has no figure for the day. */
+const readDaySpend = async (day) => {
+  const url = new URL(usageUrl());
+  url.searchParams.set('from', day);
+  url.searchParams.set('to', day);
+  url.searchParams.set('group_by', 'day');
+  const response = await fetch(url, { headers: { Authorization: `Bearer ${upstreamKey()}` } });
+  if (!response.ok) throw new Error(`The usage read answered ${response.status}`);
+  const reply = await response.json();
+  if (!Array.isArray(reply?.byDay)) throw new Error('The usage reply has no byDay');
+  // An empty day is a real zero only when its figures are in.
+  if (!reply.byDay.length && reply.source?.missingRollupDays?.includes(day)) throw new Error('The usage reply has no figure yet');
+
+  const dollars = reply.byDay.reduce((sum, entry) => {
+    if (typeof entry?.date !== 'string' || typeof entry.netCostUsd !== 'number') throw new Error('A usage day is malformed');
+    return entry.date.slice(0, 10) === day ? sum + entry.netCostUsd : sum;
+  }, 0);
+  return Math.round(dollars * MICROS_PER_DOLLAR);
+};
+
 /**
- * Store the provider's spend for every complete UTC day since the last stored one, and the last two again,
- * beside the day's recorded sum. With nothing stored, it reads the last two.
+ * Store the provider's spend for every complete UTC day missing since the first stored one, and the last two
+ * again, beside the day's recorded sum. With nothing stored, it reads the last two.
+ *
+ * One request per day: the provider fails a whole range when one day in it is not ready. A day that fails
+ * keeps what is stored, and the next run asks for it again.
  *
  * Never throws: this runs on a timer nobody is watching.
  *
@@ -81,39 +104,24 @@ const recordProviderSpend = async (now = new Date()) => {
 
     const yesterday = utcDay(new Date(now.getTime() - DAY_MS));
     const reread = utcDay(new Date(now.getTime() - REREAD_DAYS * DAY_MS));
-    const last = HostedProviderSpend.lastDay();
-    const after = last ? utcDay(new Date(Date.parse(last) + DAY_MS)) : reread;
-    const from = after < reread ? after : reread;
+    const stored = HostedProviderSpend.days();
+    const have = new Set(stored);
+    const from = stored.length && stored[0] < reread ? stored[0] : reread;
+    const days = daysBetween(from, yesterday).filter((day) => day >= reread || !have.has(day));
 
-    const url = new URL(usageUrl());
-    url.searchParams.set('from', from);
-    url.searchParams.set('to', yesterday);
-    url.searchParams.set('group_by', 'day');
-    const response = await fetch(url, { headers: { Authorization: `Bearer ${upstreamKey()}` } });
-    if (!response.ok) throw new Error(`The usage read answered ${response.status}`);
-    const reply = await response.json();
-    if (!Array.isArray(reply?.byDay)) throw new Error('The usage reply has no byDay');
-
-    // A day the reply leaves out had no spend.
-    const spent = new Map();
-    for (const entry of reply.byDay) {
-      if (typeof entry?.date !== 'string' || typeof entry.netCostUsd !== 'number') throw new Error('A usage day is malformed');
-      const day = entry.date.slice(0, 10);
-      spent.set(day, (spent.get(day) || 0) + entry.netCostUsd);
-    }
-
-    const days = daysBetween(from, yesterday);
     const readAt = now.toISOString();
+    const failures = [];
     for (const day of days) {
-      HostedProviderSpend.record({
-        day,
-        providerMicros: Math.round((spent.get(day) || 0) * MICROS_PER_DOLLAR),
-        recordedMicros: daySpend(day),
-        readAt
-      });
+      try {
+        const providerMicros = await readDaySpend(day);
+        HostedProviderSpend.record({ day, providerMicros, recordedMicros: daySpend(day), readAt });
+      } catch (error) {
+        failures.push(`${day}: ${error.message}`);
+      }
     }
+    if (failures.length) console.error('Provider spend read failed:', failures.join('; '));
 
-    return days.length;
+    return days.length - failures.length;
   } catch (error) {
     console.error('Provider spend read failed:', error.message);
     return 0;

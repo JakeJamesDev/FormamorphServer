@@ -29,8 +29,8 @@ const HostedProviderSpend = {
     .prepare('SELECT * FROM hosted_provider_spend WHERE day >= ? AND day <= ? ORDER BY day')
     .all(fromDay, toDay),
 
-  /** The newest stored day, or null. */
-  lastDay: () => db.prepare('SELECT MAX(day) AS day FROM hosted_provider_spend').get().day || null
+  /** Every stored day, oldest first. */
+  days: () => db.prepare('SELECT day FROM hosted_provider_spend ORDER BY day').pluck().all()
 };
 
 module.exports = HostedProviderSpend;
