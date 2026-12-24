@@ -1,4 +1,4 @@
-**Last updated: 22 December 2026**
+**Last updated: 23 December 2026**
 
 This policy says what Formamorph stores about you, why, for how long, and who else handles it. It covers the community server: accounts, published worlds, comments, likes, follows, and feedback. It also covers a daily send that counts active installs, and Formamorph AI, if you choose to use it. It covers the help bot in our Discord server too. The game runs on your device. Unless you use Formamorph AI, nothing about a playthrough reaches us.
 
@@ -88,11 +88,15 @@ The kind has one purpose: **to detect abuse**. It lets staff see when a listing'
 
 The VPN and hosting lists come from [X4BNet lists_vpn](https://github.com/X4BNet/lists_vpn), built from IP address data by [IPLocate.io](https://www.iplocate.io) under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The Tor list comes from the Tor Project.
 
-## Counting the Formamorph AI offer
+## Counting setup steps and offers
 
-When the app shows you the Formamorph AI offer, it adds one to a **daily total** for each step you reach: the offer was shown, you opened the levels, you chose Patreon, or you finished the checklist. The total is a number per step per day.
+The app adds one to a **daily total** for some of the steps you reach. Each step counts once per device. The total is a number per step per day. These steps count:
 
-**We store no address, no Install id, and no account with it.** Nothing in a total says who you are. We use the totals to learn whether the offer works.
+- **First-time setup:** setup opened, you chose to download an AI model, to decide later, to play on the Demo AI or to wait for your model, and you started Emberwatch or went to browse worlds.
+- **The Semantic Model, in setup and in the notice on the main menu:** the notice was shown, you kept the model or turned it off, or its download failed.
+- **The Formamorph AI offer:** the offer was shown, you opened the levels, you chose Patreon, or you finished the checklist.
+
+**We store no address, no Install id, and no account with it.** We also don't store which model you chose or which world you play. Nothing in a total says who you are. We use the totals to learn where new players stop and whether the offer works.
 
 ## Counting active installs
 
@@ -209,6 +213,7 @@ Your worlds, saves, and settings stay in your own browser or on your own disk. T
 - **Records and refusal totals of Formamorph AI calls:** 30 days. We keep no text from your play.
 - **Daily records of active installs:** until the month closes.
 - **Totals of active installs:** kept, with no end date.
+- **Totals of setup steps and offers:** kept, with no end date.
 - **The Discord bot's log, notes, replies, ratings, and their records:** 180 days.
 - **What the operator posts in #help, with the messages that are paired with it:** kept, with no end date. `/forget-me` removes your messages from the pairs.
 - **Answers saved from #help threads, with the list of the messages they came from, who wrote them, and who started the thread:** kept with no end date while the bot uses them and the operator's messages helped to write them. Every other one goes 180 days after it was written or after the bot stopped using it, whichever is later. A deleted message or `/forget-me` removes them sooner.

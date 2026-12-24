@@ -1703,6 +1703,9 @@ Setup steps are reported apart from the offer:
 
 Deploy the server before a client sends a new name: an unknown name gets `400`.
 
+Before the first client that sends setup steps ships, publish the policy that names them. Read the dry run of
+`npm run publish-policy` first, then run `npm run publish-policy -- --write`. It needs no re-accept.
+
 ## Telemetry Summary
 
 `npm run --silent summary -- --kind <kind>` prints one **Summary** as JSON on standard output and exits. Scheduled tasks on the owner's machine run it over SSH and write a report from it.
