@@ -2036,6 +2036,14 @@ The scheduled task in the Claude desktop app, weekly on Monday at 06:00 local, b
 
 ## Deploy log
 
+- **2026-12-24** — `99c0c29`: provider spend is read one day at a time, so a day that is not ready no longer blocks the
+  others. The first run stored 2026-12-15 to 2026-12-20. Later days follow when the provider has them. Also ships the
+  Discord bot's Catch-up, the end of unused reset links on account changes, and the setup step totals. The Privacy
+  Policy with the setup step counts is published as `acceptance_version=9`, no re-accept, and the public route serves
+  the 23 December text. No schema step, no new env key, no backup taken.
+  6,215 of 6,216 tests passed in 47 s (49 s wall). The red one is the policy date in `bootSchema.test.js`, which still
+  expects 22 December. Both units active, `NRestarts=0`, and the bot connected.
+
 - **2026-12-23** — `807185f`: a protected route answers 401 only for a bad sign-in, and a server fault answers 500. The
   server also refuses to start without `JWT_SECRET`, which was already set. No schema step, no policy change, no new env
   key, no backup taken. 6,080 tests in 61 s (66 s wall). Both units active, `NRestarts=0`, no 5xx or error in the
