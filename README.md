@@ -476,18 +476,18 @@ through `PUT /api/settings/hosted_ai`, which is admin-only. The setting's `tiers
 A grant is its own spend subject, so its spend sums by grant id and never moves to a pledge. Grants and
 warning acknowledgments go with the account on erasure; the usage rows stay.
 
-### Offer funnel totals
+### Offer and setup totals
 
-Anonymous per-day counts of how far players get through the Formamorph AI offer. The table `funnel_totals`
+Anonymous per-day counts of how far players get through the Formamorph AI offer and first-time setup. The table `funnel_totals`
 holds a UTC day, a step and a count, and nothing else: no address, Install id or account.
 
 | Route | Who | What |
 |---|---|---|
-| `POST /api/funnel/:step` | public | Add one to today's total. `:step` is `<source>_<step>` or a v3.6.2 legacy name, else `400`. Sources: `setup`, `demo`, `engine`, `notice`, `locked`. Steps: `offer_shown` (`setup`, `demo`, `engine`), `see_levels` (all), `patreon_click` and `checklist_finished` (all). Legacy: `offer_shown`, `see_levels`, `patreon_click`, `checklist_finished`. Answers `204`. |
-| `GET /api/funnel` | admin | `{ data: { days } }`, newest day first. Each day is `{ day, steps }`, with every accepted step present and `0` for a step not yet counted. |
+| `POST /api/funnel/:step` | public | Add one to today's total. `:step` is `<source>_<step>` or a v3.6.2 legacy name, else `400`. Sources: `setup`, `demo`, `engine`, `notice`, `locked`. Steps: `offer_shown` (`setup`, `demo`, `engine`), `see_levels` (all), `patreon_click` and `checklist_finished` (all). Legacy: `offer_shown`, `see_levels`, `patreon_click`, `checklist_finished`. A setup step's name also counts ([names](docs-internal/server.md#offer-and-setup-totals)). Answers `204`. |
+| `GET /api/funnel` | admin | `{ data: { days } }`, newest day first. Each day is `{ day, steps }`, with every offer step present and `0` for a step not yet counted. Setup steps are not listed. |
 
 The POST has its own limiter: 30 per minute per address, kept in memory (`config/funnel.js`). The privacy
-policy names these totals; the change needs no re-acceptance.
+policy names the offer totals; the change needs no re-acceptance.
 
 ### Active installs
 

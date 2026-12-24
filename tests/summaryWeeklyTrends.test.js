@@ -184,6 +184,45 @@ describe('the offer funnel', () => {
   });
 });
 
+describe('the setup steps', () => {
+  const count = (week, source, step) => week.steps.find((row) => row.source === source && row.step === step).count;
+
+  it('counts each step and source per week, apart from the offer', () => {
+    funnel('2026-11-20', 'web_setup_play', 2);
+    funnel('2026-11-27', 'desktop_setup_demo_now', 4);
+    funnel('2026-11-27', 'offer_shown', 1);
+    funnel(TODAY, 'desktop_setup_demo_now', 50);
+
+    const { funnel: offer, setupSteps } = weekly();
+
+    expect(setupSteps.week).toMatchObject({ from: '2026-11-27', to: END, recordedFrom: '2026-11-27' });
+    expect(setupSteps.week.steps).toHaveLength(16);
+    expect(count(setupSteps.week, 'desktop_setup', 'demo_now')).toBe(4);
+    expect(count(setupSteps.weekBefore, 'web_setup', 'play')).toBe(2);
+    expect(offer.week.steps).toHaveLength(22);
+  });
+
+  it('is not measured before the first setup step, although offer steps are older', () => {
+    funnel('2026-11-20', 'offer_shown');
+    funnel('2026-11-30', 'web_setup_shown');
+
+    const { setupSteps } = weekly();
+
+    expect(setupSteps.week.recordedFrom).toBe('2026-11-30');
+    expect(setupSteps.weekBefore).toBeNull();
+  });
+
+  it('does not make the offer read as measured before its own first step', () => {
+    funnel('2026-11-20', 'web_setup_shown');
+    funnel('2026-11-30', 'offer_shown');
+
+    const { funnel: offer } = weekly();
+
+    expect(offer.week.recordedFrom).toBe('2026-11-30');
+    expect(offer.weekBefore).toBeNull();
+  });
+});
+
 describe('Formamorph AI per Tier', () => {
   it('sums spend, turns, and accounts under each row’s Tier, inside each week only', () => {
     calls('2026-11-19', 5, { cost_micros: 999 });

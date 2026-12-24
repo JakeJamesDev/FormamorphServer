@@ -5,7 +5,7 @@ const FunnelTotal = require('../models/FunnelTotal');
 const ActiveInstall = require('../models/ActiveInstall');
 const Setting = require('../models/Setting');
 const { HOSTED_AI, MICROS_PER_DOLLAR, TIER_KEYS } = require('../config/hostedAi');
-const { FUNNEL_STEPS } = require('../config/funnel');
+const { FUNNEL_STEPS, SETUP_STEPS } = require('../config/funnel');
 const { DAY_MS, utcDay } = require('../config/time');
 const { weekStart, resetAt } = require('./hostedMeter');
 const { entitlement } = require('./hostedState');
@@ -221,7 +221,8 @@ const buildUsageReport = (days, now = new Date()) => {
   const installDays = ActiveInstall.daysSince(span.from < dayNames[0] ? span.from : dayNames[0]);
   const dayList = dayRows(dayNames, usage.days, installDays);
   const { promptTokens, cachedTokens, ...totals } = usage.totals;
-  const offer = FunnelTotal.sumsSince(dayNames[0]);
+  const stepSums = FunnelTotal.sumsSince(dayNames[0]);
+  const stepRows = (names) => names.map((step) => ({ step, count: stepSums.get(step) || 0 }));
 
   return {
     since,
@@ -247,7 +248,8 @@ const buildUsageReport = (days, now = new Date()) => {
     })),
     reservations: reservationRows(usage.reservations),
     clients: usage.clients,
-    offer: FUNNEL_STEPS.map((step) => ({ step, count: offer.get(step) || 0 })),
+    offer: stepRows(FUNNEL_STEPS),
+    setupSteps: stepRows(SETUP_STEPS),
     refusals: {
       days: HostedRefusal.days(dayNames[0]),
       tiers: HostedRefusal.tiers(dayNames[0]),

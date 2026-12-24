@@ -1,14 +1,14 @@
 const db = require('../config/db');
 
 /**
- * Anonymous per-day totals for each step of the Formamorph AI offer: a row is a day, a step and a count.
+ * Anonymous per-day totals for each offer and setup step: a row is a day, a step and a count.
  */
 const FunnelTotal = {
   /**
    * Add one to a step's total for a day.
    *
    * @param {string} day - 'YYYY-MM-DD', UTC
-   * @param {string} step - One of `FUNNEL_STEPS`
+   * @param {string} step - One of `FUNNEL_STEPS` or `SETUP_STEPS`
    */
   increment: (day, step) => {
     db.prepare(`
@@ -45,11 +45,13 @@ const FunnelTotal = {
   `).all(from, to).map((row) => [row.step, row.count])),
 
   /**
-   * The earliest day with a stored total.
+   * The earliest day with a stored total for any of these steps.
    *
+   * @param {string[]} steps
    * @returns {string|null} 'YYYY-MM-DD', UTC, or null with none
    */
-  firstDay: () => db.prepare('SELECT MIN(day) AS day FROM funnel_totals').get().day
+  firstDay: (steps) => db.prepare(`SELECT MIN(day) AS day FROM funnel_totals WHERE step IN (${steps.map(() => '?').join(', ')})`)
+    .get(...steps).day
 };
 
 module.exports = FunnelTotal;

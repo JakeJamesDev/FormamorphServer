@@ -121,6 +121,7 @@ describe('npm run summary', () => {
       tierChanges: { week: null, weekBefore: null },
       canceledSupporters: null,
       pendingCancels: null,
+      setupSteps: { week: null, weekBefore: null },
       supporters: { week: null, weekBefore: null },
       history: Array(12).fill(null),
       pledgeEvents: {

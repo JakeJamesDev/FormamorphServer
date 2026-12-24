@@ -1,10 +1,10 @@
-/** The trend sections of the `weekly` Summary: active installs, Builds, the offer funnel, and Formamorph AI per Tier. */
+/** The trend sections of the `weekly` Summary: active installs, Builds, the offer funnel, the setup steps, and Formamorph AI per Tier. */
 
 const ActiveInstall = require('../models/ActiveInstall');
 const FunnelTotal = require('../models/FunnelTotal');
 const HostedUsageReport = require('../models/HostedUsageReport');
 const { TIER_KEYS } = require('../config/hostedAi');
-const { FUNNEL_STEP_PARTS } = require('../config/funnel');
+const { FUNNEL_STEP_PARTS, SETUP_STEP_PARTS } = require('../config/funnel');
 const { SUMMARY_MONTHS } = require('../config/summary');
 const { shiftDay, dayStart, daysIn, recordedFromIn, monthEnd, meanOf } = require('./summaryPeriods');
 const { buildDayReader, installReader, retentionReader } = require('./summaryReaders');
@@ -54,16 +54,20 @@ const buildWeek = (range, read) => {
     .sort((a, b) => b.meanDaily - a.meanDaily || a.platform.localeCompare(b.platform) || a.version.localeCompare(b.version));
 };
 
-/** Each funnel step's count in the week, or null for a week before the first stored funnel day. */
-const funnelWeek = ({ from, to }, firstDay) => {
-  const recordedFrom = recordedFromIn({ from, to }, firstDay);
-  if (!recordedFrom) return null;
+/** Reads a week's count for each of these steps, or null for a week before the first stored day of any of them. */
+const stepWeek = (parts) => {
+  const firstDay = FunnelTotal.firstDay(parts.map(({ name }) => name));
 
-  const counts = FunnelTotal.sumsBetween(recordedFrom, to);
+  return ({ from, to }) => {
+    const recordedFrom = recordedFromIn({ from, to }, firstDay);
+    if (!recordedFrom) return null;
 
-  return {
-    from, to, recordedFrom,
-    steps: FUNNEL_STEP_PARTS.map(({ name, source, step }) => ({ source, step, count: counts.get(name) || 0 }))
+    const counts = FunnelTotal.sumsBetween(recordedFrom, to);
+
+    return {
+      from, to, recordedFrom,
+      steps: parts.map(({ name, source, step }) => ({ source, step, count: counts.get(name) || 0 }))
+    };
   };
 };
 
@@ -86,19 +90,19 @@ const usageWeek = ({ from, to }, pastRetention) => {
 /**
  * @param {{ week: Object, weekBefore: Object }} weeks - Each `{ from, to }`
  * @param {Date} now - The clock
- * @returns {{ activeInstalls: Object, builds: Object, funnel: Object, hostedAi: Object }}
+ * @returns {{ activeInstalls: Object, builds: Object, funnel: Object, setupSteps: Object, hostedAi: Object }}
  */
 const trendSections = ({ week, weekBefore }, now) => {
   const installs = installReader(weekBefore.from, week.to);
   const builds = buildDayReader(weekBefore.from, week.to);
-  const funnelFirstDay = FunnelTotal.firstDay();
   const pastRetention = retentionReader(now);
   const both = (read) => ({ week: read(week), weekBefore: read(weekBefore) });
 
   return {
     activeInstalls: { ...both((range) => installWeek(range, installs)), months: monthRows(week.to) },
     builds: both((range) => buildWeek(range, builds)),
-    funnel: both((range) => funnelWeek(range, funnelFirstDay)),
+    funnel: both(stepWeek(FUNNEL_STEP_PARTS)),
+    setupSteps: both(stepWeek(SETUP_STEP_PARTS)),
     hostedAi: both((range) => usageWeek(range, pastRetention))
   };
 };

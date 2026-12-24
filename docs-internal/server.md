@@ -1681,6 +1681,28 @@ language, English included.
   with no author and no note. Flags the account made stay with no flagger.
 - The full contract is in Translation Corrections ticket 05, under "Landed".
 
+## Offer and setup totals
+
+`POST /api/funnel/:step` adds one to a day's count of a step. The names are fixed in `src/config/funnel.js`, and
+the README lists the offer's. A setup step's name is `<source>_<step>`:
+
+| Source | Steps |
+|---|---|
+| `desktop_setup` | `shown`, `download`, `later`, `demo_now`, `wait`, `play`, `browse` |
+| `web_setup` (the one-step setup on the web and Android) | `shown`, `play`, `browse` |
+| `semantic_setup` | `turned_off`, `failed` |
+| `semantic_notice` | `shown`, `turned_off`, `kept`, `failed` |
+
+Setup steps are reported apart from the offer:
+
+| Where | Offer | Setup |
+|---|---|---|
+| Usage report | `offer` | `setupSteps`: `{ step, count }` for every setup step, in the same range |
+| Weekly Summary | `funnel` | `setupSteps` |
+| `GET /api/funnel` | `days` | Not listed |
+
+Deploy the server before a client sends a new name: an unknown name gets `400`.
+
 ## Telemetry Summary
 
 `npm run --silent summary -- --kind <kind>` prints one **Summary** as JSON on standard output and exits. Scheduled tasks on the owner's machine run it over SSH and write a report from it.
@@ -1808,13 +1830,14 @@ The 7 days that end on the end day (`week`) against the 7 before (`weekBefore`).
 | `tierChanges` | The net Tier changes (below) |
 | `activeInstalls` | `from`, `to`, each day's `activeInstalls`, and `meanDaily` over the measured days |
 | `builds` | `{ platform, version, meanDaily }`: mean daily installs over the week's measured days |
-| `funnel` | `from`, `to`, `recordedFrom`, and `steps`: `{ source, step, count }` for every funnel step. A legacy step has a null `source`. |
+| `funnel` | `from`, `to`, `recordedFrom`, and `steps`: `{ source, step, count }` for every offer step. A legacy step has a null `source`. |
+| `setupSteps` | The same parts for every setup step. `source` is `desktop_setup`, `web_setup`, `semantic_setup`, or `semantic_notice`. |
 | `hostedAi` | `from`, `to`, and `tiers`: `{ tier, costMicros, turns, accounts }` for each Tier, under the Tier on each call's row |
 
 `activeInstalls.months` lists `{ month, through, activeInstalls }`: the end day's month and every stored earlier month, newest first, at most 12 (`SUMMARY_MONTHS`). The end day's month counts up to the end day (`through`).
 
 - 0️⃣ **Empty.** Installs and Builds are null before counting began. A closed month that holds days after the end day is null, because it keeps one total.
-- 🪜 **Funnel.** A week before the first stored funnel day is null. There is no conversion ratio: the totals count events.
+- 🪜 **Funnel.** A week before the first stored offer step is null in `funnel`. `setupSteps` has its own first day, from its own steps. There is no conversion ratio: the totals count events.
 - 💸 **Per-Tier use.** A week with any day past the usage retention cutoff is null, never a partial sum.
 - 🚨 **Callout.** `cancellations_rise`: the week's `canceled` count is more than twice the week before, with at least 3. `value` is the count, `limit` twice the earlier count. It is raised only when the earlier week is recorded from its first day.
 - 🚨 **Pledge event Callouts.** `cancel_requests_rise` and `declined_charges_rise`: the week's `cancelRequests` or `declinedCharges` is more than twice the week before, with at least 3 (`cancelRequestsRise` and `declinedChargesRise` in `CALLOUT_LIMITS`). `value` is the count, `limit` twice the earlier count. Neither is raised when either week is null. A week the last read covers only in part still compares: a missing tail only undercounts.
@@ -1959,7 +1982,7 @@ The scheduled task in the Claude desktop app, weekly on Monday at 06:00 local, b
 >
 > Write a short weekly trends report for the owner:
 > 1. The Callouts first, one line each: what it means, its `value`, and its `limit`.
-> 2. A trend table, this week against the week before: supporters, mean daily installs, installs per Build, each funnel step per source, and Formamorph AI spend, turns, and accounts per Tier. Add the monthly installs below it. A null figure is not measured; never read it as zero. Say when a week or the current month is partial. Compute no conversion ratio between funnel steps.
+> 2. A trend table, this week against the week before: supporters, mean daily installs, installs per Build, each funnel step per source, each setup step per source in a table of its own, and Formamorph AI spend, turns, and accounts per Tier. Add the monthly installs below it. A null figure is not measured; never read it as zero. Say when a week or the current month is partial. Compute no conversion ratio between funnel steps.
 > 3. The Tier change counts for both weeks.
 > 4. The canceled supporters beside the baseline. With fewer than 5 canceled supporters, say that they are case notes and not statistics.
 > 5. At most three things to look at.

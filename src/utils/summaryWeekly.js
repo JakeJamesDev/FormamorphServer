@@ -80,7 +80,7 @@ const cancelRequestMonths = (endDay) => Array.from({ length: SUMMARY_MONTHS }, (
  * @returns {{ callouts: Object[], tierChanges: { week: Object|null, weekBefore: Object|null },
  *   supporters: { week: Object|null, weekBefore: Object|null }, history: Array<Object|null>,
  *   pledgeEvents: { week: Object|null, weekBefore: Object|null, months: Object[] },
- *   activeInstalls: Object, builds: Object, funnel: Object, hostedAi: Object, canceledSupporters: Object|null,
+ *   activeInstalls: Object, builds: Object, funnel: Object, setupSteps: Object, hostedAi: Object, canceledSupporters: Object|null,
  *   pendingCancels: Object|null }}
  */
 const weeklySections = (endDay, now) => {

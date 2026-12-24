@@ -6,6 +6,15 @@ import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { FUNNEL_STEPS, FUNNEL_LIMIT } = require('../src/config/funnel');
 
+// The names on the wire, spelled out: clients send exactly these.
+const SETUP_NAMES = [
+  'desktop_setup_shown', 'desktop_setup_download', 'desktop_setup_later', 'desktop_setup_demo_now',
+  'desktop_setup_wait', 'desktop_setup_play', 'desktop_setup_browse',
+  'web_setup_shown', 'web_setup_play', 'web_setup_browse',
+  'semantic_setup_turned_off', 'semantic_setup_failed',
+  'semantic_notice_shown', 'semantic_notice_turned_off', 'semantic_notice_kept', 'semantic_notice_failed'
+];
+
 const today = () => new Date().toISOString().slice(0, 10);
 const send = (step) => fromItsOwnAddress(request(app).post(`/api/funnel/${step}`));
 
@@ -38,6 +47,20 @@ describe('POST /api/funnel/:step', () => {
 
     const stored = db.prepare('SELECT step, count FROM funnel_totals ORDER BY step').all();
     expect(stored).toEqual(pairs.slice().sort().map((step) => ({ step, count: 1 })));
+  });
+
+  it('accepts and counts every setup step', async () => {
+    for (const step of SETUP_NAMES) expect((await send(step)).status).toBe(204);
+
+    const stored = db.prepare('SELECT step, count FROM funnel_totals ORDER BY step').all();
+    expect(stored).toEqual(SETUP_NAMES.slice().sort().map((step) => ({ step, count: 1 })));
+  });
+
+  it('refuses a setup pair the table leaves out and stores nothing', async () => {
+    for (const step of ['web_setup_download', 'semantic_setup_kept', 'desktop_setup_offer_shown']) {
+      expect((await send(step)).status).toBe(400);
+    }
+    expect(db.prepare('SELECT COUNT(*) AS n FROM funnel_totals').get().n).toBe(0);
   });
 
   it('still accepts the sourceless names v3.6.2 clients send', async () => {
@@ -116,6 +139,17 @@ describe('GET /api/funnel', () => {
     expect(Object.keys(days[0].steps).sort()).toEqual([...FUNNEL_STEPS].sort());
     expect(days[0].steps).toMatchObject({ offer_shown: 7, patreon_click: 2, engine_offer_shown: 0, locked_checklist_finished: 0 });
     expect(days[1].steps).toMatchObject({ offer_shown: 5, patreon_click: 0 });
+  });
+
+  it('leaves setup steps out, and lists no day that holds only them', async () => {
+    seed('2026-11-01', 'offer_shown', 5);
+    seed('2026-11-01', 'web_setup_shown', 3);
+    seed('2026-11-02', 'desktop_setup_shown', 4);
+
+    const res = await request(app).get('/api/funnel').set(authHeader(createUser({ accountType: 'admin' })));
+
+    expect(res.body.data.days.map((d) => d.day)).toEqual(['2026-11-01']);
+    expect(Object.keys(res.body.data.days[0].steps).sort()).toEqual([...FUNNEL_STEPS].sort());
   });
 
   it('refuses a guest, a normal account and a moderator', async () => {

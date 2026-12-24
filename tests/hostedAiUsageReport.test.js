@@ -237,6 +237,22 @@ describe('GET /api/hosted-ai/admin/usage-report', () => {
     expect(offer.map((row) => row.step)).not.toContain('locked_offer_shown');
   });
 
+  it('lists the setup steps in a group of their own, inside the range', async () => {
+    FunnelTotal.increment(dayOf(daysAgo(0)), 'desktop_setup_shown');
+    FunnelTotal.increment(dayOf(daysAgo(1)), 'desktop_setup_shown');
+    FunnelTotal.increment(dayOf(daysAgo(5)), 'desktop_setup_shown');
+    FunnelTotal.increment(dayOf(daysAgo(0)), 'offer_shown');
+
+    const { offer, setupSteps } = await read(2);
+    const counts = Object.fromEntries(setupSteps.map((row) => [row.step, row.count]));
+
+    expect(setupSteps).toHaveLength(16);
+    expect(counts).toMatchObject({ desktop_setup_shown: 2, semantic_notice_kept: 0 });
+    expect(counts).not.toHaveProperty('offer_shown');
+    expect(offer).toHaveLength(22);
+    expect(offer.map((row) => row.step)).not.toContain('desktop_setup_shown');
+  });
+
   it('answers an empty range with zeros, not a failure', async () => {
     const report = await read(1);
 
