@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { createRequire } from 'module';
 import { fileURLToPath } from 'url';
 import fs from 'fs';
@@ -16,6 +16,7 @@ const { PROCESSING_VERSION } = require('../src/utils/supporterProcessing');
 const { sweepQuarantine } = require('../src/utils/sweepQuarantine');
 const deleteUser = require('../src/utils/deleteUser');
 const World = require('../src/models/World');
+const pool = require('../src/utils/markLayerPool');
 
 /**
  * The per-account step on the gated route and the staff review route, on Morphie's real layers: each image
@@ -26,12 +27,15 @@ const MORPHIE = path.join(fileURLToPath(new URL('..', import.meta.url)), 'tests/
 const LAYER_FILES = fs.readdirSync(MORPHIE).filter((name) => name.endsWith('.webp')).sort();
 const dataUrl = (file) => `data:image/webp;base64,${fs.readFileSync(path.join(MORPHIE, file)).toString('base64')}`;
 
-// Morphie's 26 layers, plus the card's embedded Initial render, which counts as a layer.
-const mascotContent = () => ({
+// The tests of the cache, its cleanup and the routes use two layers: what they check does not depend on the count.
+const SMALL = ['base.webp', 'blush.webp'];
+
+// Every one of Morphie's 26 layers unless named, plus the card's embedded Initial render, which counts as a layer.
+const mascotContent = (files = LAYER_FILES) => ({
   rig: { parts: ['base', 'eyes'] },
   voice: { pitch: 1 },
   transition: 'fade',
-  layers: Object.fromEntries(LAYER_FILES.map((file) => [file.replace('.webp', ''), dataUrl(file)])),
+  layers: Object.fromEntries(files.map((file) => [file.replace('.webp', ''), dataUrl(file)])),
   initialRender: dataUrl('base.webp')
 });
 
@@ -46,14 +50,32 @@ const supporter = () => {
   return user;
 };
 
-const publishFlagged = async (author = createUser()) => {
+const publishFlagged = async (author = createUser(), files = SMALL) => {
   const created = await request(app).post('/api/worlds').set(authHeader(author))
-    .send({ name: 'Exclusive', kind: 'mascot', thumbnail: TINY_PNG, contentData: mascotContent() });
+    .send({ name: 'Exclusive', kind: 'mascot', thumbnail: TINY_PNG, contentData: mascotContent(files) });
   expect(created.status).toBe(201);
   const id = created.body.data.id;
   expect((await request(app).put(`/api/worlds/${id}/supporter-only`).set(authHeader(staffUser())).send({ supporterOnly: true })).status).toBe(200);
   return { id, author };
 };
+
+/** How many marks ran at once, at most, from here on. */
+const marksAtOnce = () => {
+  const real = pool.markLayer;
+  let running = 0;
+  const seen = { peak: 0 };
+  vi.spyOn(pool, 'markLayer').mockImplementation(async (...args) => {
+    seen.peak = Math.max(seen.peak, ++running);
+    try {
+      return await real(...args);
+    } finally {
+      running--;
+    }
+  });
+  return seen;
+};
+
+afterEach(() => vi.restoreAllMocks());
 
 const gated = (id, user) => request(app).get(`/api/worlds/${id}/supporter-content`).set(authHeader(user));
 
@@ -86,8 +108,8 @@ const expectMarkedFor = async (file, layer, userId) => {
 };
 
 /** A flagged Mascot and a Supporter's first (cold) response for it. */
-const served = async () => {
-  const listing = await publishFlagged();
+const served = async (files = SMALL) => {
+  const listing = await publishFlagged(createUser(), files);
   const member = supporter();
   const response = await gated(listing.id, member);
   expect(response.status).toBe(200);
@@ -95,8 +117,17 @@ const served = async () => {
 };
 
 describe('an image layer on the gated route', () => {
+  it('marks as many layers at once as the pool has workers', async () => {
+    const listing = await publishFlagged();
+    const marks = marksAtOnce();
+
+    expect((await gated(listing.id, supporter())).status).toBe(200);
+
+    expect(marks.peak).toBe(pool.POOL_SIZE);
+  }, 120000);
+
   it('unscrambles to the source marked for the requesting account, for every layer', async () => {
-    const { member, content } = await served();
+    const { member, content } = await served(LAYER_FILES);
     const layers = layersOf(content);
     expect(layers).toHaveLength(LAYER_FILES.length + 1);
 
@@ -104,7 +135,7 @@ describe('an image layer on the gated route', () => {
   }, 120000);
 
   it('carries the seed, format version and original size beside each layer', async () => {
-    const { content } = await served();
+    const { content } = await served(LAYER_FILES);
 
     for (const [name, layer] of Object.entries(content.layers)) {
       const source = await sourceLayer(`${name}.webp`);
@@ -170,7 +201,7 @@ describe('the cache', () => {
   }, 120000);
 
   it('times the cold and the cached request on Morphie-sized content', async () => {
-    const listing = await publishFlagged();
+    const listing = await publishFlagged(createUser(), LAYER_FILES);
     const member = supporter();
 
     let started = performance.now();
@@ -188,7 +219,7 @@ describe('the cache', () => {
     const { id, author, member, content: before } = await served();
     const [oldFile] = cacheFiles(id);
 
-    const update = await request(app).put(`/api/worlds/${id}`).set(authHeader(author)).send({ contentData: { ...mascotContent(), transition: 'slide' } });
+    const update = await request(app).put(`/api/worlds/${id}`).set(authHeader(author)).send({ contentData: { ...mascotContent(SMALL), transition: 'slide' } });
     expect(update.status).toBe(200);
     const after = (await gated(id, member)).body.data.contentData;
 
@@ -276,7 +307,7 @@ describe('the staff review content route', () => {
 
     try {
       const created = await request(app).post('/api/worlds').set(authHeader(createUser()))
-        .send({ name: 'Waiting', kind: 'mascot', thumbnail: TINY_PNG, contentData: mascotContent() });
+        .send({ name: 'Waiting', kind: 'mascot', thumbnail: TINY_PNG, contentData: mascotContent(SMALL) });
       const id = created.body.data.id;
       await request(app).put(`/api/worlds/${id}/supporter-only`).set(authHeader(admin)).send({ supporterOnly: true });
 
@@ -296,7 +327,7 @@ describe('the staff review content route', () => {
     expect((await setReview(true)).status).toBe(200);
 
     try {
-      const held = { ...mascotContent(), transition: 'held' };
+      const held = { ...mascotContent(SMALL), transition: 'held' };
       expect((await request(app).put(`/api/worlds/${id}`).set(authHeader(author)).send({ contentData: held })).status).toBe(200);
 
       const res = await request(app).get(`/api/reviews/${id}/content`).set(authHeader(admin));

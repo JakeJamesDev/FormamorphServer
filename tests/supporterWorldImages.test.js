@@ -98,7 +98,33 @@ const sixImageWorld = async () => {
   };
 };
 
+/** How many marks ran at once, at most, from here on. */
+const marksAtOnce = () => {
+  const real = pool.markLayer;
+  let running = 0;
+  const seen = { peak: 0 };
+  vi.spyOn(pool, 'markLayer').mockImplementation(async (...args) => {
+    seen.peak = Math.max(seen.peak, ++running);
+    try {
+      return await real(...args);
+    } finally {
+      running--;
+    }
+  });
+  return seen;
+};
+
 describe('a world on the gated route', () => {
+  it('marks as many images at once as the pool has workers', async () => {
+    const { contentData } = await sixImageWorld();
+    const { id } = await flagged(contentData);
+    const marks = marksAtOnce();
+
+    expect((await gated(id, supporter())).status).toBe(200);
+
+    expect(marks.peak).toBe(pool.POOL_SIZE);
+  }, 120000);
+
   it('sends each marked image as lossless WebP', async () => {
     const { id } = await flagged(content({ worldOverview: { name: 'W', thumbnail: await picture(400, 400, 1) } }));
 

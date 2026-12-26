@@ -54,20 +54,32 @@ const processLayer = async (base64, mark, seed) => {
   return { dataUrl: `data:image/png;base64,${png.toString('base64')}`, seed, ...format };
 };
 
-const processValue = async (value, mark, seed) => {
+/** Runs at most `size` of the tasks given to it at once; each holds a decoded image, so this bounds memory too. */
+const limiter = (size) => {
+  let free = size;
+  const waiting = [];
+  return async (task) => {
+    if (free > 0) free--;
+    else await new Promise((resolve) => waiting.push(resolve));
+    try {
+      return await task();
+    } finally {
+      const next = waiting.shift();
+      if (next) next();
+      else free++;
+    }
+  };
+};
+
+const processValue = async (value, mark, seed, limit) => {
   if (typeof value === 'string') {
     const match = DATA_URL.exec(value);
-    return (match && await processLayer(match[1], mark, seed)) || value;
+    return (match && await limit(() => processLayer(match[1], mark, seed))) || value;
   }
-  if (Array.isArray(value)) {
-    const out = [];
-    for (const item of value) out.push(await processValue(item, mark, seed));
-    return out;
-  }
+  if (Array.isArray(value)) return Promise.all(value.map((item) => processValue(item, mark, seed, limit)));
   if (value && typeof value === 'object') {
-    const out = {};
-    for (const [key, item] of Object.entries(value)) out[key] = await processValue(item, mark, seed);
-    return out;
+    const entries = Object.entries(value).map(async ([key, item]) => [key, await processValue(item, mark, seed, limit)]);
+    return Object.fromEntries(await Promise.all(entries));
   }
   return value;
 };
@@ -306,36 +318,55 @@ const processWorld = async (content, mark, picks = []) => {
 
   const replacements = new Map();
   const undecodable = new Set();
+  const marking = new Map();
+  const startMark = (value) => {
+    if (!marking.has(value)) {
+      const run = markWorldImage(value, mark);
+      // A mark started ahead may reject before its turn; the await below still throws it.
+      run.catch(() => {});
+      marking.set(value, run);
+    }
+    return marking.get(value);
+  };
   const tryMark = async (value) => {
-    const marked = await markWorldImage(value, mark);
+    const marked = await startMark(value);
     if (marked) replacements.set(value, marked);
     else undecodable.add(value);
     return !!marked;
   };
 
+  // Each group takes one mark: its first image that marks. Groups are taken in order, so the choice does not
+  // depend on which mark ends first. Marks start ahead, one per pool worker and never more than are free.
+  const takeFrom = async (groups) => {
+    for (let i = 0; i < groups.length && replacements.size < WORLD_MARKED_IMAGES; i++) {
+      const room = Math.min(pool.POOL_SIZE, WORLD_MARKED_IMAGES - replacements.size);
+      const ahead = new Set();
+      for (let j = i; j < groups.length && ahead.size < room; j++) {
+        const value = groups[j].find((item) => !undecodable.has(item));
+        if (value && !replacements.has(value)) ahead.add(value);
+      }
+      ahead.forEach(startMark);
+      for (const value of groups[i]) {
+        // An image already chosen counts once; the next group takes the free mark.
+        if (replacements.has(value) || await tryMark(value)) break;
+      }
+    }
+  };
+
   const cover = coverOf(content);
   const coverInfo = cover && infos.get(cover);
-  if (coverInfo && !coverInfo.animated) await tryMark(cover);
-
   const list = content?.worldOverview?.mediaList;
-  for (const entity of entitiesInEditorOrder(content)) {
-    if (replacements.size === WORLD_MARKED_IMAGES) break;
-    // The first eligible candidate that marks; a body that fails to decode falls to the next candidate.
-    for (const value of entityCandidates(entity, pickOf.get(entity.id), list).filter(eligible)) {
-      // An image already chosen counts once; the next entity takes the free mark.
-      if (replacements.has(value) || await tryMark(value)) break;
-    }
-  }
+  await takeFrom([
+    coverInfo && !coverInfo.animated ? [cover] : [],
+    ...entitiesInEditorOrder(content).map((entity) => entityCandidates(entity, pickOf.get(entity.id), list).filter(eligible))
+  ]);
 
   const overlays = overlayOnlyStrings(content);
   const ranked = [...infos.keys()]
     .map((value, order) => ({ value, order }))
     .filter(({ value }) => value !== cover && eligible(value) && !overlays.has(value) && !replacements.has(value))
     .sort((a, b) => infos.get(b.value).pixels - infos.get(a.value).pixels || a.order - b.order);
-  for (const { value } of ranked) {
-    if (replacements.size === WORLD_MARKED_IMAGES) break;
-    await tryMark(value);
-  }
+  await takeFrom(ranked.map(({ value }) => [value]));
   return replaceStrings(content, replacements);
 };
 
@@ -376,7 +407,7 @@ const clearAccountCache = (userId) =>
 const processForAccount = async ({ userId, listing, content, cached = true, picks = [] }) => {
   if (listing.kind !== MASCOT_KIND) return processWorld(content, WatermarkMark.markFor(userId), picks);
 
-  const run = () => processValue(content, WatermarkMark.markFor(userId), seedFor(userId, listing.id, listing.revision));
+  const run = () => processValue(content, WatermarkMark.markFor(userId), seedFor(userId, listing.id, listing.revision), limiter(pool.POOL_SIZE));
   if (!cached) return run();
 
   const name = cacheName(listing, userId);
