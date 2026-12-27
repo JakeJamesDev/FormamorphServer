@@ -3,6 +3,7 @@ const db = require('../config/db');
 const Compatibility = require('./Compatibility');
 const Dependency = require('./Dependency');
 const MarkPicks = require('./MarkPicks');
+const SupporterOnlyWindow = require('./SupporterOnlyWindow');
 const World = require('./World');
 const { rulesFor } = require('../config/kinds');
 const { placeholderFor } = require('../config/placeholderThumbnails');
@@ -13,6 +14,17 @@ const {
 } = require('../utils/fileStorage');
 
 /** Listing publish module: stores a new listing complete, or stores nothing of it. */
+
+/** Open a new listing's window and pin it. The content is already private, so no file moves. */
+const openPinned = (id, supporter) => {
+  const { refusal, entries } = SupporterOnlyWindow.turnOn(id, supporter);
+  // The callers refuse this before they save a file, so here it only has to roll the publish back.
+  if (refusal) throw new Error(refusal);
+  World.pin(id);
+
+  const [turnedOn, ...rest] = entries;
+  return [turnedOn, { ...turnedOn, action: 'listing_pinned' }, ...rest];
+};
 
 /**
  * Store everything but the files. Immediate, because it reads before it writes: it waits for the Discord
@@ -27,17 +39,13 @@ const store = db.transaction((id, {
   const { columns, autoApproved } = submissionFor(author);
   const row = { ...fields, ...columns, id, author_id: author.id, contest_event_id: contestEventId };
   World.create(row, contentFile, thumbnailFile);
-  if (supporter) {
-    // The content is already private, so the move inside is a no-op.
-    World.setSupporterOnly(id, true, supporter);
-    World.pin(id);
-  }
+  const entries = supporter ? openPinned(id, supporter) : [];
   // Any World can be marked Supporter-only later, so every World keeps its picks.
   if (fields.kind === 'world') MarkPicks.set(id, markPicks);
   Dependency.replaceFor(id, World.existingIds(dependencies));
   Compatibility.replaceFor(id, World.existingIds(compatibleWorlds));
 
-  return { row: World.findById(id), autoApproved };
+  return { row: World.findById(id), autoApproved, entries };
 }).immediate;
 
 const removeFile = async (remove, id, fileName) => {
@@ -51,8 +59,8 @@ const removeFile = async (remove, id, fileName) => {
 };
 
 /**
- * Publish a new listing. The caller has already checked permissions and content, and writes its own audit
- * entries. A failure or a refusal leaves no row and no file.
+ * Publish a new listing. The caller has already checked permissions and content. It writes the returned audit
+ * entries under its own actor, then its own. A failure or a refusal leaves no row and no file.
  *
  * @param {Object} listing
  * @param {Object} listing.author - The publishing account
@@ -64,8 +72,10 @@ const removeFile = async (remove, id, fileName) => {
  * @param {string[]} [listing.dependencies] - Required dependencies; one deleted during the save is left out
  * @param {string[]} [listing.compatibleWorlds] - Compatible Worlds; the same rule
  * @param {string|null} [listing.contestEventId] - The contest to enter
- * @param {Object|null} [listing.supporter] - `{ until, scheduleRows }` for a Supporter-only, pinned listing
- * @returns {Promise<Object>} `{ row, autoApproved }`, or `{ refusal: { status, body } }` from the contest rules
+ * @param {Object|null} [listing.supporter] - `{ until, scheduleRows }`, both optional, for a Supporter-only,
+ *   pinned listing
+ * @returns {Promise<Object>} `{ row, autoApproved, entries }`, or `{ refusal: { status, body } }` from the
+ *   contest rules. `entries` holds the audit entries of the window and the pin, in order
  */
 const publishListing = async ({
   author, fields, thumbnail, content, markPicks = [], dependencies = [], compatibleWorlds = [], contestEventId = null,

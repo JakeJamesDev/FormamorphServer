@@ -982,11 +982,17 @@ the Mascot script (`npm run publish-supporter`) both use it. They check permissi
 1. 📥 **Save.** The thumbnail is written, then the content. Supporter-only content goes straight to the private area.
 2. 🔍 **Check.** One transaction takes the write lock, then checks the contest rules again.
 3. ✅ **Store.** The same transaction writes the row, the Supporter-only flag, schedule and pin, the Mark picks,
-   the required dependencies and the compatible Worlds.
-4. 📝 **After the commit.** The caller writes the audit entries. The route also records the publish Signal.
+   the required dependencies and the compatible Worlds. The **Supporter-only window** module writes the flag, the end
+   date and the schedule inside this transaction.
+4. 📝 **After the commit.** The caller writes the audit entries, under its own account. The route also records the
+   publish Signal.
 5. 📤 **Reply.** The route always answers `201` for a stored listing. When it can't build the full listing, for
    example after a delete, it logs the ID and sends only `id`, `kind`, `name`, `created_at`, `updated_at` and
    `moderation_state`. The author then doesn't publish a second copy.
+
+**Who logs what.** Listing publish returns the entries of a Supporter-only publish in this order: Supporter-only on, pinned,
+end date, schedule. The last two are there only when the listing has them. The publish route and the Mascot script
+write that list. The route then adds the Auto-approval.
 
 | Case | Result |
 |---|---|
@@ -1313,7 +1319,7 @@ rclone size r2:formamorph-files
 - `POST /api/worlds` takes `supporterOnly: true` from an admin only. Anyone else gets 403, and nothing is written.
 - The content goes straight to `supporter-private`. One transaction creates the row Supporter-only, pinned and approved. A failed step rolls back the row and removes both files.
 - The create reply carries no `contentData`.
-- A contest entry can't be Supporter-only (400).
+- A contest **Entry** can't be Supporter-only, during the contest or after it is **Decided**. Publish and `PUT /api/worlds/:id/supporter-only` both answer 400, and nothing changes. A withdrawn listing is not an Entry. An Entry that already has a window can still change or end it.
 
 **Revisions.** The admin's Mascot links to the listing after the publish. Publish again: the dialog preselects the linked listing under **Or update existing**. The update keeps the listing Supporter-only, writes to `supporter-private`, and bumps the revision. Installed copies update at their next entitlement check. Staff edits never wait for Listing Review.
 
@@ -1332,8 +1338,12 @@ rclone size r2:formamorph-files
   - `GET /api/worlds/:id/supporter-content` admits an account whose tier ranks at or above the tier open now. Staff and the author always pass. A refusal for a qualifying account carries `requiredTier` and `opensAt` (the date its own tier opens, or null). The tier order comes from `TIER_KEYS` in `src/config/patreon.js`.
   - Catalog and details carry `supporterSchedule: [{ tier, opensAt }]`, highest tier first, passed rows included, only while the listing is Supporter-only. `opensAt` null means the public date, or not scheduled.
   - The entitlement reply adds `tier` (the account's tier key, or null) beside `qualifies`. Its lists are not filtered by tier.
-- Every read goes through `src/utils/supporterWindow.js`, so a listing past its end date is public at once, with no wait for the sweep.
-- `src/utils/sweepSupporterExpiry.js` runs at boot and hourly. It clears the flag, moves the file to the public area, clears the per-account cache, and sets `supporter_expired_at`. It writes a `listing_supporter_expired` audit entry. A clear by hand sets `supporter_expired_at` too.
+- **One module writes.** `src/models/SupporterOnlyWindow.js` opens, changes and ends every window, for the publish route, the staff route, the Mascot script and the sweep. Each action is one transaction, and the content file moves last inside it. A file that can't move gives 500, and nothing changes.
+- **The end unpins.** A window that staff or the end date ends also takes the listing's pin, a pin set by hand too. The log gets a `listing_unpinned` entry after the end entry. A pin that staff set after the end date stays.
+- Every access check and entitlement list goes through `src/utils/supporterWindow.js`, so a listing past its end date is public at once. Its pin and its place in Hidden Gems wait for the sweep, for up to an hour.
+- `src/utils/sweepSupporterExpiry.js` runs at boot and hourly. It ends each window whose date has passed: it clears the flag, moves the file to the public area, unpins the listing and sets `supporter_expired_at`. It writes a `listing_supporter_expired` audit entry with no actor, then clears the per-account cache. A clear by hand does the same and writes `listing_supporter_only_cleared`. After the end date, it writes the sweep's entries instead.
+- A window that staff change while the sweep runs stays as they left it: the sweep reads each listing again.
+- A cached copy that can't be listed or deleted stays on disk. The server log names the listing's ID. The window still ends, and staff get 200.
 - `GET /api/supporter-content/entitlement` returns `expired`: listings with `supporter_expired_at`, plus any past their end date that the sweep has not reached.
 
 **Fallback script.** If the app path fails, export the Mascot from the Mascot tab, copy the `.webp` to the server, and run:

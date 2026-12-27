@@ -1,6 +1,6 @@
 const db = require('../config/db');
 const { v4: uuidv4 } = require('uuid');
-const { readWorldContent, getThumbnailBase64, moveWorldContent } = require('../utils/fileStorage');
+const { readWorldContent, getThumbnailBase64 } = require('../utils/fileStorage');
 const { DEFAULT_KIND, ALL_KINDS, ALL_KINDS_COVERS, rulesFor } = require('../config/kinds');
 const { DEFAULT_VISIBILITY, PUBLIC, UNLISTED } = require('../config/relationships');
 const Comment = require('./Comment');
@@ -14,7 +14,9 @@ const { shapeLikes, likesHiddenReaderParams } = require('../utils/likeVisibility
 const { MODERATION_STATES, isApproved, inCirculationClause } = require('../config/listingReview');
 const { hiddenGemClause } = require('./HiddenGem');
 const { utcDay } = require('../config/time');
-const { isSupporterOnlyNow, supporterUntilOf } = require('../utils/supporterWindow');
+const {
+  isSupporterOnlyNow, supporterUntilOf, supporterOnlyNowClause, passedEndDateClause
+} = require('../utils/supporterWindow');
 const { schedulePayload } = require('../utils/supporterSchedule');
 const { formatRelease } = require('../utils/contentFormat');
 
@@ -693,43 +695,6 @@ const World = {
   },
 
   /**
-   * Mark a listing Supporter-only, or clear it, moving its content between the public and the private
-   * area. Leaves the revision alone: the content a Supporter receives has not changed.
-   *
-   * @param {string} id - World ID
-   * @param {boolean} supporterOnly - The new flag
-   * @param {Object} [options] - `{ until, scheduleRows }`: the ISO public date when flagging on (null for no
-   *   end), and the tier schedule rows
-   * @returns {Object|undefined} The updated row
-   */
-  setSupporterOnly: (id, supporterOnly, { until = null, scheduleRows = [] } = {}) => {
-    const world = World.findById(id);
-    if (!world) return undefined;
-
-    moveWorldContent(world.content_file, supporterOnly);
-    // A new window starts with its own schedule, and a cleared one leaves none behind.
-    World.setSchedule(id, supporterOnly ? scheduleRows : []);
-    // Setting the flag starts a new window; clearing it ends one. Either way a stale end date is dropped.
-    db.prepare('UPDATE worlds SET supporter_only = ?, supporter_until = ?, supporter_expired_at = ? WHERE id = ?')
-      .run(supporterOnly ? 1 : 0, supporterOnly ? until : null, supporterOnly ? null : world.supporter_expired_at, id);
-
-    return World.findById(id);
-  },
-
-  /**
-   * Set, change or clear the end date of a listing that is Supporter-only.
-   *
-   * @param {string} id - World ID
-   * @param {string|null} until - ISO end date, or null for no end
-   * @returns {Object|undefined} The updated row
-   */
-  setSupporterUntil: (id, until) => {
-    db.prepare('UPDATE worlds SET supporter_until = ? WHERE id = ?').run(until, id);
-
-    return World.findById(id);
-  },
-
-  /**
    * A listing's tier schedule rows.
    *
    * @param {string} id - World ID
@@ -759,60 +724,13 @@ const World = {
   },
 
   /**
-   * Replace a listing's tier schedule rows and set its public date in one transaction.
-   *
-   * @param {string} id - World ID
-   * @param {Array<{ tier: string, opens_at: string|null }>} rows - The new rows
-   * @param {string|null|undefined} until - The new public date; undefined leaves it
-   */
-  setScheduleWindow: (id, rows, until) => {
-    db.transaction(() => {
-      World.setSchedule(id, rows);
-      if (until !== undefined) World.setSupporterUntil(id, until);
-    })();
-  },
-
-  /**
-   * Replace a listing's tier schedule rows.
-   *
-   * @param {string} id - World ID
-   * @param {Array<{ tier: string, opens_at: string|null }>} rows - The new rows; none clears the schedule
-   */
-  setSchedule: (id, rows) => {
-    db.transaction(() => {
-      db.prepare('DELETE FROM supporter_schedule WHERE world_id = ?').run(id);
-      const insert = db.prepare('INSERT INTO supporter_schedule (world_id, tier, opens_at) VALUES (?, ?, ?)');
-      for (const { tier, opens_at: opensAt } of rows) insert.run(id, tier, opensAt);
-    })();
-  },
-
-  /**
-   * Finish a listing's Supporter-only window: clear the flag, move the content public and record when.
-   * Does not touch the per-account cache; the caller clears it.
-   *
-   * @param {string} id - World ID
-   * @param {string} [at] - ISO instant to record
-   * @returns {Object|undefined} The updated row
-   */
-  expireSupporterOnly: (id, at = new Date().toISOString()) => {
-    const world = World.findById(id);
-    if (!world) return undefined;
-
-    moveWorldContent(world.content_file, false);
-    db.prepare('UPDATE worlds SET supporter_only = 0, supporter_until = NULL, supporter_expired_at = ? WHERE id = ?')
-      .run(at, id);
-
-    return World.findById(id);
-  },
-
-  /**
    * Listings whose end date has passed but whose flag the sweep has not cleared yet.
    *
    * @param {number} [now] - Epoch milliseconds
    * @returns {Object[]} Rows
    */
   dueSupporterExpiries: (now = Date.now()) => db.prepare(
-    'SELECT * FROM worlds WHERE supporter_only = 1 AND supporter_until IS NOT NULL AND supporter_until <= ?'
+    `SELECT * FROM worlds w WHERE ${passedEndDateClause('w')}`
   ).all(new Date(now).toISOString()),
 
   /**
@@ -824,7 +742,7 @@ const World = {
    */
   supporterOnlyItems: (now = Date.now()) => db.prepare(`
     SELECT w.id, w.kind, w.revision FROM worlds w
-    WHERE w.supporter_only = 1 AND (w.supporter_until IS NULL OR w.supporter_until > ?)
+    WHERE ${supporterOnlyNowClause('w')}
       AND ${inCirculationClause('w')}
     ORDER BY w.created_at, w.id
   `).all(new Date(now).toISOString()),
@@ -838,8 +756,7 @@ const World = {
    */
   expiredSupporterItems: (now = Date.now()) => db.prepare(`
     SELECT w.id, w.kind, w.revision FROM worlds w
-    WHERE (w.supporter_expired_at IS NOT NULL
-        OR (w.supporter_only = 1 AND w.supporter_until IS NOT NULL AND w.supporter_until <= ?))
+    WHERE (w.supporter_expired_at IS NOT NULL OR ${passedEndDateClause('w')})
       AND ${inCirculationClause('w')}
     ORDER BY w.created_at, w.id
   `).all(new Date(now).toISOString()),

@@ -15,6 +15,17 @@ const isSupporterOnlyNow = (row, now = Date.now()) => {
   return Date.parse(row.supporter_until) > now;
 };
 
+/** Whether a window's end date has passed and nothing has cleared its flag yet. */
+const hasPassedEndDate = (row, now = Date.now()) =>
+  Boolean(row && row.supporter_only) && !isSupporterOnlyNow(row, now);
+
+/** `isSupporterOnlyNow` as a condition on the worlds row `w`. Bind the instant as an ISO string. */
+const supporterOnlyNowClause = (w) =>
+  `(${w}.supporter_only = 1 AND (${w}.supporter_until IS NULL OR ${w}.supporter_until > ?))`;
+
+/** `hasPassedEndDate` as a condition on the worlds row `w`. Bind the instant as an ISO string. */
+const passedEndDateClause = (w) => `(${w}.supporter_only = 1 AND NOT ${supporterOnlyNowClause(w)})`;
+
 /** The end date to show, only while the listing is Supporter-only; otherwise null. */
 const supporterUntilOf = (row, now = Date.now()) =>
   isSupporterOnlyNow(row, now) ? row.supporter_until || null : null;
@@ -57,4 +68,12 @@ const readEndDate = (body, now = Date.now()) => {
   return { provided: true, until: new Date(time).toISOString() };
 };
 
-module.exports = { isSupporterOnlyNow, supporterUntilOf, readEndDate, TIMED_KINDS };
+module.exports = {
+  isSupporterOnlyNow,
+  hasPassedEndDate,
+  supporterOnlyNowClause,
+  passedEndDateClause,
+  supporterUntilOf,
+  readEndDate,
+  TIMED_KINDS
+};

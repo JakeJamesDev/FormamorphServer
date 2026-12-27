@@ -39,18 +39,14 @@ const { removeRows, removeFiles } = require('../models/ListingRemoval');
 const { MODERATION_STATES, isApproved } = require('../config/listingReview');
 const MarkPicks = require('../models/MarkPicks');
 const { SUPPORTER_ONLY_ERROR, supporterAdmission, tierNotOpenError } = require('../utils/supporterAccess');
-const {
-  readSchedule, scheduleRefusal, scheduleSnippet, schedulePayload, scheduleOrderRefusal
-} = require('../utils/supporterSchedule');
-const { processForAccount, clearListingCache } = require('../utils/supporterProcessing');
+const SupporterOnlyWindow = require('../models/SupporterOnlyWindow');
+const { readSchedule, scheduleRefusal, schedulePayload } = require('../utils/supporterSchedule');
+const { processForAccount } = require('../utils/supporterProcessing');
 const { isSupporterOnlyNow, readEndDate, TIMED_KINDS } = require('../utils/supporterWindow');
 const { refuseNewer } = require('../utils/formatGate');
 const {
   idList, dependencyRefusal, compatibilityRefusal, visibilityError, attachRelationships
 } = require('../utils/linkedContent');
-
-// Whether two schedules hold the same rows, whatever their order.
-const rowsKey = (list) => JSON.stringify([...list].sort((a, b) => a.tier.localeCompare(b.tier)));
 
 // Why an end date can't apply, or null. Only a Mascot or World can be timed, and only while Supporter-only.
 const endDateRefusal = (endDate, { supporterOnly, kind }) => {
@@ -60,6 +56,12 @@ const endDateRefusal = (endDate, { supporterOnly, kind }) => {
 
   return null;
 };
+
+// What a request says about the window; an undefined part is one it does not name.
+const windowRequest = (endDate, schedule) => ({
+  until: schedule.provided ? schedule.until : endDate.until,
+  scheduleRows: schedule.rows
+});
 
 /**
  * Whether this server lets a guest press the heart at all.
@@ -471,58 +473,24 @@ exports.setSupporterOnly = async (req, res, next) => {
       if (refusal) return res.status(400).json({ success: false, error: refusal });
     }
 
-    const audit = (action, snippet = null) => AuditLog.tryRecord({
-      action,
-      actor: req.user,
-      targetUser: world.author_id === req.user.id ? null : User.findById(world.author_id),
-      targetKind: world.kind || 'world',
-      targetName: world.name,
-      targetId: world.id,
-      snippet
-    });
-    const untilSnippet = (until) => until || 'none';
+    const targetUser = world.author_id === req.user.id ? null : User.findById(world.author_id);
+    const writeEntries = (entries) => entries.forEach((entry) => AuditLog.tryRecord({ actor: req.user, targetUser, ...entry }));
 
-    let until = isSupporterOnlyNow(world) ? world.supporter_until : null;
+    let until = null;
     let rows = [];
     if (supporterOnly) {
-      const fresh = !isSupporterOnlyNow(world);
-      const before = fresh ? [] : World.scheduleRows(world.id);
-      // A `null` schedule clears the rows and leaves the public date alone.
-      const nextUntil = schedule.provided && !schedule.clear ? schedule.until : endDate.until;
-      const nextRows = schedule.provided ? schedule.rows : before;
-      const dateChanged = (schedule.provided && !schedule.clear) || endDate.provided;
+      const { refusal, row, entries } = SupporterOnlyWindow.turnOn(world.id, windowRequest(endDate, schedule));
+      if (refusal) return res.status(400).json({ success: false, error: refusal });
 
-      // A new public date can still strand a stage that opens after it.
-      const stranded = !schedule.provided && endDate.provided && !fresh
-        ? scheduleOrderRefusal(nextRows, nextUntil || null)
-        : null;
-      if (stranded) return res.status(400).json({ success: false, error: stranded });
-
-      if (fresh) {
-        // A listing past its end date that the sweep has not cleared yet starts a fresh window here.
-        until = nextUntil || null;
-        rows = nextRows;
-        World.setSupporterOnly(world.id, true, { until, scheduleRows: rows });
-        audit('listing_supporter_only');
-        if (until) audit('listing_supporter_until', untilSnippet(until));
-        if (schedule.provided && !schedule.clear) audit('listing_supporter_schedule', scheduleSnippet(rows, until));
-      } else {
-        rows = nextRows;
-        const untilChanged = dateChanged && (nextUntil || null) !== (world.supporter_until || null);
-        const rowsChanged = schedule.provided && rowsKey(rows) !== rowsKey(before);
-        if (untilChanged) until = nextUntil || null;
-
-        if (untilChanged || rowsChanged) {
-          World.setScheduleWindow(world.id, rows, untilChanged ? until : undefined);
-        }
-        if (untilChanged) audit('listing_supporter_until', untilSnippet(until));
-        if (rowsChanged) audit('listing_supporter_schedule', scheduleSnippet(rows, until));
+      writeEntries(entries);
+      until = row.supporter_until;
+      rows = World.scheduleRows(world.id);
+    } else {
+      const ended = SupporterOnlyWindow.end(world.id, { byStaff: true });
+      if (ended) {
+        writeEntries(ended.entries);
+        await SupporterOnlyWindow.clearCachedCopies(world.id);
       }
-    } else if (world.supporter_only) {
-      // Opens the listing and records the expiry, as the sweep would have.
-      World.expireSupporterOnly(world.id);
-      await clearListingCache(world.id);
-      audit('listing_supporter_only_cleared');
     }
 
     res.status(200).json({
@@ -530,8 +498,8 @@ exports.setSupporterOnly = async (req, res, next) => {
       data: {
         id: world.id,
         supporterOnly,
-        ...(supporterOnly && until ? { supporterUntil: until } : {}),
-        ...(supporterOnly && rows.length > 0 ? { supporterSchedule: schedulePayload(rows) } : {})
+        ...(until ? { supporterUntil: until } : {}),
+        ...(rows.length > 0 ? { supporterSchedule: schedulePayload(rows) } : {})
       }
     });
   } catch (error) {
@@ -623,10 +591,7 @@ exports.createWorld = async (req, res, next) => {
     }
 
     try {
-      const until = (schedule.provided ? schedule.until : endDate.until) || null;
-      const scheduleRows = schedule.provided ? schedule.rows : [];
-
-      const { row, autoApproved, refusal } = await publishListing({
+      const { row, autoApproved, entries, refusal } = await publishListing({
         author: req.user,
         fields: {
           name,
@@ -647,21 +612,16 @@ exports.createWorld = async (req, res, next) => {
         dependencies: linked.sourceIds,
         compatibleWorlds: linked.worldIds,
         contestEventId,
-        supporter: supporterOnly ? { until, scheduleRows } : null
+        supporter: supporterOnly ? windowRequest(endDate, schedule) : null
       });
       if (refusal) return res.status(refusal.status).json(refusal.body);
 
-      const audit = (action, extra) => AuditLog.tryRecord({
-        action, actor: req.user, targetKind: kind, targetName: name, targetId: row.id, ...extra
-      });
-      if (supporterOnly) {
-        audit('listing_supporter_only');
-        audit('listing_pinned');
-        if (schedule.provided && !schedule.clear) {
-          audit('listing_supporter_schedule', { snippet: scheduleSnippet(scheduleRows, until) });
-        }
+      for (const entry of entries) AuditLog.tryRecord({ actor: req.user, ...entry });
+      if (autoApproved) {
+        AuditLog.tryRecord({
+          action: 'listing_auto_approved', actor: req.user, targetKind: kind, targetName: name, targetId: row.id
+        });
       }
-      if (autoApproved) audit('listing_auto_approved');
 
       recordSignal(req, req.user.id, 'publish');
 

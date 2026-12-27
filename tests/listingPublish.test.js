@@ -211,7 +211,7 @@ describe('the audit entries of a publish', () => {
 
     expect(res.status).toBe(201);
     expect(db.prepare('SELECT action, actor_id FROM audit_log WHERE target_id = ? ORDER BY id').all(res.body.data.id)).toEqual(
-      ['listing_supporter_only', 'listing_pinned', 'listing_supporter_schedule', 'listing_auto_approved']
+      ['listing_supporter_only', 'listing_pinned', 'listing_supporter_until', 'listing_supporter_schedule', 'listing_auto_approved']
         .map((action) => ({ action, actor_id: user.id }))
     );
   });

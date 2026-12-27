@@ -113,7 +113,7 @@ describe('the Supporter-only route and the end date', () => {
     expect(row(id)).toMatchObject({ supporter_only: 1, supporter_until: null });
 
     expect(audit(id).filter((entry) => entry.action === 'listing_supporter_until').map((entry) => entry.snippet))
-      .toEqual([new Date(START.getTime() + 9 * DAY).toISOString(), until, 'none']);
+      .toEqual([5, 9].map((days) => new Date(START.getTime() + days * DAY).toISOString()).concat(until, 'none'));
   });
 
   it('puts an end date on a listing flagged in the same call', async () => {
@@ -131,6 +131,7 @@ describe('the Supporter-only route and the end date', () => {
     const id = await timed(5);
     const staff = admin();
     const unchanged = row(id).supporter_until;
+    const entries = audit(id);
 
     const past = await flag(staff, id, { supporterOnly: true, supporterUntil: new Date(START.getTime() - DAY).toISOString() });
     expect(past.status).toBe(400);
@@ -138,7 +139,7 @@ describe('the Supporter-only route and the end date', () => {
     expect((await flag(staff, id, { supporterOnly: true, supporterUntil: 'someday' })).status).toBe(400);
     expect((await flag(staff, id, { supporterOnly: true, supporterDays: 2, supporterUntil: unchanged })).status).toBe(400);
     expect(row(id).supporter_until).toBe(unchanged);
-    expect(audit(id).filter((entry) => entry.action === 'listing_supporter_until')).toHaveLength(0);
+    expect(audit(id)).toEqual(entries);
   });
 
   it('refuses an end date from anyone but an admin', async () => {

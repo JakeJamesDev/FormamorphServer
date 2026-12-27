@@ -384,9 +384,6 @@ const cachePrefix = (listingId) => `${CACHE_PREFIX}${listingId}-`;
 const currentPrefix = (listing) => `${cachePrefix(listing.id)}v${PROCESSING_VERSION}-r${listing.revision}-`;
 const cacheName = (listing, userId) => `${currentPrefix(listing)}${userId}.json`;
 
-/** Remove every cached copy of one listing. */
-const clearListingCache = (listingId) => deleteSupporterFilesWithPrefix(cachePrefix(listingId));
-
 /** The names of every cached copy of one listing. */
 const listingCacheFiles = (listingId) => listSupporterFiles(cachePrefix(listingId));
 
@@ -426,4 +423,4 @@ const processForAccount = async ({ userId, listing, content, cached = true, pick
   return processed;
 };
 
-module.exports = { processForAccount, clearListingCache, listingCacheFiles, clearAccountCache, PROCESSING_VERSION, CACHE_PREFIX };
+module.exports = { processForAccount, listingCacheFiles, clearAccountCache, PROCESSING_VERSION, CACHE_PREFIX };

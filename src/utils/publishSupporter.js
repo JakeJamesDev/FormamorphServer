@@ -74,7 +74,7 @@ async function publishSupporter({ card: cardBytes, thumbnail, author, name, desc
   const checked = checkContent({ contentData: card, kind: KIND, publishing: true });
   if (checked.refusal) throw new Error(checked.refusal.body.error);
 
-  const { row } = await publishListing({
+  const { row, entries } = await publishListing({
     author: user,
     fields: {
       name: listingName, description, kind: KIND, app_version: checked.fields.appVersion, format: checked.fields.format
@@ -83,9 +83,7 @@ async function publishSupporter({ card: cardBytes, thumbnail, author, name, desc
     content: card,
     supporter: { until: null, scheduleRows: [] }
   });
-  for (const action of ['listing_supporter_only', 'listing_pinned']) {
-    AuditLog.tryRecord({ action, actor: user, targetKind: row.kind, targetName: row.name, targetId: row.id });
-  }
+  for (const entry of entries) AuditLog.tryRecord({ actor: user, ...entry });
   return row;
 }
 
