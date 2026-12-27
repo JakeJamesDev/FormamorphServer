@@ -1,6 +1,7 @@
 # Spec: Supporter-only Window
 
-Status: ready-for-agent
+Status: done
+Status note: Closed 2026-12-27. Tickets 01–02, last landing 4127ada. Review: spec text corrected; two descriptions and an unused field fixed in 201e047. Gates green on 2026-12-27: 6,243 tests in 62.5 s, before that fix; its 453 affected tests pass after it. Not deployed.
 Spec session: supporter-window — spec
 
 Uses the GLOSSARY.md words **Supporter-only window**, **Listing**, **Entry**, **Contest**, **Decided**, **Listing publish**, **Listing edit**, **Pending update** and **Tier**. Comes from the 2026-12-27 architecture review, candidate 1. All of the work is on the server. The Formamorph client does not change.
@@ -123,7 +124,7 @@ A new **Supporter-only window** module owns every write to the flag, the end dat
 - The shared content checks no longer need to know whether the listing is Supporter-only.
 - There is no warning in its place. The user chose this knowing the effects: a linked image is public at its own address, it carries no watermark, and a World that links every image can't be traced.
 - Watermarks work as today. A linked cover is passed over, and the next embedded image takes its mark.
-- This replaces rulings R11 and R33 of the Supporter Worlds spec. It also replaces two lines of the Listing publish spec: the linked-image step of the content checks, and the staff route's own check.
+- This replaces rulings R11 and R33 of the Supporter Worlds spec. It also replaces these parts of the Listing publish spec: the linked-image step of the content checks and their Supporter-only input, the staff route's own check, the log order of a Supporter-only publish, and the Mascot script's own two entries.
 
 ### Unchanged
 
