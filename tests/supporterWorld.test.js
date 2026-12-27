@@ -8,8 +8,7 @@ const PatreonLink = require('../src/models/PatreonLink');
 
 /**
  * Supporter-only worlds on the gated route: every embedded image is processed, other media passes through
- * unchanged (R8), a world that links images is refused where it is published, updated or flagged (R11), and
- * the dependency routes follow R30.
+ * unchanged (R8), links pass through, and the dependency routes follow R30.
  */
 
 const staff = () => createUser({ accountType: 'admin' });
@@ -88,96 +87,46 @@ describe('the gated route serving a world', () => {
   });
 });
 
-describe('refusing a linked image on a Supporter-only world', () => {
+describe('linked images and sounds on a Supporter-only world', () => {
   const linkedContent = () => richContent({
     entities: [{ id: 'e1', name: 'Mira', images: [{ data: TINY_PNG }, { data: LINK }] }],
     locations: [{ id: 'l1', name: 'Dock', backgroundImage: LINK }]
   });
-  const expectRefused = (res) => {
-    expect(res.status).toBe(400);
-    expect(res.body.linkedImages).toEqual([
-      { where: 'Entity "Mira", image 2', url: LINK },
-      { where: 'Location "Dock", image 1', url: LINK }
-    ]);
-    expect(res.body.error).toContain('Entity "Mira", image 2');
-    expect(res.body.error).toContain('Location "Dock", image 1');
-  };
+  const served = async (id) => (await gated(id, supporter())).body.data.contentData;
 
-  it('refuses create, names each location, and accepts the same world without the flag', async () => {
-    const admin = staff();
-    const refused = await publish(admin, linkedContent(), { supporterOnly: true });
-    expectRefused(refused);
+  it('publishes one, and serves the links unchanged', async () => {
+    const created = await publish(staff(), linkedContent(), { supporterOnly: true });
 
-    const plain = await publish(admin, linkedContent());
-    expect(plain.status).toBe(201);
+    expect(created.status).toBe(201);
+    const content = await served(created.body.data.id);
+    expect(content.entities[0].images[1].data).toBe(LINK);
+    expect(content.locations[0].backgroundImage).toBe(LINK);
   });
 
-  it('refuses an update that adds a link to a Supporter-only world, and accepts it on a plain one', async () => {
+  it('publishes one with a linked image and a linked sound in its Media List', async () => {
+    const mediaList = {
+      m1: { id: 'm1', name: 'Wren', kind: 'image', data: LINK },
+      m2: { id: 'm2', name: 'Theme', kind: 'sound', data: 'https://cdn.example.com/theme.mp3' }
+    };
+    const created = await publish(staff(), richContent({ worldOverview: { name: 'Listed', mediaList } }), { supporterOnly: true });
+
+    expect(created.status).toBe(201);
+    expect((await served(created.body.data.id)).worldOverview.mediaList).toEqual(mediaList);
+  });
+
+  it('takes an update that adds a link, and stores it', async () => {
     const { id, author } = await flagged();
-    const before = db.prepare('SELECT revision FROM worlds WHERE id = ?').get(id).revision;
 
-    const refused = await request(app).put(`/api/worlds/${id}`).set(authHeader(author)).send({ contentData: linkedContent() });
-    expectRefused(refused);
-    expect(db.prepare('SELECT revision FROM worlds WHERE id = ?').get(id).revision).toBe(before);
+    const res = await request(app).put(`/api/worlds/${id}`).set(authHeader(author)).send({ contentData: linkedContent() });
 
-    const plainAuthor = createUser();
-    const plain = (await publish(plainAuthor, richContent())).body.data;
-    const accepted = await request(app).put(`/api/worlds/${plain.id}`).set(authHeader(plainAuthor)).send({ contentData: linkedContent() });
-    expect(accepted.status).toBe(200);
+    expect(res.status).toBe(200);
+    expect((await served(id)).entities[0].images[1].data).toBe(LINK);
   });
 
-  it('refuses the flag on a world that links images, leaves it unflagged, and flags it once embedded', async () => {
-    const author = createUser();
-    const created = (await publish(author, linkedContent())).body.data;
+  it('turns the flag on for a world that links images', async () => {
+    const { id } = await flagged(linkedContent());
 
-    expectRefused(await flag(created.id));
-    expect(db.prepare('SELECT supporter_only FROM worlds WHERE id = ?').get(created.id).supporter_only).toBe(0);
-
-    const fixed = richContent();
-    expect((await request(app).put(`/api/worlds/${created.id}`).set(authHeader(author)).send({ contentData: fixed })).status).toBe(200);
-    expect((await flag(created.id)).status).toBe(200);
-  });
-
-  describe('with a Media List', () => {
-    const LINK_SOUND = 'https://cdn.example.com/theme.mp3';
-    const listed = (mediaList) => richContent({
-      worldOverview: { name: 'Listed', mediaList },
-      entities: [{ id: 'e1', name: 'Mira', images: [{ mediaId: 'm1' }] }]
-    });
-
-    it('refuses a linked image that sits only in the list, keyed by id, and skips the { mediaId } gallery value', async () => {
-      const refused = await publish(staff(), listed({
-        m1: { id: 'm1', name: 'Wren', kind: 'image', data: LINK },
-        m2: { id: 'm2', name: 'Fern', kind: 'image', data: TINY_PNG }
-      }), { supporterOnly: true });
-      expect(refused.status).toBe(400);
-      expect(refused.body.linkedImages).toEqual([{ where: 'Media List image "Wren"', url: LINK }]);
-    });
-
-    it('refuses a linked sound and an unnamed entry, used or not', async () => {
-      const refused = await publish(staff(), listed({
-        m1: { id: 'm1', kind: 'image', data: LINK },
-        m2: { id: 'm2', name: 'Theme', kind: 'sound', data: LINK_SOUND }
-      }), { supporterOnly: true });
-      expect(refused.status).toBe(400);
-      expect(refused.body.linkedImages.map((l) => l.where)).toEqual(['Media List image #1', 'Media List sound "Theme"']);
-    });
-
-    it('accepts a list that holds only data URLs', async () => {
-      const ok = await publish(staff(), listed({
-        m1: { id: 'm1', name: 'Wren', kind: 'image', data: TINY_PNG },
-        m2: { id: 'm2', name: 'Theme', kind: 'sound', data: AUDIO }
-      }), { supporterOnly: true });
-      expect(ok.status).toBe(201);
-    });
-  });
-
-  it('flags a world with no linked images, and a Mascot never goes through the world check', async () => {
-    const author = createUser();
-    const mascot = await request(app).post('/api/worlds').set(authHeader(author))
-      .send({ name: 'Mascot', kind: 'entity', thumbnail: TINY_PNG, contentData: { images: [{ data: LINK }] } });
-    expect(mascot.status).toBe(201);
-    expect((await flag(mascot.body.data.id)).status).toBe(200);
+    expect((await served(id)).entities[0].images[1].data).toBe(LINK);
   });
 });
 

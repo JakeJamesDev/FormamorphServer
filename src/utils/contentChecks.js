@@ -3,7 +3,6 @@ const { appVersionOf } = require('./appVersion');
 const { isBundledWorld, BUNDLED_WORLD_ERROR, isDefaultAvatar, DEFAULT_AVATAR_ERROR } = require('./bundledFingerprint');
 const { formatOf } = require('./contentFormat');
 const { contentSizeError } = require('./contentSize');
-const { linkedImageRefusal } = require('./linkedImages');
 const { modelList } = require('./modelList');
 const { readVrmLicenseMeta, licenseGate, normalizeVrmLicense } = require('./vrmLicenseGate');
 
@@ -61,7 +60,6 @@ const refused = (body) => ({ refusal: { status: 400, body: { success: false, ...
  * @param {Object} input
  * @param {Object} [input.contentData] - The content; an update may send none, which skips its checks
  * @param {string} input.kind - The listing's kind
- * @param {boolean} input.supporterOnly - Whether the listing is Supporter-only
  * @param {*} [input.models] - The request's models
  * @param {Object} [input.worldOverview] - The request's World overview
  * @param {*} [input.tags] - The request's tags
@@ -69,7 +67,7 @@ const refused = (body) => ({ refusal: { status: 400, body: { success: false, ...
  * @returns {Object} `{ refusal: { status, body } }`, or `{ fields }` with `tags`, `models`, `modelLicense`
  *   (the column's JSON), `appVersion` and `format`; each is undefined when there is nothing to write
  */
-function checkContent({ contentData, kind, supporterOnly, models, worldOverview, tags, publishing }) {
+function checkContent({ contentData, kind, models, worldOverview, tags, publishing }) {
   const rules = rulesFor(kind);
 
   // Size is capped per kind: a world may legitimately carry 100MB of base64 art, a lorebook may not.
@@ -84,9 +82,6 @@ function checkContent({ contentData, kind, supporterOnly, models, worldOverview,
 
   // After the size cap, so the one pass over the content is over bounded content.
   if (kind === 'world' && isBundledWorld(contentData)) return refused({ error: BUNDLED_WORLD_ERROR });
-
-  const linkedImages = supporterOnly && kind === 'world' ? linkedImageRefusal(contentData) : null;
-  if (linkedImages) return refused(linkedImages);
 
   if (kind === 'model') {
     const { error, license } = readModelContent(contentData);

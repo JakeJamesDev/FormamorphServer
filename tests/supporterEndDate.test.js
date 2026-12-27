@@ -362,41 +362,29 @@ describe('an edit after the end date and before the sweep', () => {
   });
 });
 
-describe('flagging a listing while a pending update links an image', () => {
+describe('turning the flag on while a pending update links an image', () => {
   const LINK = 'https://cdn.example.com/art.png';
   const review = (value) =>
     request(app).put('/api/settings/listing_review').set(authHeader(admin())).send({ value });
 
   afterEach(() => review(false));
 
-  /** A live world with embedded art, then an author edit held for review. */
-  const heldEdit = async (thumbnail) => {
+  it('flags the listing, and a mod can then approve the update into the private area', async () => {
     const author = createUser();
-    const created = await request(app).post('/api/worlds').set(authHeader(author)).send(worldPayload());
-    const id = created.body.data.id;
+    const id = (await request(app).post('/api/worlds').set(authHeader(author)).send(worldPayload())).body.data.id;
     await review(true);
-    const contentData = { ...worldPayload().contentData, worldOverview: { name: 'Held', thumbnail } };
-    const edit = await request(app).put(`/api/worlds/${id}`).set(authHeader(author)).send({ contentData });
-    expect(edit.status).toBe(200);
+    const contentData = { ...worldPayload().contentData, worldOverview: { name: 'Held', thumbnail: LINK } };
+    expect((await request(app).put(`/api/worlds/${id}`).set(authHeader(author)).send({ contentData })).status).toBe(200);
     expect(db.prepare('SELECT 1 FROM pending_updates WHERE world_id = ?').get(id)).toBeTruthy();
-    return id;
-  };
-
-  it('refuses, naming where each image sits, and leaves the listing public', async () => {
-    const id = await heldEdit(LINK);
-
-    const res = await flag(admin(), id, { supporterOnly: true });
-
-    expect(res.status).toBe(400);
-    expect(res.body.linkedImages).toEqual([{ where: 'World thumbnail', url: LINK }]);
-    expect(row(id).supporter_only).toBe(0);
-  });
-
-  it('flags a listing whose pending update links nothing (control)', async () => {
-    const id = await heldEdit(worldPayload().thumbnail);
 
     expect((await flag(admin(), id, { supporterOnly: true })).status).toBe(200);
+    const mod = createUser({ accountType: 'mod' });
+    expect((await request(app).post(`/api/reviews/${id}/approve`).set(authHeader(mod))).status).toBe(200);
+
     expect(row(id).supporter_only).toBe(1);
+    expect(inDir(paths.WORLDS_DIR, id)).toBe(false);
+    const stored = JSON.parse(fs.readFileSync(path.join(paths.SUPPORTER_PRIVATE_DIR, `${id}.json`), 'utf8'));
+    expect(stored.worldOverview.thumbnail).toBe(LINK);
   });
 });
 

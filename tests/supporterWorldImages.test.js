@@ -298,6 +298,7 @@ describe('which images a world marks', () => {
   it.each([
     ['no cover', async () => undefined],
     ['an undecodable cover', async () => 'data:image/webp;base64,AAAA'],
+    ['a linked cover', async () => 'https://cdn.example.com/art.png'],
     ['a { mediaId } naming no entry', async () => ({ mediaId: 'gone' })],
     ['an SVG cover', async () => svgCover()],
     ['an animated cover', async () => animatedPicture(700, 500)]

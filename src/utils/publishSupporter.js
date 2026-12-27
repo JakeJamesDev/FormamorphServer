@@ -71,7 +71,7 @@ async function publishSupporter({ card: cardBytes, thumbnail, author, name, desc
   const listingName = (name || card.name || '').trim();
   if (!listingName) throw new Error('The card has no name. Pass --name.');
 
-  const checked = checkContent({ contentData: card, kind: KIND, supporterOnly: true, publishing: true });
+  const checked = checkContent({ contentData: card, kind: KIND, publishing: true });
   if (checked.refusal) throw new Error(checked.refusal.body.error);
 
   const { row } = await publishListing({

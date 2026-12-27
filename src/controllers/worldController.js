@@ -37,7 +37,6 @@ const ListingEdit = require('../models/ListingEdit');
 const { publishListing } = require('../models/ListingPublish');
 const { removeRows, removeFiles } = require('../models/ListingRemoval');
 const { MODERATION_STATES, isApproved } = require('../config/listingReview');
-const PendingUpdate = require('../models/PendingUpdate');
 const MarkPicks = require('../models/MarkPicks');
 const { SUPPORTER_ONLY_ERROR, supporterAdmission, tierNotOpenError } = require('../utils/supporterAccess');
 const {
@@ -45,9 +44,7 @@ const {
 } = require('../utils/supporterSchedule');
 const { processForAccount, clearListingCache } = require('../utils/supporterProcessing');
 const { isSupporterOnlyNow, readEndDate, TIMED_KINDS } = require('../utils/supporterWindow');
-const { linkedImageRefusal } = require('../utils/linkedImages');
 const { refuseNewer } = require('../utils/formatGate');
-const { readPendingContent } = require('../utils/fileStorage');
 const {
   idList, dependencyRefusal, compatibilityRefusal, visibilityError, attachRelationships
 } = require('../utils/linkedContent');
@@ -62,17 +59,6 @@ const endDateRefusal = (endDate, { supporterOnly, kind }) => {
   if (!supporterOnly) return 'An end date needs a Supporter-only listing';
 
   return null;
-};
-
-// The 400 body when a world about to go Supporter-only links images, in its live content or in a pending update.
-const linkedImagesBeforeFlag = async (world) => {
-  if ((world.kind || DEFAULT_KIND) !== 'world') return null;
-
-  const live = linkedImageRefusal((await World.getContent(world.id)).contentData);
-  if (live) return live;
-
-  const update = PendingUpdate.findByWorldId(world.id);
-  return update && update.content_file ? linkedImageRefusal(await readPendingContent(update.content_file)) : null;
 };
 
 /**
@@ -513,9 +499,6 @@ exports.setSupporterOnly = async (req, res, next) => {
       if (stranded) return res.status(400).json({ success: false, error: stranded });
 
       if (fresh) {
-        const linkedImages = await linkedImagesBeforeFlag(world);
-        if (linkedImages) return res.status(400).json(linkedImages);
-
         // A listing past its end date that the sweep has not cleared yet starts a fresh window here.
         until = nextUntil || null;
         rows = nextRows;
@@ -628,7 +611,7 @@ exports.createWorld = async (req, res, next) => {
     }
 
     const checked = checkContent({
-      contentData, kind, supporterOnly, models: req.body.models,
+      contentData, kind, models: req.body.models,
       worldOverview: req.body.worldOverview, tags: req.body.tags, publishing: true
     });
     if (checked.refusal) return res.status(checked.refusal.status).json(checked.refusal.body);
@@ -756,7 +739,7 @@ exports.updateWorld = async (req, res, next) => {
     }
 
     const checked = checkContent({
-      contentData, kind, supporterOnly: isSupporterOnlyNow(world), models: req.body.models,
+      contentData, kind, models: req.body.models,
       worldOverview: req.body.worldOverview, tags: req.body.tags, publishing: false
     });
     if (checked.refusal) return res.status(checked.refusal.status).json(checked.refusal.body);

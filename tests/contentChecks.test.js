@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { createRequire } from 'module';
-import { app, request, db } from './context.js';
+import { app, request } from './context.js';
 import { createUser, authHeader, worldPayload, TINY_PNG } from './helpers.js';
 import { makeVrm1, PASSING_META } from './glbFixture.js';
 
@@ -9,15 +9,11 @@ const bundled = require('./fixtures/bundled-world.json');
 
 /**
  * Publish and update share one set of content checks. Refusals that other suites already send to both
- * routes (World size, bundled World, linked images, default Avatar, license gate) are not repeated here.
+ * routes (World size, bundled World, default Avatar, license gate) are not repeated here.
  */
 
-const admin = () => createUser({ accountType: 'admin' });
 const post = (user, body) => request(app).post('/api/worlds').set(authHeader(user)).send(body);
 const put = (user, id, body) => request(app).put(`/api/worlds/${id}`).set(authHeader(user)).send(body);
-
-const LINK = 'https://cdn.example.com/art.png';
-const linked = (content) => ({ ...content, worldOverview: { ...content.worldOverview, thumbnail: LINK } });
 
 const prompt = () => ({
   name: 'Fixture Prompt', kind: 'prompt', models: ['Cydonia-24B'], contentData: { appVersion: '2.0.3' }
@@ -49,31 +45,6 @@ describe('publish and update refuse the same input the same way', () => {
       expect(res.status).toBe(400);
       expect(res.body).toEqual({ success: false, error });
     }
-  });
-
-  it('a bundled World with a linked image on a Supporter-only World, as a bundled refusal', async () => {
-    const author = admin();
-    const created = await post(author, worldPayload({ supporterOnly: true }));
-    const contentData = linked(bundled);
-    const published = await post(author, worldPayload({ supporterOnly: true, contentData }));
-    const updated = await put(author, created.body.data.id, { contentData });
-
-    expect(published.body.error).toMatch(/bundled world/);
-    expect(updated.body).toEqual(published.body);
-    expect(updated.status).toBe(published.status);
-  });
-});
-
-describe('an update of a World whose Supporter-only end date has passed', () => {
-  it('takes linked images before the sweep clears the flag', async () => {
-    const author = admin();
-    const { id } = (await post(author, worldPayload({ supporterOnly: true }))).body.data;
-    db.prepare('UPDATE worlds SET supporter_until = ? WHERE id = ?').run(new Date(Date.now() - 1000).toISOString(), id);
-
-    const res = await put(author, id, { contentData: linked(worldPayload().contentData) });
-
-    expect(res.status).toBe(200);
-    expect(db.prepare('SELECT supporter_only FROM worlds WHERE id = ?').get(id).supporter_only).toBe(1);
   });
 });
 
