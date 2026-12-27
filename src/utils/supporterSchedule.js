@@ -165,7 +165,7 @@ const scheduleOrderRefusal = (rows, until) => {
  *
  * @param {Object} body - The request body
  * @param {number} [now] - Epoch milliseconds
- * @returns {{ provided: boolean, rows?: Array, until?: string|null, clear?: boolean, error?: string }}
+ * @returns {{ provided: boolean, rows?: Array, until?: string|null, error?: string }}
  */
 const readSchedule = (body, now = Date.now()) => {
   const schedule = body ? body.supporterSchedule : undefined;
@@ -173,7 +173,7 @@ const readSchedule = (body, now = Date.now()) => {
   if (body.supporterDays !== undefined || body.supporterUntil !== undefined) {
     return { provided: true, error: 'Send supporterSchedule, or supporterDays or supporterUntil, not both' };
   }
-  if (schedule === null) return { provided: true, clear: true, rows: [] };
+  if (schedule === null) return { provided: true, rows: [] };
   if (!isPlainObject(schedule)) return { provided: true, error: 'supporterSchedule must be an object or null' };
 
   const days = schedule.days !== undefined;
