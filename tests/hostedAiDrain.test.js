@@ -18,8 +18,8 @@ const ROUTE = '/api/hosted-ai/chat/completions';
 const IDLE_MS = 1000;
 
 const frame = (content) => `data: ${JSON.stringify({ id: 'c1', choices: [{ delta: { content } }] })}\n\n`;
-// About 2 MB: loopback buffers absorbed up to about 0.75 MB before the drain wait held on Windows.
-const HEAD = Array.from({ length: 128 }, (_, i) => frame(`${i}:${'x'.repeat(16_000)}`)).join('');
+// About 8 MB: with no reader, loopback buffers take up to about 0.75 MB on Windows and 2.6 MB on Linux.
+const HEAD = Array.from({ length: 512 }, (_, i) => frame(`${i}:${'x'.repeat(16_000)}`)).join('');
 const TAIL = Array.from({ length: 4 }, (_, i) => frame(`tail ${i}`)).join('')
   + 'data: {"id":"c1","choices":[],"usage":{"prompt_tokens":5,"completion_tokens":2}}\n\n';
 const DONE = 'data: [DONE]\n\n';
