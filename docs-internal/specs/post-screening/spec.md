@@ -176,8 +176,8 @@ It answers two kinds of question:
 
 ### Deploy
 
-- Step 1 needs only the bot to restart.
-- Step 2 adds a column, so the API deploys with the bot.
+- The small fix and the Staff post work add no column. They deploy together, and only the bot restarts.
+- The module adds a column, so the API deploys with the bot.
 
 ### Docs
 
@@ -187,10 +187,11 @@ It answers two kinds of question:
 
 ### Suggested order
 
-1. The small fix, with its tests. Deploy, then the list of old answers.
-2. Post screening with the count. The answer and the summary use it.
-3. The note, the pair recheck, the channel discussion and the check's context use it. The code outside the module that tests a stored verdict goes.
-4. The Staff post lines, the Rewrite after an edit of a left-out post, and the image rule for a call.
+1. The small fix, with its tests and the query for the old answers.
+2. The Staff post lines, and the Rewrite after an edit of a left-out post. Then deploy, and list the old answers.
+3. Post screening with the count and the rules for explicit posts and images. The live check, the guide search and the answer use it.
+4. The summary uses it.
+5. The note, the pair recheck, the pair search and the channel discussion use it. The code outside the module that tests a stored verdict goes.
 
 ## Testing Decisions
 
@@ -200,7 +201,7 @@ A good test asserts what a caller sees: what Post screening returns, or the rows
 - **A table at Post screening.** The scratch database, with no fake Discord. Rows for each role (user, asker, member, Morphie) against each verdict (none, clean, explicit, failed at 0, failed at 1, failed at 3), for both asks.
 - **Count rows.** A billed failure adds 1. An API error adds none. A refused call adds none. An edit resets. A new Transcription resets. Two readers share one count.
 - **Race rows.** An edit or a delete during the check. A clean text check after an explicit image. An explicit verdict that comes while a summary runs.
-- **Bot core tests for the defect.** The user calls with a fix, the check fails, the asker presses Mark solved: the summary holds the fix, and the answer is in use. The same with an explicit verdict: the answer is a draft. From the last step of the order, its Staff post has the line.
+- **Bot core tests for the defect.** The user calls with a fix, the check fails, the asker presses Mark solved: the summary holds the fix, and the answer is in use. The same with an explicit verdict: the answer is a draft. From the second step of the order, its Staff post has the line.
 - **The defect without a press.** The asker says that it works, and the hourly run writes the answer.
 - **Bot core tests for the in-use rule.** Each of these gives a draft:
   - A read post, then an explicit one.
