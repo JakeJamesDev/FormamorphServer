@@ -1,6 +1,6 @@
 # Discord bot texts
 
-Copy-ready texts for the Discord help bot. Post them once the bot is live and the privacy policy's **The Discord bot** section is published. Both link to that section.
+Copy-ready texts for the Discord help bot, and the lines it writes to staff. Post the copy-ready ones once the bot is live and the privacy policy's **The Discord bot** section is published. Both copy-ready texts link to that section.
 
 ## 📌 Pinned note in #help
 
@@ -30,3 +30,12 @@ AI help bot for Formamorph. Answers in #help from the guide. Logs #help messages
 > ⚠️ The `#discord-bot` anchor works once the site's privacy page has `id="discord-bot"` on the Discord bot heading.
 
 > ⚠️ The policy and the note promise **180 days**. The `discord_bot` setting's log retention must stay at 180 days, or the policy text changes first.
+
+## 🧑‍⚖️ Staff post lines
+
+The bot writes these on a draft's post in the staff channel. They are not copied by hand.
+
+```text
+⚠️ A post of yours was left out: the check marked it explicit.
+⚠️ An image post of yours was left out: its images were not read.
+```

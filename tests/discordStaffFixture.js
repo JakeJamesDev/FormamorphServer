@@ -63,7 +63,7 @@ const configure = (changes = {}) => Setting.set(DISCORD_BOT, {
  * `during.<call>` runs while it is on its way. `lookup` is what Discord says of a saved answer's source. */
 const makeDiscord = () => {
   const discord = {
-    messages: new Map(), marks: new Set(), failing: {}, during: {}, edits: 0, private: [], lookups: [],
+    messages: new Map(), marks: new Set(), attached: null, failing: {}, during: {}, edits: 0, private: [], lookups: [],
     lookup: ({ messageId }) => ({ type: 'edit', id: messageId, content: 'As it was.', images: [], moreImages: 0, editedAt: null })
   };
   const guard = (name) => { if (discord.failing[name]) throw discord.failing[name]; };
@@ -142,6 +142,8 @@ const makeBot = ({ discord = makeDiscord(), summary = () => SOLVED, verdict = ()
     id: BOT,
     at: CONNECTED_AT,
     guildId: () => GUILD,
+    // The images of every message an image read asks for again.
+    fetch: async () => discord.attached,
     fetchThread: async (id) => ({
       type: 'thread', id, parentId: HELP, creatorId: BOT, starter: { authorId: ANNA, isBot: false }, name: 'LM Studio', archived: true
     }),

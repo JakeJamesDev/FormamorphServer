@@ -7,7 +7,8 @@ const DiscordThread = require('../models/DiscordThread');
 const { DAY_MS, HOUR_MS } = require('../config/time');
 const { RATINGS } = require('./buttons');
 const {
-  asShown, holdsSomething, isAfter, isPlayers, isScreenedClean, leftOutPosts, newestOf, questionOf, saysSomething, summaryPosts
+  asShown, holdsSomething, isAfter, isPlayers, isScreenedClean, leftOutPosts, newestOf, questionOf, saysSomething, storedLeftOutPosts,
+  summaryPosts
 } = require('./conversations');
 const { isEmptyRow } = require('./images');
 const { SAVED_ANSWER_CHARS, SAVED_QUESTION_CHARS, SUMMARY_SCHEMA, SUMMARY_SYSTEM, summaryContent } = require('./persona');
@@ -186,6 +187,30 @@ const createSavedAnswers = ({
     } else {
       setState(threadId, { state: 'draft' });
     }
+  };
+
+  /** The thread with a saved answer that a logged post is in, or null. */
+  const answeredThreadOf = (messageId) => {
+    const row = DiscordHelpLog.get(messageId);
+    if (!row) return null;
+    // A channel reply from before the thread existed belongs to it through the message it replies to.
+    const candidates = [row.channelId, DiscordThread.ofMessage(messageId), row.replyTo && DiscordThread.ofMessage(row.replyTo)];
+
+    return candidates.find((threadId) => threadId && DiscordSavedAnswer.get(threadId)) ?? null;
+  };
+
+  /**
+   * Whether a judgment covered a post of the user and left it out, so an edit of it starts a Rewrite. Ask before the
+   * log stores the edit, which clears the post's verdict.
+   */
+  const judgedLeftOut = (threadId, messageId) => {
+    const { userId } = settings();
+    const saved = DiscordSavedAnswer.get(threadId);
+    const thread = DiscordThread.get(threadId);
+    // With no row, the judgments covered what was there when the text was written.
+    const isCovered = thread ? !isAfter(messageId, thread.judgedId) : DiscordHelpLog.get(messageId).createdAt <= saved.updatedAt;
+
+    return isCovered && storedLeftOutPosts(threadId, { userId, named, saved }).some((post) => post.messageId === messageId);
   };
 
   /** What is older than this ISO instant is past retention. */
@@ -370,9 +395,16 @@ const createSavedAnswers = ({
     };
     const posts = summaryPosts(thread, side, userId);
     let isLeftOut = false;
+    /** The rows this run read or left out, as it saw them. */
+    let seen = [];
+    /** Whether an edit or a delete took one back meanwhile, so the run says nothing of the thread as it is now. */
+    const isOutdated = () => seen.some((row) => {
+      const stored = DiscordHelpLog.get(row.messageId);
+      return stored?.content !== row.content || JSON.stringify(stored.transcription) !== JSON.stringify(row.transcription);
+    });
     /** Nothing to save until new posts come. An answer that waits for new text goes. */
     const giveUp = () => {
-      if (overrulesOf(threadId) !== run.overrulesBefore) return;
+      if (overrulesOf(threadId) !== run.overrulesBefore || isOutdated()) return;
       if (isRewrite) {
         onErased(DiscordBotData.forgetSaved([threadId], userId));
         return;
@@ -390,7 +422,9 @@ const createSavedAnswers = ({
     if (isIncomplete && !tryFailed(threadId, 'screenTries')) return;
     const read = readable(posts, thread, userId);
     const atStart = DiscordHelpLog.threadSide(threadId, userId).filter(({ messageId }) => !isAfter(messageId, run.newestId));
-    isLeftOut = leftOutPosts(thread, atStart, { userId, named, saved }).length > 0;
+    const leftOut = leftOutPosts(thread, atStart, { userId, named, saved }).map(({ messageId }) => messageId);
+    isLeftOut = leftOut.length > 0;
+    seen = [...read.map(({ row }) => row), ...atStart.filter(({ messageId }) => leftOut.includes(messageId))];
     const hasUserPost = read.some(({ row, role, shown }) => (
       role === 'user' && isAfter(row.messageId, editedId) && saysSomething({ ...row, transcription: shown.transcription }, named)
     ));
@@ -432,12 +466,7 @@ const createSavedAnswers = ({
     const current = DiscordThread.get(threadId);
     if (!current || overrulesOf(threadId) !== run.overrulesBefore) return;
     if (!isRewrite && isRejected(current, sideOf(threadId))) return;
-    // Written from text that an edit or a delete took back.
-    const isOutdated = read.some(({ row }) => {
-      const stored = DiscordHelpLog.get(row.messageId);
-      return stored?.content !== row.content || JSON.stringify(stored.transcription) !== JSON.stringify(row.transcription);
-    });
-    if (isOutdated) return;
+    if (isOutdated()) return;
     const summary = { ...output, embedded, posts: sourcesOf(output.sources, read, threadId) };
     if (isRewrite) applyRewrite(threadId, summary, { isLeftOut });
     else await apply(thread, summary, { ...run, hasUserPost, isLeftOut, hasWords: hasSolvingWords(read) }, post);
@@ -480,6 +509,8 @@ const createSavedAnswers = ({
     onApproved,
     onErased,
     onEdited,
+    answeredThreadOf,
+    judgedLeftOut,
 
     /** The hourly run: delete the answers past retention (Q19). */
     expire: () => onErased(DiscordBotData.expireSaved({ before: retentionStart(), userId: settings().userId })),

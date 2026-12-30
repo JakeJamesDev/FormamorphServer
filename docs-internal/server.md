@@ -192,6 +192,14 @@ A post shows the state, a link to the thread, the question, the answer, and the 
 - Only the user's press counts. Anyone else gets a private note.
 - The buttons work while the bot is paused. While it is disabled, a press does nothing.
 - A decision lasts. A player's later post only adds "New posts since your decision", with no model call. The same button again clears that line.
+- A draft whose thread holds a post of yours that was [left out](#saved-answers) says why, in one line for each reason. The lines go when you press ✅ or ❌, when the post is deleted, and while the post shows "Being rewritten".
+
+| Line | The thread holds |
+|---|---|
+| ⚠️ A post of yours was left out: the check marked it explicit. | an explicit post of yours |
+| ⚠️ An image post of yours was left out: its images were not read. | a post of yours that is only images, and none was read |
+
+- An edit of a left-out post writes the answer again, as an edit of a source does. A draft stays a draft, and a rejected answer stays rejected. A post that no judgment has covered yet starts no rewrite, because the next judgment reads its new text.
 - A new post of the user in the thread writes the answer again. It is in use when the summary read a post of theirs and left out none. One from just before a ✅ still does, so a correction is not lost.
 - While a post shows "Being rewritten", it has no text. ❌ counts, and ✅ approves nothing.
 - A ✅ on a post whose text just changed approves nothing. The post shows the new text first.

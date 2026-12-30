@@ -165,8 +165,10 @@ It answers two kinds of question:
 
 - A draft shows one more line when its thread holds an explicit post of the user: `⚠️ A post of yours was left out: the check marked it explicit.`
 - A draft shows another line when its thread holds a post of the user that is only images, and none was read: `⚠️ An image post of yours was left out: its images were not read.`
+- The lines show only under the draft line. A post that shows "Being rewritten" has neither, and they come back with the new text if they still apply.
+- An answer that was approved and became a draft has no ✅ that stands. So posts of the user from before that ✅ count again, for the lines and for the edit rule.
 - Both lines come from the stored rows at each sync, so they need no column. A line goes when the user decides, or when the post is deleted.
-- When the user edits a post that was left out and the thread has a Saved answer, a Rewrite starts, as for an edited source. The new text can then hold the fix. A draft stays a draft until the user's ✅.
+- When the user edits a post that was left out and the thread has a Saved answer, a Rewrite starts, as for an edited source. The new text can then hold the fix. An edit of a post that no judgment has covered yet starts no Rewrite, because the next judgment reads it. A draft stays a draft until the user's ✅.
 - The texts go in the bot texts document with the other staff lines.
 
 ### Old answers

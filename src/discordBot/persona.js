@@ -158,9 +158,11 @@ const STAFF_STATES = Object.freeze({
   rewriting: '✏️ **Being rewritten.** Someone edited a message it came from.'
 });
 
-/** The line for players' posts after a decision (Q15), and the private notes to someone who presses a staff button (Q20). */
+/** A staff post's lines for players' posts after a decision (Q15) and for the user's left-out posts, and the private notes on its buttons (Q20). */
 const STAFF_NOTES = Object.freeze({
   newPosts: '🔔 New posts since your decision.',
+  leftOutExplicit: '⚠️ A post of yours was left out: the check marked it explicit.',
+  leftOutImages: '⚠️ An image post of yours was left out: its images were not read.',
   notYours: 'Only the operator can approve or reject a saved answer.',
   changed: 'This answer just changed. Read it again before you approve it.',
   rewriting: 'This answer is being rewritten. You can approve the new text when it is here.'

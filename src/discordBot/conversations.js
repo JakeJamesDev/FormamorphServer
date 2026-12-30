@@ -1,5 +1,6 @@
 const DiscordHelpLog = require('../models/DiscordHelpLog');
 const DiscordReply = require('../models/DiscordReply');
+const DiscordThread = require('../models/DiscordThread');
 const { MINUTE_MS } = require('../config/time');
 const { isEmptyRow, shownTranscription } = require('./images');
 const { shorten } = require('./text');
@@ -158,6 +159,11 @@ const leftOutPosts = (thread, side, { userId, named, saved }) => {
     .map(({ messageId, screen }) => ({ messageId, reason: screen === 'explicit' ? 'explicit' : 'images' }));
 };
 
+/** `leftOutPosts` of a thread from what is stored now. A thread whose row is gone has no asker. */
+const storedLeftOutPosts = (threadId, options) => leftOutPosts(
+  DiscordThread.get(threadId) ?? { threadId, askerId: null }, DiscordHelpLog.threadSide(threadId, options.userId), options
+);
+
 /**
  * The conversation of a thread, as a message in it sees it: the question, then the newest posts before the
  * message. The bot post it replies to comes along when it is older than those.
@@ -280,5 +286,5 @@ const channelDiscussion = ({ id, channelId, authorId, createdAt }, userId, shown
 
 module.exports = {
   BOT_NAME, CONVERSATION_GAP_MS, asShown, channelDiscussion, conversationOf, holdsSomething, idAt, isAfter, isPlayers, isScreenedClean, leftOutPosts, madeAt, messagesBefore, newestOf,
-  questionOf, roleIn, saysSomething, summaryPosts, runsOf, threadConversation
+  questionOf, roleIn, saysSomething, storedLeftOutPosts, summaryPosts, runsOf, threadConversation
 };

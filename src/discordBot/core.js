@@ -587,7 +587,7 @@ const createBotCore = ({
     learnThread: (threadId) => threadOf({ channelId: threadId })
   });
   const solvedThreads = createSolvedThreads({ settings, inHelp, inTurn, threadOf, selfId: () => selfId, saved, log });
-  const staff = createStaffChannel({ settings, inTurn, guildId: () => guildId(), solvedThreads });
+  const staff = createStaffChannel({ settings, inTurn, guildId: () => guildId(), named, solvedThreads });
 
   /** Messages that wait for their author's turn and their thread's, by id: an edit meanwhile updates them. */
   const waiting = new Map();
@@ -881,12 +881,19 @@ const createBotCore = ({
       });
     }
     const isLogged = DiscordHelpLog.get(event.id) !== undefined;
+    const answeredId = saved.answeredThreadOf(event.id);
+    // Asked before the edit is stored, which clears the post's verdict.
+    const wasLeftOut = answeredId !== null && saved.judgedLeftOut(answeredId, event.id);
     const isChanged = DiscordHelpLog.edit(event.id, event.content, attached.total, (stored) => keptReadings(stored, attached));
     for (const { threadId, authorId, updatedAt } of uses) {
       const isNewer = (event.editedAt ?? 0) > Date.parse(updatedAt);
       if (isLogged ? isChanged : isNewer) saved.onEdited(threadId, { byUser: authorId === userId });
     }
     if (!isChanged) return;
+    // The staff post's left-out lines come from the row the edit just changed.
+    if (answeredId !== null) staff.touch(answeredId);
+    // The new text can hold the user's fix, so it is read like an edit of a source.
+    if (wasLeftOut && !uses.some(({ threadId }) => threadId === answeredId)) saved.onEdited(answeredId, { byUser: true });
     // The bot's answer fits the old question only.
     if (DiscordReply.partsOf(event.id).length > 0) DiscordPair.removeBot(event.id);
     await past.reembed(event.id);
@@ -903,7 +910,12 @@ const createBotCore = ({
 
   /** Messages deleted in Discord leave every pair and saved answer too (Q18, HB-Q38). */
   const onDelete = (messageIds, post) => {
-    for (const id of messageIds) gone.add(id);
+    for (const id of messageIds) {
+      gone.add(id);
+      // A left-out post is no source, so nothing else tells its staff post.
+      const answeredId = saved.answeredThreadOf(id);
+      if (answeredId !== null) staff.touch(answeredId);
+    }
     saved.onErased(DiscordBotData.forgetMessages(messageIds, settings().userId));
 
     return solvedThreads.onDelete(messageIds, post);

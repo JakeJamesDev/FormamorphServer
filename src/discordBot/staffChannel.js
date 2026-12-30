@@ -4,7 +4,7 @@ const DiscordReaction = require('../models/DiscordReaction');
 const DiscordSavedAnswer = require('../models/DiscordSavedAnswer');
 const DiscordStaffPost = require('../models/DiscordStaffPost');
 const { RATINGS, STAFF_DECISIONS, staffButtons } = require('./buttons');
-const { isAfter } = require('./conversations');
+const { isAfter, storedLeftOutPosts } = require('./conversations');
 const { isUnknownChannel, isUnknownMessage } = require('./events');
 const { STAFF_NOTES, STAFF_STATES } = require('./persona');
 const { DISCORD_MESSAGE_LIMIT, shorten } = require('./text');
@@ -36,13 +36,25 @@ const hasPlayerPostSince = ({ threadId, decided, decidedPostId }, userId) => dec
   && DiscordHelpLog.threadSide(threadId, userId)
     .some(({ messageId, authorId, isBot }) => !isBot && authorId !== userId && isAfter(messageId, decidedPostId));
 
+/** The lines that say why a draft's thread holds posts of the user that no summary reads. */
+const leftOutLines = (saved, { userId, named }) => {
+  if (saved.rewriting || saved.state !== 'draft') return [];
+  const reasons = new Set(storedLeftOutPosts(saved.threadId, { userId, named, saved }).map(({ reason }) => reason));
+
+  return [
+    ...(reasons.has('explicit') ? [STAFF_NOTES.leftOutExplicit] : []),
+    ...(reasons.has('images') ? [STAFF_NOTES.leftOutImages] : [])
+  ];
+};
+
 /** A saved answer's post, within Discord's limit for one message. */
-const contentOf = (saved, { guildId, userId }) => {
+const contentOf = (saved, { guildId, userId, named }) => {
   const countOf = (emoji) => DiscordReaction.countOnAnswersUsing({ threadId: saved.threadId, emoji });
   const [up, down] = [countOf(RATINGS.up), countOf(RATINGS.down)];
   const state = decisionOn(saved) === 'approve' ? STAFF_STATES.approved : STAFF_STATES[saved.state];
   const head = [
     saved.rewriting ? STAFF_STATES.rewriting : state,
+    ...leftOutLines(saved, { userId, named }),
     ...(hasPlayerPostSince(saved, userId) ? [STAFF_NOTES.newPosts] : []),
     ...(guildId ? [`🧵 https://discord.com/channels/${guildId}/${saved.threadId}`] : [])
   ].join('\n');
@@ -60,10 +72,11 @@ const contentOf = (saved, { guildId, userId }) => {
  * @param {Object} deps
  * @param {Function} deps.settings - Returns the current `discord_bot` value
  * @param {Function} deps.inTurn - `(key, run)` runs one key's work one at a time
+ * @param {Function} deps.named - `(text)` → the text with the bot's mention as its name
  * @param {Function} deps.guildId - Returns the Discord server's id, or null while it is not known
  * @param {{ takeStaffDecision: Function }} deps.solvedThreads - Takes a decision to the saved answer and its thread
  */
-const createStaffChannel = ({ settings, inTurn, guildId, solvedThreads }) => {
+const createStaffChannel = ({ settings, inTurn, guildId, named, solvedThreads }) => {
   const touched = new Set();
 
   /** Bring the post of one thread's saved answer in line with what is stored now. */
@@ -80,7 +93,7 @@ const createStaffChannel = ({ settings, inTurn, guildId, solvedThreads }) => {
     const isPosting = mayPost && server !== null;
     const places = isPosting ? [current ?? { channelId, messageId: null, shown: null, mustClear: 0 }] : posts.filter(({ mustClear }) => mustClear);
     for (const place of saved ? places : []) {
-      const content = contentOf(isPosting ? saved : { ...saved, rewriting: true }, { guildId: server, userId });
+      const content = contentOf(isPosting ? saved : { ...saved, rewriting: true }, { guildId: server, userId, named });
       const components = staffButtons(decisionOn(saved));
       const shown = createHash('sha256').update(JSON.stringify([content, components, saved.updatedAt])).digest('hex');
       if (place.shown !== shown || place.mustClear) {
