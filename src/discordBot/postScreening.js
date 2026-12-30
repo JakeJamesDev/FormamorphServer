@@ -162,7 +162,7 @@ const createPostScreening = ({ settings, checkPost, probe }) => {
      * its text, and the image counts as not read.
      *
      * @param {string} messageId
-     * @returns {boolean} False when the post is gone or an edit removed the images meanwhile
+     * @returns {boolean} False when the post is gone, or already holds a Transcription, as after an edit removed its images
      */
     onExplicitImage: (messageId) => {
       const row = DiscordHelpLog.get(messageId);

@@ -268,5 +268,5 @@ const channelDiscussion = ({ id, channelId, authorId, createdAt }, userId, shown
 
 module.exports = {
   BOT_NAME, CONVERSATION_GAP_MS, channelDiscussion, conversationOf, holdsSomething, idAt, isAfter, leftOutPosts, madeAt, messagesBefore, newestOf,
-  questionOf, roleIn, saysSomething, storedLeftOutPosts, summaryPosts, runsOf, threadConversation
+  questionOf, saysSomething, storedLeftOutPosts, summaryPosts, runsOf, threadConversation
 };

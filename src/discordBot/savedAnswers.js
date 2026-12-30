@@ -17,17 +17,18 @@ const { takesPlace } = require('./postScreening');
  * question and one answer. It runs a day after the last post, or at once when someone marks the thread solved.
  *
  * A solved thread gives an answer in use when the summary read a post of the user and left out none, else a draft.
- * A 👍 from the asker or the user gives a draft too, while nobody says that the problem is still there; it never marks the thread solved or open (Q22). The user's reopening rejects it, and only
- * the user, by a new post or by marking the thread solved, brings it back.
+ * A 👍 from the asker or the user gives a draft too, while nobody says that the problem is still there; it never marks
+ * the thread solved or open (Q22). The user's reopening rejects it, and only the user, by a new post or by marking the
+ * thread solved, brings it back.
  *
  * In the staff channel the user approves or rejects an answer (Q15, Q20). After that, no player's post changes it.
  *
- * An edit of a source clears the text at once, and the hourly run writes it again without a verdict (Q18). A deleted source
- * takes the answer along.
+ * An edit of a source, or of a post of the user that was left out, clears the text at once, and the hourly run writes it
+ * again without a verdict (Q18). A deleted source takes the answer along.
  */
 
 const SUMMARY_MAX_TOKENS = 1500;
-/** How often a summary waits for an image read or a usable output before it goes on without. */
+/** How often a thread's image reads or its summary call may fail: then the summary goes on without the images, or gives up. */
 const MAX_TRIES = 3;
 /** A thread's tries as they start over. */
 const NO_TRIES = Object.freeze({ summaryTriedAt: null, summaryTries: 0, screenTries: 0 });
@@ -380,7 +381,7 @@ const createSavedAnswers = ({
     if (!wasPressed && isSolved !== isSolvedNow) await setSolved(threadId, isSolved, post);
   };
 
-  /** Give an answer an edit cleared its new text. It is no judgment, so every state stays, unless a post of the user was left out. Later posts still get theirs. */
+  /** Give an answer an edit cleared its new text. It is no judgment: the state stays, unless a post of the user was left out. */
   const applyRewrite = (threadId, summary, { isLeftOut }) => {
     touch(threadId);
     DiscordSavedAnswer.rewrite({ threadId, ...written(summary) });

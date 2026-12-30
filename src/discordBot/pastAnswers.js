@@ -242,7 +242,7 @@ const createPastAnswers = ({ embedder }) => {
 
     /**
      * The pairs and the saved answers in use nearest a query vector, best first. Each matches by its question or its
-     * answer. A pair whose question waits for its check is left out.
+     * answer. A pair that Post screening holds back is left out.
      *
      * @param {import('./queryEmbedder').QueryVector|null} vector
      * @param {Object} [options]

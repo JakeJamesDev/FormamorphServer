@@ -86,7 +86,7 @@ shares the checkout, the env file, the database and the `settings` table with th
 | 🧑‍⚖️ Staff channel | Each saved answer is one post in the private channel of the setting's `staffChannelId`, where the user presses ✅ or ❌. [How it works](#staff-channel). |
 | 🗂️ Past answers | Each question gets the nearest past answers by vectors of the query model, below the guide, and Sonnet can search more with `search_past_answers`. They are the saved answers in use, and pairs of a question and its answer. Since saved answers exist, a pair forms only outside a thread. The older pairs stay. |
 | 🔕 Ignored players | Any member runs `/ignore-me` to stop the bot's replies to them, and again to turn them back on. Their posts are logged, with no check, image read or limit slot. A mention of the bot or a Reply to one of its posts still gets one answer. In the channel, that answer also reads what they posted just before. The bot keeps no note about them. `/forget-me` keeps the setting. |
-| 🚦 Worth-answering check | Haiku reads each message first. Small talk gets silence. For an uncalled #help message, Haiku also reads the channel's recent clean messages from everyone, cut to 300 characters, with each one Morphie replied to named by its thread. A message that only continues that discussion and asks nothing gets silence. Search and Sonnet never see these messages. A question that needs a person, or that the guide misses, gets a fixed "not sure" reply that mentions `userId`; explicit story text gets a fixed decline with the same mention. Only the rest reaches Sonnet. When Sonnet returns no usable answer, the player gets the "not sure" reply and the log shows `the answer call returned` with the stop reason. A failed call stays silent and logs `the answer call failed`. |
+| 🚦 Worth-answering check | Haiku reads each message first. Small talk gets silence. For an uncalled #help message, Haiku also reads the channel's recent messages, cut to 300 characters: the clean ones of players, and the user's that are not explicit, with each one Morphie replied to named by its thread. A message that only continues that discussion and asks nothing gets silence. Search and Sonnet never see these messages. A question that needs a person, or that the guide misses, gets a fixed "not sure" reply that mentions `userId`; explicit story text gets a fixed decline with the same mention. Only the rest reaches Sonnet. When Sonnet returns no usable answer, the player gets the "not sure" reply and the log shows `the answer call returned` with the stop reason. A failed call stays silent and logs `the answer call failed`. |
 | ⏳ Player limits | `limits.perHour` and `limits.perDay` replies per player, per UTC clock hour and UTC day. Over a limit, the bot reacts ⏳ once per window and stays quiet. An image-only message gets one request for the error text per 10 minutes. |
 | 🔌 Reconnects | A message sent while the gateway was down, or replayed by a resume, is logged and never answered. One from before the newest `/forget-me` is not logged, so no erased message comes back. [What it reads](#reconnects). |
 
@@ -144,7 +144,7 @@ No reader here takes an explicit post, the user's included. A failed check never
 - 📝 **Note.** It takes the newest 40 posts. An explicit post or one given up takes no place there, the user's too. The user's reply to a player's explicit post stays in it. An image that was not read shows as a "not read" mark beside the post's text. A post of only such images stays out.
 - 🗂️ **Pair.** A question given up or explicit leaves its pair, with no check. The user's reply stays, and a search still finds it. A later edit does not bring the question back.
 - 🔁 **When a question is checked.** A message of the user and an edit check only questions with no verdict. The start and the hourly run also check the failed ones again.
-- 🔗 **A new pair.** A reply to a given-up question makes a pair, so the reply is searchable. A reply to an explicit question makes none.
+- 🔗 **A new pair.** A reply to a given-up question makes a pair, so the reply is searchable. A question with an image that was never read is read and checked first. A reply to an explicit question makes none.
 - 🔞 A pair whose answer by the user is explicit stays out of searches.
 
 <a id="query-model"></a>
@@ -236,7 +236,7 @@ This holds for a judgment, a forced summary and a rewrite.
 | ✏️ A player's post is edited after its check, while the summary checks other posts | Waits for the check of the new text. |
 | 🖼️ An image read fails | Waits, and goes on without the image after the third failed try of the thread (`discord_threads.screen_tries`). It makes no fourth try, also while an open post keeps it waiting. |
 | ⏸️ A pause, the ceiling or a switch-off refuses a call | Writes nothing and uses no try. |
-| 🔞 A post it read is edited, deleted or found explicit before it is stored | Is dropped. The next hourly run writes one from the posts as they are then. |
+| 🔞 A post it read is edited, deleted or found explicit before it is stored | Is dropped. The first hourly run at least an hour later writes one from the posts as they are then. |
 
 - After a failed try, only the hourly run tries again. **Mark solved** does not.
 - When a check hides a post, an older one takes its place among the newest 100 and is checked in the same run.
