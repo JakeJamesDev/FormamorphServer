@@ -3,7 +3,7 @@ const DiscordReply = require('../models/DiscordReply');
 const DiscordThread = require('../models/DiscordThread');
 const { MINUTE_MS } = require('../config/time');
 const { isEmptyRow } = require('./images');
-const { asShown, isPlayers, takesPlace } = require('./postScreening');
+const { asShown, isPlayers, mayRead, takesPlace } = require('./postScreening');
 const { shorten } = require('./text');
 
 /**
@@ -109,7 +109,8 @@ const saysSomething = ({ content, transcription }, named) => (
 const holdsSomething = (row, named) => saysSomething(row, named) || row.imageCount > 0 || row.transcription?.notRead > 0;
 
 /**
- * The newest posts of a thread, its question first, without what no summary reads.
+ * The newest posts of a thread, its question first, without what no summary reads. An explicit post of the user keeps its
+ * place, because the summary counts it as left out.
  *
  * @param {{ threadId: string, askerId: string|null }} thread
  * @param {Object[]} side - The thread's rows from `DiscordHelpLog.threadSide`
@@ -117,7 +118,7 @@ const holdsSomething = (row, named) => saysSomething(row, named) || row.imageCou
  */
 const summaryPosts = ({ threadId, askerId }, side, userId) => {
   const rows = side.map((row) => ({ ...row, role: roleIn(row, askerId, userId) }))
-    .filter((row) => !(isPlayers(row) && row.screen === 'explicit') && (!isEmptyRow(row) || row.imageCount > 0));
+    .filter((row) => (isPlayers(row) ? takesPlace(row) : !isEmptyRow(row) || row.imageCount > 0));
   const asked = questionOf(threadId);
 
   return [...rows.filter(({ messageId }) => messageId === asked), ...rows.filter(({ messageId }) => messageId !== asked).slice(-SUMMARY_POSTS)];
@@ -140,8 +141,8 @@ const leftOutPosts = (thread, side, { userId, named, saved }) => {
 
   return summaryPosts(thread, side, userId)
     .filter((row) => row.role === 'user' && isAfter(row.messageId, approvedAt) && holdsSomething(row, named))
-    .filter((row) => row.screen === 'explicit' || !saysSomething(row, named))
-    .map(({ messageId, screen }) => ({ messageId, reason: screen === 'explicit' ? 'explicit' : 'images' }));
+    .filter((row) => !mayRead(row) || !saysSomething(row, named))
+    .map((row) => ({ messageId: row.messageId, reason: mayRead(row) ? 'images' : 'explicit' }));
 };
 
 /** `leftOutPosts` of a thread from what is stored now. A thread whose row is gone has no asker. */

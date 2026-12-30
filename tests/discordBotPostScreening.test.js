@@ -334,3 +334,48 @@ describe('the checks for one answer', () => {
     expect([contents(posts), state]).toEqual([['one', 'three'], 'open']);
   });
 });
+
+describe('the checks for one summary', () => {
+  it('run one after the other, each on the post as it is at its turn', async () => {
+    const [first, changed, removed] = [stored('member'), stored('member', { content: 'Before' }), stored('member')];
+    const read = [];
+    let running = 0;
+    const screening = make({
+      check: async (row) => {
+        running += 1;
+        read.push([row.messageId, row.content, running]);
+        if (row.messageId === first.messageId) {
+          edit(screening, changed, { content: 'After' });
+          db.prepare('DELETE FROM discord_help_log WHERE message_id = ?').run(removed.messageId);
+        }
+        await new Promise((resolve) => { setImmediate(resolve); });
+        running -= 1;
+        return CLEAN;
+      }
+    });
+    const { posts, state } = await screening.screen([first, changed, removed], { inTurn: true });
+
+    expect(read).toEqual([[first.messageId, expect.any(String), 1], [changed.messageId, 'After', 1]]);
+    expect([posts.map(({ messageId }) => messageId), state]).toEqual([[first.messageId, changed.messageId], 'done']);
+  });
+
+  it.each([
+    ['the probe', () => { let left = 1; return { mayCall: () => (left -= 1) >= 0 }; }, 1],
+    ['the meter during the call', () => { let left = 1; return { check: () => ((left -= 1) >= 0 ? CLEAN : REFUSED) }; }, 2]
+  ])('stop at the first one that %s refuses', async (_, options, checks) => {
+    const posts = [stored('member'), stored('member'), stored('member')];
+    const screening = make(options());
+    const { state } = await screening.screen(posts, { inTurn: true });
+
+    expect([state, screening.checked.length]).toEqual(['refused', checks]);
+    expect(posts.map(verdictOf)).toEqual([['clean', 0], [null, 0], [null, 0]]);
+  });
+
+  it('go on after one that fails', async () => {
+    const posts = [stored('member'), stored('member')];
+    const screening = make({ check: (row) => (row.messageId === posts[0].messageId ? ERROR : CLEAN) });
+    const { posts: shown, state } = await screening.screen(posts, { inTurn: true });
+
+    expect([shown.map(({ messageId }) => messageId), state]).toEqual([[posts[1].messageId], 'open']);
+  });
+});

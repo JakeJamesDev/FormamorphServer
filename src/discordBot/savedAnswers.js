@@ -9,9 +9,8 @@ const { RATINGS } = require('./buttons');
 const {
   holdsSomething, isAfter, leftOutPosts, newestOf, questionOf, saysSomething, storedLeftOutPosts, summaryPosts
 } = require('./conversations');
-const { isEmptyRow } = require('./images');
 const { SAVED_ANSWER_CHARS, SAVED_QUESTION_CHARS, SUMMARY_SCHEMA, SUMMARY_SYSTEM, summaryContent } = require('./persona');
-const { asShown, isPlayers, mayRead } = require('./postScreening');
+const { takesPlace } = require('./postScreening');
 
 /**
  * Saved answers (Q4, Q9 to Q11, Q16): the check model reads a thread, judges whether it is solved, and writes one
@@ -28,7 +27,7 @@ const { asShown, isPlayers, mayRead } = require('./postScreening');
  */
 
 const SUMMARY_MAX_TOKENS = 1500;
-/** How often a summary waits for a check, an image read or a usable output before it goes on without. */
+/** How often a summary waits for an image read or a usable output before it goes on without. */
 const MAX_TRIES = 3;
 /** A thread's tries as they start over. */
 const NO_TRIES = Object.freeze({ summaryTriedAt: null, summaryTries: 0, screenTries: 0 });
@@ -37,7 +36,7 @@ const NO_TRIES = Object.freeze({ summaryTriedAt: null, summaryTries: 0, screenTr
  * @param {Object} deps
  * @param {Function} deps.settings - Returns the current `discord_bot` value
  * @param {ReturnType<import('./meter').createMeter>} deps.meter - Makes each model call
- * @param {Function} deps.checkAlone - `(row, role)` checks one logged message; resolves to the check's result
+ * @param {ReturnType<import('./postScreening').createPostScreening>} deps.screening - Says what a summary may read
  * @param {Function} deps.readImagesOf - `(messageId)` reads a logged message's images; resolves to `read`, `none`, `gated` or `failed`
  * @param {Function} deps.named - `(text)` → the text with the bot's mention as its name
  * @param {Function} deps.vectors - `(question, answer)` → their vectors
@@ -48,7 +47,7 @@ const NO_TRIES = Object.freeze({ summaryTriedAt: null, summaryTries: 0, screenTr
  * @param {Function} deps.log - Receives error lines
  */
 const createSavedAnswers = ({
-  settings, meter, checkAlone, readImagesOf, named, vectors, setSolved, touch, learnThread, now, log
+  settings, meter, screening, readImagesOf, named, vectors, setSolved, touch, learnThread, now, log
 }) => {
   /** How often someone marked each thread solved or reopened it, so a running summary knows of one meanwhile. */
   const presses = new Map();
@@ -239,27 +238,42 @@ const createSavedAnswers = ({
     return isAfter(newestOf(side), thread.judgedId) || likes.some(({ createdAt }) => createdAt > (thread.judgedAt ?? ''));
   };
 
-  /**
-   * Read what no image read or check read yet, until the gates close. Resolves to `incomplete` when a read or a check
-   * failed, `gated` when a read or a check was refused, or `complete`.
-   */
-  const screen = async (posts) => {
+  /** Read the images no read stored yet. Resolves to `gated` when a read was refused, `failed` when one failed, or `complete`. */
+  const readImagesIn = async (posts) => {
     let failed = false;
     for (const { messageId, role } of posts) {
-      if (role === 'bot') continue;
       const row = DiscordHelpLog.get(messageId);
-      if (!row || (isPlayers({ role }) && row.screen === 'explicit')) continue;
-      const images = row.imageCount > 0 && row.transcription === null ? await readImagesOf(messageId) : null;
-      if (images === 'gated') return 'gated';
-      if (images === 'failed') failed = true;
-      const read = DiscordHelpLog.get(messageId);
-      if (!read || !isPlayers({ role }) || read.screen === 'clean' || read.screen === 'explicit' || isEmptyRow(read)) continue;
-      if (!meter.probe(['check'])) return failed ? 'incomplete' : 'complete';
-      if ((await checkAlone(read, role)).status === 'refused') return 'gated';
-      if (!['clean', 'explicit'].includes(DiscordHelpLog.get(messageId)?.screen)) failed = true;
+      if (!row || !(row.imageCount > 0) || row.transcription !== null || !takesPlace({ ...row, role })) continue;
+      const result = await readImagesOf(messageId);
+      if (result === 'gated') return 'gated';
+      if (result === 'failed') failed = true;
     }
 
-    return failed ? 'incomplete' : 'complete';
+    return failed ? 'failed' : 'complete';
+  };
+
+  /**
+   * Read the images and run the checks a summary needs. A post that a check hides frees its place for an older one, which
+   * then gets its own turn.
+   *
+   * @param {Function} postsNow - Returns the posts the summary may hold now, from `summaryPosts`
+   * @param {{ readsImages: boolean }} options
+   * @returns {Promise<{ posts: Object[], state: 'done'|'open'|'refused', imageFailed: boolean }>} As Post screening's
+   *   `screen` gives it, and whether an image read failed
+   */
+  const readPosts = async (postsNow, { readsImages }) => {
+    const known = new Set();
+    let imageFailed = false;
+    for (;;) {
+      const posts = postsNow();
+      const added = posts.filter(({ messageId }) => !known.has(messageId));
+      for (const { messageId } of added) known.add(messageId);
+      const images = readsImages ? await readImagesIn(added) : 'complete';
+      if (images === 'gated') return { posts: [], state: 'refused', imageFailed };
+      imageFailed ||= images === 'failed';
+      const screened = await screening.screen(posts, { inTurn: true });
+      if (screened.state !== 'done' || postsNow().every(({ messageId }) => known.has(messageId))) return { ...screened, imageFailed };
+    }
   };
 
   /** Text with each mention as the role of who it names. */
@@ -267,18 +281,11 @@ const createSavedAnswers = ({
     .replace(/<@!?(\d+)>/g, (_, id) => (id === userId ? '@operator' : id === askerId ? '@asker' : '@member'))
     .replace(/<@&\d+>/g, '@role');
 
-  /** The logged posts a summary may hold now, with what the model gets of each. */
-  const readable = (posts, thread, userId) => {
-    const { askerId } = thread;
+  /** Posts from Post screening as the model gets them. */
+  const forModel = (posts, thread, userId) => {
     const liked = new Set(likesOf(thread).map(({ messageId }) => messageId));
 
-    return posts.flatMap(({ messageId, role }) => {
-      const row = DiscordHelpLog.get(messageId);
-      const shown = row && mayRead({ ...row, role }) ? asShown({ ...row, role }) : null;
-      if (!shown) return [];
-
-      return [{ row, role, shown: { ...shown, content: withRoles(shown.content, askerId, userId), liked: liked.has(messageId) } }];
-    });
+    return posts.map((post) => ({ ...post, content: withRoles(post.content, thread.askerId, userId), liked: liked.has(post.messageId) }));
   };
 
   /** Whether a thread's posts can say that it is solved: the user posted, or the asker did after someone else's post (Q22). */
@@ -305,10 +312,10 @@ const createSavedAnswers = ({
   const sourcesOf = (numbers, posts, threadId) => {
     const cited = posts.filter((_, at) => numbers.includes(at + 1));
 
-    return cited.length > 0 ? posts.filter((post) => cited.includes(post) || post.row.messageId === questionOf(threadId)) : posts;
+    return cited.length > 0 ? posts.filter((post) => cited.includes(post) || post.messageId === questionOf(threadId)) : posts;
   };
 
-  /** Count a try that gave nothing, of the posts (`screenTries`) or of the output (`summaryTries`). Returns whether it was the last one. */
+  /** Count a try that gave nothing, of the image reads (`screenTries`) or of the output (`summaryTries`). Returns whether it was the last one. */
   const tryFailed = (threadId, counter) => {
     const tries = DiscordThread.get(threadId)[counter] + 1;
     DiscordThread.setJudgment(threadId, { [counter]: tries, summaryTriedAt: now().toISOString() });
@@ -324,8 +331,8 @@ const createSavedAnswers = ({
 
   /** What a summary wrote, as `DiscordSavedAnswer` stores it. */
   const written = ({ question, answer, posts, embedded }) => ({
-    question, answer, usedUserPost: posts.some(({ role }) => role === 'user'), posts: posts.map(({ row }) => row), ...embedded,
-    at: now().toISOString()
+    question, answer, usedUserPost: posts.some(({ role }) => role === 'user'),
+    posts: posts.map(({ messageId }) => DiscordHelpLog.get(messageId)), ...embedded, at: now().toISOString()
   });
 
   /**
@@ -393,12 +400,26 @@ const createSavedAnswers = ({
       side, newestId: newestOf(side), startedAt: now().toISOString(), pressesBefore: pressesOf(threadId), overrulesBefore: overrulesOf(threadId),
       editedId
     };
-    const posts = summaryPosts(thread, side, userId);
-    let isLeftOut = false;
-    /** The rows this run read or left out, as it saw them. */
-    let seen = [];
-    /** Whether an edit or a delete took one back meanwhile, so the run says nothing of the thread as it is now. */
-    const isOutdated = () => seen.some((row) => {
+    const sideAtStart = () => DiscordHelpLog.threadSide(threadId, userId).filter(({ messageId }) => !isAfter(messageId, run.newestId));
+
+    const { posts: read, state, imageFailed } = await readPosts(
+      () => summaryPosts(thread, sideAtStart(), userId), { readsImages: thread.screenTries < MAX_TRIES }
+    );
+    if (state === 'refused' || !DiscordThread.get(threadId)) return;
+    if (state === 'open') {
+      // The time of a try keeps another press from a new check. Only the hourly run tries again.
+      if (imageFailed) tryFailed(threadId, 'screenTries');
+      else DiscordThread.setJudgment(threadId, { summaryTriedAt: now().toISOString() });
+      return;
+    }
+    if (!meter.probe(['summary'])) return;
+    if (imageFailed && !tryFailed(threadId, 'screenTries')) return;
+
+    const shown = forModel(read, thread, userId);
+    const leftOut = leftOutPosts(thread, sideAtStart(), { userId, named, saved }).map(({ messageId }) => DiscordHelpLog.get(messageId));
+    const isLeftOut = leftOut.length > 0;
+    /** Whether a post this run read or left out is not as it was then, so the run says nothing of the thread as it is now. */
+    const isOutdated = () => JSON.stringify(screening.visible(read)) !== JSON.stringify(read) || leftOut.some((row) => {
       const stored = DiscordHelpLog.get(row.messageId);
       return stored?.content !== row.content || JSON.stringify(stored.transcription) !== JSON.stringify(row.transcription);
     });
@@ -415,30 +436,17 @@ const createSavedAnswers = ({
       });
     };
 
-    const screened = await screen(posts);
-    if (screened === 'gated') return;
-    const isIncomplete = screened === 'incomplete';
-    if (!meter.probe(['summary']) || !DiscordThread.get(threadId)) return;
-    if (isIncomplete && !tryFailed(threadId, 'screenTries')) return;
-    const read = readable(posts, thread, userId);
-    const atStart = DiscordHelpLog.threadSide(threadId, userId).filter(({ messageId }) => !isAfter(messageId, run.newestId));
-    const leftOut = leftOutPosts(thread, atStart, { userId, named, saved }).map(({ messageId }) => messageId);
-    isLeftOut = leftOut.length > 0;
-    seen = [...read.map(({ row }) => row), ...atStart.filter(({ messageId }) => leftOut.includes(messageId))];
-    const hasUserPost = read.some(({ row, role, shown }) => (
-      role === 'user' && isAfter(row.messageId, editedId) && saysSomething({ ...row, transcription: shown.transcription }, named)
-    ));
     if (read.length === 0) {
-      // Posts no check could read yet can still give the text.
-      if (!isRewrite || !isIncomplete) giveUp();
+      giveUp();
       return;
     }
+    const hasUserPost = read.some((post) => post.role === 'user' && isAfter(post.messageId, editedId) && saysSomething(post, named));
 
     const called = await meter.call({
       role: 'summary',
       subject: null,
       system: SUMMARY_SYSTEM,
-      messages: [{ role: 'user', content: summaryContent(read.map(({ shown }) => shown)) }],
+      messages: [{ role: 'user', content: summaryContent(shown) }],
       schema: SUMMARY_SCHEMA,
       maxTokens: SUMMARY_MAX_TOKENS,
       thinking: { type: 'disabled' }
@@ -515,7 +523,7 @@ const createSavedAnswers = ({
     /** The hourly run: delete the answers past retention (Q19). */
     expire: () => onErased(DiscordBotData.expireSaved({ before: retentionStart(), userId: settings().userId })),
 
-    /** The summary a press just asked for. One that failed before, or within an hour of the last, waits for the hourly run. */
+    /** The summary a press just asked for. One that failed or waited before, or within an hour of the last, waits for the hourly run. */
     writeOwed: async (threadId, post) => {
       const thread = DiscordThread.get(threadId);
       if (!thread?.summaryOwed || thread.summaryTriedAt !== null || !isDue(thread)) return;

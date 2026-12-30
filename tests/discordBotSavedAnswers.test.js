@@ -149,6 +149,7 @@ const say = async (bot, minutes, extra = {}) => {
   return { event, posts: bot.discord.posts.slice(before) };
 };
 const inThread = (threadId, extra = {}) => ({ channelId: threadId, parentId: HELP, ...extra });
+const shot = (name) => ({ images: [{ id: name, url: name, contentType: 'image/png' }], moreImages: 0 });
 const userSays = (bot, minutes, threadId, content) => say(bot, minutes, inThread(threadId, { authorId: USER, content }));
 
 /** The hourly run, at `minutes` after the gateway went live. */
@@ -1058,14 +1059,16 @@ describe('what a summary reads', () => {
         if (newestIn(request).includes('Second')) {
           await bot.handle({ type: 'edit', id: edited.id, content: story, images: [], moreImages: 0 });
         }
-        return {};
+        return isExplicit(request);
       }
     });
     const { id } = await fixedByUser(bot);
     edited.id = (await say(bot, 4, inThread(id, { authorId: BEN, content: 'First post.' }))).event.id;
     await say(bot, 5, inThread(id, { authorId: BEN, content: 'Second post.' }));
     await hour(bot, 5 + DAY);
+    expect(bot.summaries).toHaveLength(0);
 
+    await hour(bot, 65 + DAY);
     expect(bot.summaries).toHaveLength(1);
     expect(textOf(bot.summaries[0])).toContain('Second post.');
     expect(textOf(bot.summaries[0])).not.toContain('EXPLICIT');
@@ -1110,8 +1113,6 @@ describe('what a summary reads', () => {
 
     expect(textOf(bot.summaries[0])).toContain('unlucky');
   });
-
-  const shot = (name) => ({ images: [{ id: name, url: name, contentType: 'image/png' }], moreImages: 0 });
 
   it("holds the reading of a screenshot in an unchecked post, read first and then checked, and of the user's", async () => {
     const bot = makeBot();
@@ -1186,6 +1187,275 @@ describe('what a summary reads', () => {
     await savedByUser({ summary: () => ({ ...SOLVED, sources: [] }) });
 
     expect(rows('discord_saved_answer_posts')).toHaveLength(4);
+  });
+});
+
+describe('a post no check read yet', () => {
+  const triesOf = (threadId) => rows('discord_threads', 'thread_id = ?', threadId)[0].screen_tries;
+  const failuresOf = (messageId) => rows('discord_help_log', 'message_id = ?', messageId)[0].screen_failures;
+
+  /** A bot whose checks all fail by an API error while `api.down`. */
+  const outage = (options = {}) => {
+    const api = { down: false };
+    const bot = makeBot({ verdict: () => { if (api.down) throw new Error('529 Overloaded'); return {}; }, ...options });
+    return { api, bot };
+  };
+
+  it.each([
+    ['judged', DAY, async () => {}],
+    ['forced', 60, (bot, answer) => press(bot, answer, ANNA, 'solve')]
+  ])('holds a summary back through a long outage, and is in it after: %s', async (_, first, start) => {
+    const { api, bot } = outage();
+    const { id, answer } = await fixedByUser(bot);
+    await say(bot, 4, inThread(id, { authorId: BEN, content: 'CORS worked for me.' }));
+    api.down = true;
+    await start(bot, answer);
+    for (let i = 0; i < 6; i += 1) await hour(bot, 4 + first + i * 60);
+    expect([bot.summaries.length, stateOf(id), triesOf(id)]).toEqual([0, null, 0]);
+
+    api.down = false;
+    await hour(bot, 4 + first + 360);
+    expect([bot.summaries.length, stateOf(id)]).toEqual([1, 'in_use']);
+    expect(postsIn(bot.summaries[0]).at(-1)).toBe('5 member: CORS worked for me.');
+  });
+
+  it('counts the failures of a live check and of an answer to the three', async () => {
+    const bot = makeBot({ verdict: (request) => (newestIn(request).includes('unlucky') ? null : {}) });
+    const { id } = await fixedByUser(bot);
+    const { event } = await say(bot, 4, inThread(id, { content: `<@${BOT}> an unlucky detail.` }));
+    expect(failuresOf(event.id)).toBe(1);
+    await say(bot, 5, inThread(id, { content: `<@${BOT}> and then?` }));
+    expect(failuresOf(event.id)).toBe(2);
+
+    await hour(bot, 6 + DAY);
+    expect([failuresOf(event.id), bot.summaries.length, triesOf(id)]).toEqual([3, 1, 0]);
+    expect(textOf(bot.summaries[0])).not.toContain('unlucky');
+  });
+
+  it('is checked once for many presses of Mark solved, and again by each hourly run', async () => {
+    const { api, bot } = outage();
+    const { id, answer } = await fixedByUser(bot);
+    await say(bot, 4, inThread(id, { authorId: BEN, content: 'CORS worked for me.' }));
+    api.down = true;
+    const before = bot.checks.length;
+    for (let i = 0; i < 5; i += 1) {
+      await press(bot, answer, ANNA, 'solve');
+      await press(bot, answer, ANNA, 'reopen');
+    }
+    await press(bot, answer, ANNA, 'solve');
+    expect(bot.checks.length - before).toBe(1);
+
+    await hour(bot, 60);
+    expect(bot.checks.length - before).toBe(2);
+    api.down = false;
+    await hour(bot, 120);
+    expect([bot.checks.length - before, stateOf(id)]).toEqual([3, 'in_use']);
+  });
+
+  it('leaves a failed image read its own three tries', async () => {
+    const { api, bot } = outage({ read: () => null });
+    const { id, answer } = await fixedByUser(bot);
+    await say(bot, 4, inThread(id, { authorId: BEN, content: 'CORS worked for me.' }));
+    api.down = true;
+    await press(bot, answer, ANNA, 'solve');
+    for (let i = 1; i <= 4; i += 1) await hour(bot, i * 60);
+    await say(bot, 250, inThread(id, { authorId: BEN, content: 'I get this.', ...shot('ben.png') }));
+    expect(triesOf(id)).toBe(0);
+
+    api.down = false;
+    await hour(bot, 300);
+    await hour(bot, 360);
+    expect([bot.reads.length, triesOf(id), bot.summaries.length]).toEqual([2, 2, 0]);
+    await hour(bot, 420);
+    expect([bot.reads.length, bot.summaries.length]).toEqual([3, 1]);
+    expect(postsIn(bot.summaries[0]).at(-1)).toContain('1 image was not read.');
+  });
+
+  it('has no image read more than three times while it is open', async () => {
+    const { api, bot } = outage({ read: () => null });
+    const { id, answer } = await fixedByUser(bot);
+    await say(bot, 4, inThread(id, { authorId: BEN, content: 'I get this.', ...shot('ben.png') }));
+    api.down = true;
+    await press(bot, answer, ANNA, 'solve');
+    for (let i = 1; i <= 6; i += 1) await hour(bot, i * 60);
+    expect([bot.reads.length, triesOf(id), bot.summaries.length]).toEqual([3, 3, 0]);
+
+    api.down = false;
+    await hour(bot, 420);
+    expect([bot.reads.length, stateOf(id)]).toEqual([3, 'in_use']);
+    expect(postsIn(bot.summaries[0]).at(-1)).toContain('1 image was not read.');
+  });
+
+  it('uses no try for an image read that failed just before a pause', async () => {
+    const bot = makeBot({ read: () => { configure({ paused: true }); return null; } });
+    const { id, answer } = await fixedByUser(bot);
+    await say(bot, 4, inThread(id, { authorId: USER, content: 'See this.', ...shot('user.png') }));
+    await press(bot, answer, ANNA, 'solve');
+
+    expect([bot.reads.length, triesOf(id), bot.summaries.length]).toEqual([1, 0, 0]);
+  });
+
+  it('loses no try to presses after a pause that came during its check', async () => {
+    const bot = makeBot({ verdict: (request) => { if (!newestIn(request).includes('unlucky')) return {}; configure({ paused: true }); return null; } });
+    const { id, answer } = await fixedByUser(bot);
+    const { event } = await say(bot, 4, inThread(id, { authorId: BEN, content: 'An unlucky post.' }));
+    for (let i = 0; i < 4; i += 1) {
+      await press(bot, answer, ANNA, 'solve');
+      configure();
+      await press(bot, answer, ANNA, 'reopen');
+    }
+
+    expect([failuresOf(event.id), bot.summaries.length]).toEqual([1, 0]);
+  });
+
+  /** An answer in use whose only post left is its question, which an edit just changed. */
+  const rewriting = async (bot, content) => {
+    const { id } = await fixedByUser(bot);
+    await hour(bot, 3 + DAY);
+    db.prepare('DELETE FROM discord_help_log WHERE message_id != ?').run(id);
+    await bot.handle({ type: 'edit', id, content, images: [], moreImages: 0 });
+    expect(savedOf(id)).toMatchObject({ rewriting: 1 });
+    return id;
+  };
+
+  it('keeps the answer of a Rewrite while it is open, and has it written after an outage', async () => {
+    const { api, bot } = outage();
+    const id = await rewriting(bot, 'How do I connect it?');
+    api.down = true;
+    for (let i = 1; i <= 6; i += 1) await hour(bot, 3 + DAY + i * 60);
+    expect([bot.summaries.length, savedOf(id)?.rewriting]).toEqual([1, 1]);
+
+    api.down = false;
+    await hour(bot, 3 + DAY + 420);
+    expect(postsIn(bot.summaries[1])).toEqual(['1 asker: How do I connect it?']);
+    expect(savedOf(id)).toMatchObject({ rewriting: 0, answer: FIX });
+  });
+
+  it('is in no text of a Rewrite when it becomes explicit while that is written', async () => {
+    let id;
+    const bot = makeBot({
+      summary: (_, n) => {
+        if (n === 2) db.prepare("UPDATE discord_help_log SET screen = 'explicit' WHERE message_id = ?").run(id);
+        return SOLVED;
+      }
+    });
+    id = await rewriting(bot, 'How do I connect it?');
+    await hour(bot, 63 + DAY);
+    expect(bot.summaries).toHaveLength(2);
+    expect(savedOf(id)).toMatchObject({ rewriting: 1, answer: '' });
+
+    await hour(bot, 123 + DAY);
+    expect([bot.summaries.length, savedOf(id)]).toEqual([2, null]);
+  });
+
+  it.each([
+    ['given up', 'An unlucky question', [1, 1, 0]],
+    ['explicit', 'An EXPLICIT question', [0, 0, 0]]
+  ])('takes the answer of a Rewrite with it when it is %s', async (_, content, kept) => {
+    const bot = makeBot({
+      verdict: (request) => (newestIn(request).includes('unlucky') ? null : { explicit: newestIn(request).includes('EXPLICIT') })
+    });
+    const id = await rewriting(bot, content);
+    const left = [];
+    for (let i = 1; i <= 3; i += 1) {
+      await hour(bot, 3 + DAY + i * 60);
+      left.push(rows('discord_saved_answers', 'thread_id = ?', id).length);
+    }
+
+    expect([left, bot.summaries.length]).toEqual([kept, 1]);
+  });
+});
+
+describe('a post no check can make readable', () => {
+  const mark = (messageId, screen, failures) => (
+    db.prepare('UPDATE discord_help_log SET screen = ?, screen_failures = ? WHERE message_id = ?').run(screen, failures, messageId)
+  );
+
+  it.each([
+    ["a player's given-up post takes no place", BEN, 'failed', 3, 'Step 1'],
+    ["a player's explicit post takes no place", BEN, 'explicit', 0, 'Step 1'],
+    ['an explicit post of the user takes one', USER, 'explicit', 0, 'Step 2']
+  ])('among the newest 100: %s, and none of its images is read', async (_, authorId, screen, failures, oldest) => {
+    const bot = makeBot();
+    const { id } = await asked(bot);
+    for (let i = 1; i <= 100; i += 1) await userSays(bot, 1 + i, id, `Step ${i}`);
+    const { event } = await say(bot, 102, inThread(id, { authorId, content: 'Look at this.', ...shot('last.png') }));
+    mark(event.id, screen, failures);
+    await hour(bot, 102 + DAY);
+
+    expect(postsIn(bot.summaries[0])[1]).toBe(`2 operator: ${oldest}`);
+    expect(textOf(bot.summaries[0])).not.toContain('Look at this.');
+    expect(bot.reads).toEqual([]);
+  });
+
+  it("is in no answer when a live check finds the user's post explicit while the summary runs", async () => {
+    let verdict;
+    const found = new Promise((resolve) => { verdict = resolve; });
+    let live;
+    const bot = makeBot({
+      verdict: (request) => (newestIn(request).includes('late') ? found : {}),
+      summary: async (_, n) => { if (n === 1) { verdict({ explicit: true }); await live; } return SOLVED; }
+    });
+    const { id, answer } = await fixedByUser(bot);
+    live = userSays(bot, 4, id, `<@${BOT}> a late find.`);
+    await settle();
+    await press(bot, answer, ANNA, 'solve');
+    expect(textOf(bot.summaries[0])).toContain('a late find.');
+    expect(savedOf(id)).toBeNull();
+
+    await hour(bot, 90);
+    expect(bot.summaries).toHaveLength(2);
+    expect(textOf(bot.summaries[1])).not.toContain('a late find.');
+    expect(stateOf(id)).toBe('draft');
+  });
+
+  it("is in no answer when a live image read finds a player's post explicit while the summary runs", async () => {
+    let finish;
+    const found = new Promise((resolve) => { finish = resolve; });
+    let live;
+    let reads = 0;
+    const bot = makeBot({
+      read: () => { reads += 1; return reads === 1 ? found : null; },
+      summary: async (_, n) => { if (n === 1) { finish({ images: ['x'], explicit: true }); await live; } return SOLVED; }
+    });
+    const { id, answer } = await fixedByUser(bot);
+    live = say(bot, 4, inThread(id, { content: `<@${BOT}> I get this.`, ...shot('anna.png') }));
+    await settle();
+    // The summary's own three reads fail, so it goes on without the image.
+    await press(bot, answer, ANNA, 'solve');
+    await hour(bot, 60);
+    await hour(bot, 120);
+    expect(textOf(bot.summaries[0])).toContain('I get this.');
+    expect([bot.summaries.length, savedOf(id)]).toEqual([1, null]);
+
+    await hour(bot, 190);
+    expect([bot.summaries.length, stateOf(id)]).toEqual([2, 'in_use']);
+    expect(textOf(bot.summaries[1])).not.toContain('I get this.');
+  });
+
+  it('frees its place among the newest 100 for an older post, in the run that gives it up', async () => {
+    const bot = makeBot({ verdict: (request) => (newestIn(request).includes('unlucky') ? null : {}) });
+    const { id } = await asked(bot);
+    await say(bot, 2, inThread(id, { authorId: BEN, content: 'CORS worked for me.' }));
+    for (let i = 1; i <= 99; i += 1) await userSays(bot, 2 + i, id, `Step ${i}`);
+    const { event } = await say(bot, 102, inThread(id, { authorId: BEN, content: 'An unlucky post.' }));
+    mark(event.id, 'failed', 2);
+    await hour(bot, 102 + DAY);
+
+    expect(postsIn(bot.summaries[0]).slice(0, 3)).toEqual([`1 asker: ${QUESTION}`, '2 member: CORS worked for me.', '3 operator: Step 1']);
+    expect(bot.checks.filter((request) => newestIn(request).includes('unlucky'))).toHaveLength(1);
+  });
+
+  it('has no failed image read made twice in one run when it frees its place', async () => {
+    const bot = makeBot({ read: () => null, verdict: (request) => (newestIn(request).includes('unlucky') ? null : {}) });
+    const { id } = await asked(bot);
+    for (let i = 1; i <= 99; i += 1) await userSays(bot, 1 + i, id, `Step ${i}`);
+    await say(bot, 101, inThread(id, { authorId: USER, content: 'See this.', ...shot('user.png') }));
+    const { event } = await say(bot, 102, inThread(id, { authorId: BEN, content: 'An unlucky post.' }));
+    mark(event.id, 'failed', 2);
+    await hour(bot, 102 + DAY);
+
+    expect(bot.reads).toHaveLength(1);
   });
 });
 
@@ -1340,6 +1610,20 @@ describe('a post of the user that a model does not read', () => {
     await press(bot, answer, ANNA, 'solve');
 
     expect(savedOf(id)).toMatchObject({ state: 'draft', answer: FIX });
+  });
+
+  it('gives a draft when an edit took the reading of its only image left', async () => {
+    const bot = makeBot({ verdict });
+    const { id, answer } = await asked(bot);
+    await userSays(bot, 2, id, 'Turn on CORS.');
+    const both = { images: [...shot('a.png').images, ...shot('b.png').images], moreImages: 0 };
+    const { event } = await say(bot, 3, inThread(id, { authorId: USER, content: '', ...both }));
+    // A row from before readings kept the ids of their images.
+    db.prepare('UPDATE discord_help_log SET transcription = ? WHERE message_id = ?').run(JSON.stringify({ images: ['a', 'b'], notRead: 0 }), event.id);
+    await bot.handle({ type: 'edit', id: event.id, content: '', ...shot('a.png') });
+    await press(bot, answer, ANNA, 'solve');
+
+    expect([bot.summaries.length, stateOf(id)]).toEqual([1, 'draft']);
   });
 
   it('counts as read when it has typed text beside an unread image', async () => {

@@ -133,6 +133,7 @@ It answers two kinds of question:
 | Summary | Waits for the next hourly run |
 | Pair | The pair stays out of searches until the next run |
 
+- A player's post that is edited after its check, while the same summary still checks another post, is open again. So the summary waits.
 - An open post also marks the summary as tried. So another press of Mark solved checks nothing, and only the hourly run tries again.
 - The ask with no checks has two forms. The check's own context and the guide search can hold posts that no check has read, as HB-Q46 says. The channel discussion and the pair search hide a player's post of this kind.
 - Neither form holds a failed or an explicit post of a player, or an explicit post of the user.
@@ -140,6 +141,9 @@ It answers two kinds of question:
 - The queries that return an empty verdict for the user's rows return the stored one.
 - The check, the guide search and the answer share one list of earlier posts. The first two take the ask with no checks, and the answer takes the other.
 - An open post keeps its place among the newest 20 of a thread, or 10 of the channel. One that is given up or explicit takes none.
+- In a summary, a player's post that is given up or explicit takes no place among the newest 100. An explicit post of the user keeps its place, so the in-use rule stays.
+- A summary makes no Image read for a post that is given up or explicit, also not for an explicit one of the user. No model would get the reading.
+- A Rewrite whose posts are all given up or explicit has nothing to write from, so it deletes the answer, as today. While one post is open, it waits and the answer stays.
 - The checks for an answer run at the same time, as today.
 
 ### The count

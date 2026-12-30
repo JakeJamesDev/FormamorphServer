@@ -900,8 +900,8 @@ const apply = (database) => {
   // `judged_id` is the newest post a judgment covered, and `judged_at` when it read the thread. `written_id` is the
   // newest post a solved verdict, a forced solve or a 👍 draft covered, so solving again with no newer post needs no call.
   // `summary_owed` is 1 while a forced solve waits for its summary. `summary_at` is the last usable summary call;
-  // `summary_tried_at` a failed one after it, `summary_tries` how many gave unusable output, and `screen_tries` how many
-  // waited for a check or an image read that failed.
+  // `summary_tried_at` a failed or a waiting one after it, `summary_tries` how many gave unusable output, and `screen_tries`
+  // how many had a failed image read. Failed checks count on their post, in `screen_failures` of the log.
   // `rejected_id` is the newest post when the user reopened the thread, null when they did not or undid it.
   // `erased_id` is the newest post when its saved answer was deleted or expired, or when a row made again found only expired
   // posts of the user: no judgment until the user posts after it. `edited_id` is the one of that saved answer.

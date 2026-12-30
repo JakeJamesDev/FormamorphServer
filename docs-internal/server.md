@@ -106,7 +106,7 @@ shares the checkout, the env file, the database and the `settings` table with th
 
 **What a model reads of an earlier post:**
 
-A summary, a note, a past answer and the channel discussion have their own rules.
+An answer and a summary follow this table. A note, a past answer and the channel discussion have their own rules.
 
 | Post | Before a check | Clean | Explicit | Failed check |
 |---|---|---|---|---|
@@ -122,8 +122,9 @@ Each answer first checks the players' posts it needs, all at the same time. One 
 | 🔌 An API error | none | no |
 | ⏸️ Refused by the pause, the ceiling or a switch-off | none | no |
 
-- 🔁 The next answer in the conversation checks a failed post again. After 3 failures, no answer does.
-- 🔢 A post that can still become readable keeps its place among the newest 20 of a thread, or 10 of the channel. An explicit post or one given up takes no place.
+- 🔁 The next answer in the conversation, or the next summary of the thread, checks a failed post again. After 3 failures, no answer or summary does.
+- ⏳ An answer goes on without a post that is still open. A summary [waits for it](#summary-waits).
+- 🔢 A post that can still become readable keeps its place among the newest 20 of a thread, or 10 of the channel. A summary takes the newest 100. An explicit post or one given up takes no place, but in a summary an explicit post of the user keeps it.
 - ✏️ New text, a changed reading or the removal of the last image clears the verdict and the count. So does a new image reading.
 - 🔞 An explicit verdict is harder to lose. Only new text or the removal of the last image clears it. A later clean check does not.
 - 🖼️ An explicit image marks a player's post. The user's post gets no mark: its text stays readable, and the image counts as not read. When the message calls the bot, both get the decline.
@@ -182,7 +183,7 @@ LEAF's past-answer minimum comes from a small sample: 8 past answers, measured o
 - After a delete, the thread is saved again only after a new post of the user or a forced solve. A rejection and a player's edit stay with the thread. They are gone once both the answer and the thread row have expired.
 - After a player's edit, only the user's ✅ in the staff channel or a new post of theirs that the summary reads puts the answer in use.
 - A rewrite changes the text and the sources only. The state, the ✅ and the solved mark stay, unless a post of the user was left out.
-- A rewrite with nothing to write from, or with three unusable outputs, deletes the answer. An API error, a pause or the ceiling only makes it wait.
+- A rewrite with nothing to write from, such as only explicit and given-up posts, or with three unusable outputs, deletes the answer. An open post, an API error, a pause or the ceiling only makes it wait.
 - The bot's hourly run removes expired answers. The API's sweep leaves them alone, because only the bot can delete a staff post.
 - When Discord cannot be reached, a source is not treated as deleted. The log shows `could not look for a saved answer's source`, and the next hourly run tries again.
 
@@ -200,9 +201,27 @@ LEAF's past-answer minimum comes from a small sample: 8 past answers, measured o
 - It runs once an hour while the bot is connected, so a restart can move it by up to an hour.
 - A thread gets one summary an hour at most. A forced one that comes sooner waits for the hourly run.
 - A pause, the daily ceiling or an API error writes nothing. The next hourly run tries again.
-- Posts that no check read are checked first, and images marked as not read are read first. An explicit post never reaches a summary.
-- After three failed tries of a check or an image read, the summary goes on without that text. After three unusable outputs, it waits for a new post.
+- Images marked as not read are read first, then the open posts are checked, one after the other.
+- After three unusable outputs, the summary waits for a new post.
 - Each call is a `discord_usage` row of kind `note` with no player and no message.
+
+<a id="summary-waits"></a>
+
+**When a summary waits, and when it goes on:**
+
+This holds for a judgment, a forced summary and a rewrite.
+
+| What happens | The summary |
+|---|---|
+| 🔌 The check of a player's post fails by an API error | Waits, however long the outage is. |
+| ❓ The check gives no usable verdict | Waits, and goes on without the post after its third failure. A failure in a live check or an answer counts too. |
+| ✏️ A player's post is edited after its check, while the summary checks other posts | Waits for the check of the new text. |
+| 🖼️ An image read fails | Waits, and goes on without the image after the third failed try of the thread (`discord_threads.screen_tries`). It makes no fourth try, also while an open post keeps it waiting. |
+| ⏸️ A pause, the ceiling or a switch-off refuses a call | Writes nothing and uses no try. |
+| 🔞 A post it read is edited, deleted or found explicit before it is stored | Is dropped. The next hourly run writes one from the posts as they are then. |
+
+- After a failed try, only the hourly run tries again. **Mark solved** does not.
+- When a check hides a post, an older one takes its place among the newest 100 and is checked in the same run.
 
 <a id="staff-channel"></a>
 

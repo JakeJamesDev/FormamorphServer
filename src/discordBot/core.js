@@ -571,7 +571,7 @@ const createBotCore = ({
 
   const notes = createNoteKeeper({ settings, meter, checkAlone: screening.checkOne, now, log, schedule, cancel });
   const saved = createSavedAnswers({
-    settings, meter, checkAlone: screening.checkOne, named, now, log,
+    settings, meter, screening, named, now, log,
     readImagesOf: readLoggedImages,
     vectors: past.vectors,
     setSolved: (threadId, solved, post) => solvedThreads.judged(threadId, solved, post),

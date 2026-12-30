@@ -62,6 +62,8 @@ const createPostScreening = ({ settings, checkPost, probe }) => {
 
   const shownOf = (rows) => rows.map(asShown).filter(Boolean);
 
+  const openOf = (posts) => rowsOf(posts).filter((row) => standingOf(row) === 'open');
+
   /**
    * Store the result of a check. A result for text or readings the post no longer holds is dropped.
    *
@@ -90,6 +92,21 @@ const createPostScreening = ({ settings, checkPost, probe }) => {
     return result;
   };
 
+  /** Check one open post, unless the meter refuses it now. */
+  const checkOpen = async (row) => (probe(['check']) ? checkOne(row, row.role) : { status: 'refused' });
+
+  /** `checkOpen` for each open post, one after the other, as each is at its turn. A refusal ends the run. */
+  const checkInTurn = async (posts) => {
+    const results = [];
+    for (const post of posts) {
+      const [row] = openOf([post]);
+      if (row) results.push(await checkOpen(row));
+      if (results.at(-1)?.status === 'refused') break;
+    }
+
+    return results;
+  };
+
   return {
     onChecked,
     checkOne,
@@ -107,15 +124,16 @@ const createPostScreening = ({ settings, checkPost, probe }) => {
     ),
 
     /**
-     * Check each open post once, all at the same time, then say what a model may see of the posts as they are by then.
+     * Check each open post once, then say what a model may see of the posts as they are by then.
      *
      * @param {{ messageId: string, role: string }[]} posts
+     * @param {Object} [options]
+     * @param {boolean} [options.inTurn] - Whether the checks run one after the other, so a pause or a delete stops the rest
      * @returns {Promise<{ posts: Object[], state: 'done'|'open'|'refused' }>} `posts` as `visible` gives them. `open` when a
      *   later try may still make a post readable, and `refused` when the meter stopped a check of one
      */
-    screen: async (posts) => {
-      const results = await Promise.all(rowsOf(posts).filter((row) => standingOf(row) === 'open')
-        .map((row) => (probe(['check']) ? checkOne(row, row.role) : { status: 'refused' })));
+    screen: async (posts, { inTurn = false } = {}) => {
+      const results = await (inTurn ? checkInTurn(posts) : Promise.all(openOf(posts).map(checkOpen)));
       const rows = rowsOf(posts);
       const unfinished = results.some(({ status }) => status === 'refused') ? 'refused' : 'open';
 
