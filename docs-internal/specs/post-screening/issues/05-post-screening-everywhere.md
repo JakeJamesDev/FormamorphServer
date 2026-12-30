@@ -1,6 +1,6 @@
 # 05: Use Post screening for notes, pairs and the channel discussion
 
-Status: ready-for-human
+Status: done
 Blocked by: 04
 Recommended model: Claude Sonnet 5.6 (`claude-sonnet-5-6`)
 Reasoning effort: medium

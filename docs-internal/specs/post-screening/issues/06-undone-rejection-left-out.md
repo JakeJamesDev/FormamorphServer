@@ -1,6 +1,6 @@
 # 06: Keep an answer a draft when a rejection is undone and a correction was left out
 
-Status: ready-for-human
+Status: done
 Source: close review 2026-12-30: the user's own Mark solved puts an approved answer back in use although their correction was left out
 Blocked by: 05
 Recommended model: Claude Sonnet 5.6 (`claude-sonnet-5-6`)
