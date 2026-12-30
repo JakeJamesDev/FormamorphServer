@@ -106,7 +106,7 @@ shares the checkout, the env file, the database and the `settings` table with th
 
 **What a model reads of an earlier post:**
 
-An answer and a summary follow this table. A note, a past answer and the channel discussion have their own rules.
+An answer and a summary follow this table. A note, a past answer and the channel discussion [have their own rules](#other-readers).
 
 | Post | Before a check | Clean | Explicit | Failed check |
 |---|---|---|---|---|
@@ -128,6 +128,24 @@ Each answer first checks the players' posts it needs, all at the same time. One 
 - ✏️ New text, a changed reading or the removal of the last image clears the verdict and the count. So does a new image reading.
 - 🔞 An explicit verdict is harder to lose. Only new text or the removal of the last image clears it. A later clean check does not.
 - 🖼️ An explicit image marks a player's post. The user's post gets no mark: its text stays readable, and the image counts as not read. When the message calls the bot, both get the decline.
+
+<a id="other-readers"></a>
+
+**What the other readers take:**
+
+No reader here takes an explicit post, the user's included. A failed check never hides a post of the user.
+
+| Reader | Checks | A player's post that is still open |
+|---|---|---|
+| 📝 Player note | Checks the open posts first, one after the other | The note goes on without it |
+| 🗂️ Pair of a question and its answer | Checks the question | The pair stays out of searches |
+| 💬 Channel discussion | None | Left out |
+
+- 📝 **Note.** It takes the newest 40 posts. An explicit post or one given up takes no place there, the user's too. The user's reply to a player's explicit post stays in it. An image that was not read shows as a "not read" mark beside the post's text. A post of only such images stays out.
+- 🗂️ **Pair.** A question given up or explicit leaves its pair, with no check. The user's reply stays, and a search still finds it. A later edit does not bring the question back.
+- 🔁 **When a question is checked.** A message of the user and an edit check only questions with no verdict. The start and the hourly run also check the failed ones again.
+- 🔗 **A new pair.** A reply to a given-up question makes a pair, so the reply is searchable. A reply to an explicit question makes none.
+- 🔞 A pair whose answer by the user is explicit stays out of searches.
 
 <a id="query-model"></a>
 

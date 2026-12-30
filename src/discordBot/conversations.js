@@ -239,9 +239,8 @@ const messagesBefore = ({ channelId, authorId, createdAt }, userId) => {
 
 /**
  * The channel's discussion before a channel message, for the check: the run of messages it continues, from every
- * member and the user, oldest first and cut short. Only text a check found clean, and the user's, is shown; nothing
- * is checked for it. The newest `CONTEXT_MESSAGES` are kept, and the run's first message the bot replied to keeps
- * its place.
+ * member and the user, oldest first and cut short. Post screening says what is shown; nothing is checked for it. The
+ * newest `CONTEXT_MESSAGES` are kept, and the run's first message the bot replied to keeps its place.
  *
  * @param {Object} message
  * @param {string} message.id
@@ -255,15 +254,12 @@ const messagesBefore = ({ channelId, authorId, createdAt }, userId) => {
 const channelDiscussion = ({ id, channelId, authorId, createdAt }, userId, shown) => {
   const rows = DiscordHelpLog.channelBefore(channelId, new Date(createdAt).toISOString());
   const visible = currentRun(runsOf(rows), createdAt)
-    .filter((row) => row.messageId !== id && !shown.has(row.messageId) && row.content.trim() !== ''
-      && (row.authorId === userId || row.screen === 'clean'))
-    .map(({ messageId, authorId: author, content, replied, title }) => ({
-      messageId,
-      role: author === userId ? 'user' : author === authorId ? 'asker' : 'member',
-      content: shorten(content, DISCUSSION_CHARS),
-      replied: replied === 1,
-      title
-    }));
+    .filter((row) => row.messageId !== id && !shown.has(row.messageId) && row.content.trim() !== '')
+    .map((row) => ({ ...row, role: roleIn(row, authorId, userId) }))
+    .filter(mayRead)
+    .map(({ messageId, role, content, replied, title }) => (
+      { messageId, role, content: shorten(content, DISCUSSION_CHARS), replied: replied === 1, title }
+    ));
   const newest = visible.slice(-CONTEXT_MESSAGES);
   const opening = visible.find((row) => row.replied);
 

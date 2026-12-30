@@ -281,10 +281,11 @@ const DiscordHelpLog = {
    * @param {string} before - ISO instant, exclusive
    * @param {number} [limit]
    * @returns {{ messageId: string, authorId: string, content: string, createdAt: string, screen: string|null,
-   *   replied: number, title: string|null }[]}
+   *   screenFailures: number, replied: number, title: string|null }[]}
    */
   channelBefore: (channelId, before, limit = 50) => db.prepare(`
     SELECT message_id AS messageId, author_id AS authorId, content, created_at AS createdAt, screen,
+      screen_failures AS screenFailures,
       EXISTS (SELECT 1 FROM discord_replies r WHERE r.player_message_id = log.message_id) AS replied,
       (SELECT title FROM discord_threads t WHERE t.thread_id = log.message_id) AS title
     FROM discord_help_log log
@@ -294,36 +295,36 @@ const DiscordHelpLog = {
   `).all({ channelId, before, limit }).reverse(),
 
   /**
-   * What a player's note may read, across #help and its threads, oldest first: their messages except those the
-   * check found explicit, the bot's posts to them, and the user's messages that reply to either or mention them.
-   * `screen` is the check's verdict on a player message.
+   * Everything a player's note could read, across #help and its threads, oldest first: their messages, the bot's posts
+   * to them, and the user's messages that reply to either or mention them. `screen` is the stored verdict of any message
+   * but the bot's, and `screenFailures` its count.
    *
    * @param {Object} query
    * @param {string} query.playerId
    * @param {string|null} query.userId - The user's account id from the setting
    * @param {string} query.after - ISO instant, exclusive
    * @param {string} query.until - ISO instant, inclusive
-   * @param {number} [query.limit] - The newest rows to keep
    * @returns {{ messageId: string, role: 'player'|'bot'|'user', content: string, createdAt: string, screen: string|null,
-   *   transcription: { images: string[], notRead: number }|null }[]}
+   *   screenFailures: number, transcription: { images: string[], notRead: number }|null, imageCount: number|null }[]}
    */
-  noteSource: ({ playerId, userId, after, until, limit = 40 }) => withParsed(db.prepare(`
+  noteSource: ({ playerId, userId, after, until }) => withParsed(db.prepare(`
     WITH bot AS (
       SELECT message_id, created_at FROM discord_replies WHERE player_id = @playerId
     ), player AS (
-      SELECT message_id, content, created_at, transcription, screen FROM discord_help_log
-      WHERE author_id = @playerId AND screen IS NOT 'explicit'
+      SELECT message_id, content, created_at, transcription, screen, screen_failures, image_count FROM discord_help_log
+      WHERE author_id = @playerId
     )
     SELECT * FROM (
-      SELECT message_id AS messageId, 'player' AS role, content, created_at AS createdAt, transcription, screen FROM player
+      SELECT message_id AS messageId, 'player' AS role, content, created_at AS createdAt, transcription, screen,
+        screen_failures AS screenFailures, image_count AS imageCount FROM player
       UNION ALL
-      SELECT message_id, 'bot', log.content, bot.created_at, NULL, NULL FROM bot JOIN discord_help_log log USING (message_id)
+      SELECT message_id, 'bot', log.content, bot.created_at, NULL, NULL, 0, NULL FROM bot JOIN discord_help_log log USING (message_id)
       UNION ALL
-      SELECT message_id, 'user', content, created_at, transcription, NULL FROM discord_help_log
+      SELECT message_id, 'user', content, created_at, transcription, screen, screen_failures, image_count FROM discord_help_log
       WHERE author_id = @userId AND (reply_to IN (SELECT message_id FROM player) OR reply_to IN (SELECT message_id FROM bot)
         OR instr(content, '<@' || @playerId || '>') > 0 OR instr(content, '<@!' || @playerId || '>') > 0)
-    ) WHERE createdAt > @after AND createdAt <= @until ORDER BY createdAt DESC LIMIT @limit
-  `).all({ playerId, userId, after, until, limit }).reverse())
+    ) WHERE createdAt > @after AND createdAt <= @until ORDER BY createdAt
+  `).all({ playerId, userId, after, until }))
 };
 
 module.exports = DiscordHelpLog;

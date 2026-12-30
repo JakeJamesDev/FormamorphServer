@@ -15,7 +15,7 @@ const DiscordLimit = require('../models/DiscordLimit');
 const { RATINGS, SOLVED_AFTER, STAFF_DECISIONS, postButtons } = require('./buttons');
 const { liftCeiling } = require('./ceiling');
 const { LIMIT_EMOJI, overLimit } = require('./limits');
-const { hasReadings, hasSameReadings, isEmptyRow, keptReadings, readImages, withTranscription } = require('./images');
+const { hasReadings, hasSameReadings, keptReadings, readImages, withTranscription } = require('./images');
 const {
   ANSWER_SCHEMA, CHECK_FLAGS, CHECK_SCHEMA, CHECK_SYSTEM, FIXED_REPLIES, IGNORE_REPLIES, answerSystemPrompt, checkContent, questionContent
 } = require('./persona');
@@ -341,29 +341,28 @@ const createBotCore = ({
 
   let pairRun = null;
   let screenAgain = false;
-  let readsWanted = false;
+  let hourlyWanted = false;
 
   /**
-   * Check each question a user pair holds before the pair is searchable (Q45). An explicit one leaves its
-   * pair; one the check cannot read now waits for the next run.
+   * Check each question a user pair holds before the pair is searchable (Q45). One that no model will read leaves its
+   * pair. A recheck reads the stored transcription, never the images (Q3).
    */
-  const screenQuestions = async () => {
-    for (const question of DiscordPair.unscreenedQuestions()) {
-      if (question.screen !== 'explicit') {
-        if (!meter.probe(['check'])) return;
-        const row = DiscordHelpLog.get(question.messageId);
-        // A question that holds nothing reaches no model, and its pair counts it as none.
-        if (!row || isEmptyRow(row)) continue;
-        // A recheck reads the stored transcription, never the images (Q3).
-        await screening.checkOne(row, 'player');
-      }
-      if (DiscordHelpLog.get(question.messageId)?.screen === 'explicit') DiscordPair.dropQuestions([question.messageId]);
+  const screenQuestions = async ({ retryFailed }) => {
+    let isRefused = false;
+    for (const messageId of DiscordPair.userQuestions()) {
+      const question = { messageId, role: 'player' };
+      if (!isRefused) isRefused = (await screening.screen([question], { retryFailed })).state === 'refused';
+      // Dropped at its own turn, so an edit during a later check cannot bring it back.
+      if (screening.isHidden(question)) DiscordPair.dropQuestions([messageId]);
     }
   };
 
-  /** One run at a time; a call during a run gets one more run after it. Only the hourly recheck reads what is owed. */
-  const screenPastAnswers = ({ owedReads = false } = {}) => {
-    readsWanted ||= owedReads;
+  /**
+   * One run at a time; a call during a run gets one more run after it. Only the run at the start and each hour reads
+   * what is owed, and checks a failed question again.
+   */
+  const screenPastAnswers = ({ hourly = false } = {}) => {
+    hourlyWanted ||= hourly;
     if (pairRun) {
       screenAgain = true;
       return pairRun;
@@ -371,11 +370,10 @@ const createBotCore = ({
     pairRun = (async () => {
       do {
         screenAgain = false;
-        if (readsWanted) {
-          readsWanted = false;
-          await readOwed();
-        }
-        await screenQuestions();
+        const isHourly = hourlyWanted;
+        hourlyWanted = false;
+        if (isHourly) await readOwed();
+        await screenQuestions({ retryFailed: isHourly });
       } while (screenAgain);
     })().finally(() => { pairRun = null; });
 
@@ -569,7 +567,7 @@ const createBotCore = ({
     return turn;
   };
 
-  const notes = createNoteKeeper({ settings, meter, checkAlone: screening.checkOne, now, log, schedule, cancel });
+  const notes = createNoteKeeper({ settings, meter, screening, now, log, schedule, cancel });
   const saved = createSavedAnswers({
     settings, meter, screening, named, now, log,
     readImagesOf: readLoggedImages,
@@ -1015,8 +1013,8 @@ const createBotCore = ({
     /** `(model)` keeps the query model and the past answers' vectors on the loaded pack's model. Call it after each sync. */
     followModel: modelChange.follow,
 
-    /** At start and hourly: read the images past answers owe, then check the questions no check read yet. */
-    screenPastAnswers: () => screenPastAnswers({ owedReads: true }),
+    /** At start and hourly: read the images past answers owe, then check the open pair questions, failed ones too. */
+    screenPastAnswers: () => screenPastAnswers({ hourly: true }),
 
     /** Drop the note timers, at shutdown. */
     stop: () => notes.stop(),

@@ -148,8 +148,8 @@ describe('the count of failed checks', () => {
     const answers = make({ check: () => UNUSABLE });
     const states = [];
     for (let answer = 0; answer < 2; answer += 1) states.push((await answers.screen([asked])).state);
-    // A reader with its own rules shares the count.
-    await answers.checkOne(DiscordHelpLog.get(asked.messageId), 'asker');
+    // A reader that checks in turn shares the count.
+    await answers.screen([asked], { inTurn: true });
     states.push((await answers.screen([asked])).state);
 
     expect(states).toEqual(['open', 'open', 'done']);
@@ -332,6 +332,17 @@ describe('the checks for one answer', () => {
     const { posts, state } = await make({ check: ({ content }) => (content === 'BROKEN' ? UNUSABLE : CLEAN) }).screen(asked);
 
     expect([contents(posts), state]).toEqual([['one', 'three'], 'open']);
+  });
+});
+
+describe('a run that checks no failed post again', () => {
+  it.each([[false], [true]])('checks only a post with no verdict, in turn: %s', async (inTurn) => {
+    const [failed, unread] = [stored('member', { screen: 'failed', failures: 1 }), stored('member')];
+    const screening = make();
+    const { posts, state } = await screening.screen([failed, unread], { inTurn, retryFailed: false });
+
+    expect(screening.checked).toEqual([[unread.messageId, 'member']]);
+    expect([posts.map(({ messageId }) => messageId), state]).toEqual([[unread.messageId], 'open']);
   });
 });
 

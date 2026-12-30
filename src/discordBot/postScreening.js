@@ -27,6 +27,9 @@ const standingOf = (row) => {
 /** Whether a model may read a stored post now. */
 const mayRead = (row) => standingOf(row) === 'read';
 
+/** Whether a stored post carries the explicit mark. */
+const isMarkedExplicit = (row) => row.screen === 'explicit';
+
 /** A row as the models get it, or null for an empty one. Images no read stored count as not read. */
 const asShown = ({ messageId, role, content, transcription, imageCount }) => {
   const shown = { messageId, role, content, transcription: shownTranscription({ transcription, imageCount }) };
@@ -62,7 +65,10 @@ const createPostScreening = ({ settings, checkPost, probe }) => {
 
   const shownOf = (rows) => rows.map(asShown).filter(Boolean);
 
-  const openOf = (posts) => rowsOf(posts).filter((row) => standingOf(row) === 'open');
+  /** The open posts to check. Without `retryFailed`, only the ones with no verdict. */
+  const dueOf = (posts, retryFailed) => (
+    rowsOf(posts).filter((row) => standingOf(row) === 'open' && (retryFailed || row.screen === null))
+  );
 
   /**
    * Store the result of a check. A result for text or readings the post no longer holds is dropped.
@@ -84,22 +90,20 @@ const createPostScreening = ({ settings, checkPost, probe }) => {
     else if (row.screen !== 'explicit') DiscordHelpLog.setScreen(messageId, 'clean');
   };
 
-  /** Check one stored post, whatever its verdict, and store the result. */
-  const checkOne = async (row, role) => {
-    const result = await checkPost(row, role);
+  /** Check one open post and store the result, unless the meter refuses it now. */
+  const checkOpen = async (row) => {
+    if (!probe(['check'])) return { status: 'refused' };
+    const result = await checkPost(row, row.role);
     onChecked(row.messageId, row, result);
 
     return result;
   };
 
-  /** Check one open post, unless the meter refuses it now. */
-  const checkOpen = async (row) => (probe(['check']) ? checkOne(row, row.role) : { status: 'refused' });
-
-  /** `checkOpen` for each open post, one after the other, as each is at its turn. A refusal ends the run. */
-  const checkInTurn = async (posts) => {
+  /** `checkOpen` for each due post, one after the other, as each is at its turn. A refusal ends the run. */
+  const checkInTurn = async (posts, retryFailed) => {
     const results = [];
     for (const post of posts) {
-      const [row] = openOf([post]);
+      const [row] = dueOf([post], retryFailed);
       if (row) results.push(await checkOpen(row));
       if (results.at(-1)?.status === 'refused') break;
     }
@@ -109,7 +113,6 @@ const createPostScreening = ({ settings, checkPost, probe }) => {
 
   return {
     onChecked,
-    checkOne,
 
     /**
      * What a model may see of these posts now. Runs no check.
@@ -129,11 +132,12 @@ const createPostScreening = ({ settings, checkPost, probe }) => {
      * @param {{ messageId: string, role: string }[]} posts
      * @param {Object} [options]
      * @param {boolean} [options.inTurn] - Whether the checks run one after the other, so a pause or a delete stops the rest
+     * @param {boolean} [options.retryFailed] - Whether a post whose check failed is checked again
      * @returns {Promise<{ posts: Object[], state: 'done'|'open'|'refused' }>} `posts` as `visible` gives them. `open` when a
      *   later try may still make a post readable, and `refused` when the meter stopped a check of one
      */
-    screen: async (posts, { inTurn = false } = {}) => {
-      const results = await (inTurn ? checkInTurn(posts) : Promise.all(openOf(posts).map(checkOpen)));
+    screen: async (posts, { inTurn = false, retryFailed = true } = {}) => {
+      const results = await (inTurn ? checkInTurn(posts, retryFailed) : Promise.all(dueOf(posts, retryFailed).map(checkOpen)));
       const rows = rowsOf(posts);
       const unfinished = results.some(({ status }) => status === 'refused') ? 'refused' : 'open';
 
@@ -144,7 +148,14 @@ const createPostScreening = ({ settings, checkPost, probe }) => {
     },
 
     /** Whether a post is marked explicit now. */
-    isExplicit: (messageId) => DiscordHelpLog.get(messageId)?.screen === 'explicit',
+    isExplicit: (messageId) => {
+      const row = DiscordHelpLog.get(messageId);
+
+      return row !== undefined && isMarkedExplicit(row);
+    },
+
+    /** Whether no model will read a post as it is now: it is explicit, or given up. */
+    isHidden: ({ messageId, role }) => rowsOf([{ messageId, role }]).some((row) => standingOf(row) === 'hidden'),
 
     /**
      * An image read found an image explicit. That marks a player's post, whatever its text is now. A post of the user keeps
@@ -177,4 +188,4 @@ const createPostScreening = ({ settings, checkPost, probe }) => {
   };
 };
 
-module.exports = { asShown, createPostScreening, isPlayers, mayRead, takesPlace };
+module.exports = { asShown, createPostScreening, isMarkedExplicit, isPlayers, mayRead, takesPlace };

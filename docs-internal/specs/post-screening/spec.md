@@ -144,6 +144,9 @@ It answers two kinds of question:
 - In a summary, a player's post that is given up or explicit takes no place among the newest 100. An explicit post of the user keeps its place, so the in-use rule stays.
 - A summary makes no Image read for a post that is given up or explicit, also not for an explicit one of the user. No model would get the reading.
 - A Rewrite whose posts are all given up or explicit has nothing to write from, so it deletes the answer, as today. While one post is open, it waits and the answer stays.
+- In a note, a post that is given up or explicit takes no place among the newest 40, also not an explicit one of the user. An open post keeps its place. When a check frees a place, the note runs no second round of checks.
+- A note gets the content and the Transcription that Post screening gives, so a text post says that its images were not read. A post that is only images with no reading stays out of a note and takes no place, as today, because it tells the note nothing.
+- A note reads the user's reply to a player's explicit or given-up post, as the answer and the summary do. The verdict of a post counts for that post only.
 - The checks for an answer run at the same time, as today.
 
 ### The count
@@ -160,6 +163,7 @@ It answers two kinds of question:
 - All readers share the count. A post that failed in the live check has 2 tries left.
 - The thread's own count of failed screens stays for failed Image reads only.
 - A pair's question that is given up leaves its pair, as an explicit one does. The user's reply stays. A later edit does not bring the question back.
+- The user can reply to a question that is given up already. The reply makes a pair, and the next run of any kind drops the question with no check. A reply to an explicit question makes no pair, as today.
 - The pair recheck also runs after the user's channel messages and after edits. Those runs check only a question with no verdict. A question whose check failed waits for the start or the hourly run.
 
 ### Explicit

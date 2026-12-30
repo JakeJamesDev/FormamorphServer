@@ -893,6 +893,127 @@ describe('withheld text (Q45)', () => {
     });
   });
 
+  describe('in the note and the channel discussion', () => {
+    const mark = (id, screen, failures = 0) => (
+      db.prepare('UPDATE discord_help_log SET screen = ?, screen_failures = ? WHERE message_id = ?').run(screen, failures, id)
+    );
+
+    it('keeps an explicit post of the user out of both, and reads one whose check failed', async () => {
+      const model = fakeModel({ verdict: judging });
+      const { core } = makeCore(model);
+      await say(core, 1);
+      const hidden = await say(core, 2, { authorId: USER, content: `<@${ANNA}> HIDDEN words of mine` });
+      const failed = await say(core, 3, { authorId: USER, content: `<@${ANNA}> restart the server` });
+      mark(hidden.event.id, 'explicit');
+      mark(failed.event.id, 'failed', 3);
+      await say(core, 4, { authorId: BEN, content: 'Which port does the server use?' });
+      await advance(20);
+
+      for (const text of [userTurn(model.checks.at(-1)), userTurn(model.notes[0])]) {
+        expect(text).toContain('restart the server');
+        expect(text).not.toContain('HIDDEN');
+      }
+    });
+
+    it('runs no check for the discussion, which leaves out a post no check read', async () => {
+      const model = fakeModel({ verdict: judging });
+      const { core } = makeCore(model);
+      const unread = await say(core, 1, { authorId: BEN, content: 'UNREAD words about my port' });
+      mark(unread.event.id, null);
+      const checks = model.checks.length;
+      await say(core, 2, { content: 'How do I connect LM Studio?' });
+
+      expect(model.checks).toHaveLength(checks + 1);
+      expect(userTurn(model.checks.at(-1))).not.toContain('UNREAD');
+      expect(screenOf(unread.event.id)).toBeNull();
+    });
+
+    it('keeps a given-up post of the player out of the note, with no further check', async () => {
+      const model = fakeModel({ verdict: judging });
+      const { core } = makeCore(model);
+      await say(core, 1);
+      const given = await say(core, 2, { content: 'GIVEN up words' });
+      mark(given.event.id, 'failed', 3);
+      const checks = model.checks.length;
+      await advance(20);
+
+      expect(model.checks).toHaveLength(checks);
+      expect(userTurn(model.notes[0])).not.toContain('GIVEN');
+    });
+
+    it('keeps the user\'s reply to an explicit post of the player in the note', async () => {
+      const model = fakeModel({ verdict: judging });
+      const { core } = makeCore(model);
+      await say(core, 1);
+      const paste = await say(core, 2, { content: 'EXPLICIT pasted story text here' });
+      await say(core, 3, { authorId: USER, content: 'Please do not paste that here.', replyTo: paste.event.id });
+      await advance(20);
+
+      expect(userTurn(model.notes[0])).toContain('Please do not paste that here.');
+      expect(userTurn(model.notes[0])).not.toContain('EXPLICIT');
+    });
+
+    /** Give a logged post an image that no read stored. */
+    const attachUnread = (id, content) => (
+      db.prepare('UPDATE discord_help_log SET content = ?, image_count = 1, transcription = NULL WHERE message_id = ?').run(content, id)
+    );
+
+    it('tells the note that an image of a text post was not read', async () => {
+      const model = fakeModel({ verdict: judging });
+      const { core } = makeCore(model);
+      await say(core, 1);
+      const shot = await say(core, 2, { authorId: USER, content: `<@${ANNA}> compare with this` });
+      attachUnread(shot.event.id, `<@${ANNA}> compare with this`);
+      await advance(20);
+
+      expect(userTurn(model.notes[0])).toContain('compare with this\n<image_reading not_read="1">');
+    });
+
+    it('leaves an unread post of only images out of the note, where it takes no place', async () => {
+      const model = fakeModel({
+        verdict: (request) => ({ ...ANSWERABLE, isSupportQuestion: newest(request).includes('How do I connect') })
+      });
+      const { core } = makeCore(model);
+      await say(core, 1);
+      // With her question and the answer, one post more than a note reads.
+      const posts = [];
+      for (let at = 0; at < 39; at += 1) posts.push(await say(core, 2 + at / 100, { content: `post ${at} text` }));
+      attachUnread(posts[20].event.id, '');
+      await advance(20);
+
+      expect(userTurn(model.notes[0])).toContain('How do I connect LM Studio');
+      expect(userTurn(model.notes[0])).not.toContain('not_read');
+    });
+
+    it.each([
+      ['an open post of the player', ANNA, 'failed', 1, false],
+      ['a given-up post of the player', ANNA, 'failed', 3, true],
+      ['an explicit post of the player', ANNA, 'explicit', 0, true],
+      ['an explicit post of the user', USER, 'explicit', 0, true]
+    ])('counts or skips %s among the newest 40 posts of a note', async (name, authorId, screen, failures, hasOldest) => {
+      // Only her question gets an answer. A BROKEN post gets no verdict, also from the note.
+      const model = fakeModel({
+        verdict: (request) => (newest(request).includes('BROKEN')
+          ? null
+          : { ...ANSWERABLE, isSupportQuestion: newest(request).includes('How do I connect') })
+      });
+      const { core } = makeCore(model);
+      await say(core, 1);
+      // With her question and the answer, one post more than a note reads.
+      const posts = [];
+      for (let at = 0; at < 39; at += 1) {
+        const isMarked = at === 20;
+        const content = `<@${ANNA}> ${isMarked ? 'BROKEN' : `post ${at}`} text`;
+        posts.push(await say(core, 2 + at / 100, { authorId: isMarked ? authorId : ANNA, content }));
+      }
+      mark(posts[20].event.id, screen, failures);
+      await advance(20);
+
+      expect(userTurn(model.notes[0]).includes('How do I connect LM Studio')).toBe(hasOldest);
+      expect(userTurn(model.notes[0])).not.toContain('BROKEN');
+    });
+  });
+
   describe('in a past answer', () => {
     /** Anna asks and the bot answers; the user steps in, then Anna asks again in the user's conversation. */
     const heldQuestion = async (core, content) => {
@@ -968,6 +1089,95 @@ describe('withheld text (Q45)', () => {
       expect(model.checks).toHaveLength(checks + 1);
       // The check reads the question as the asker's.
       expect(userTurn(model.checks.at(-1))).toContain('<player_message>\nPort 4321 is refused too, what now?\n</player_message>');
+    });
+
+    it('leaves its pair at the third failed check, by the hourly runs alone, and the reply stays searchable', async () => {
+      const model = fakeModel({ verdict: judging });
+      const { core } = makeCore(model);
+      const { held, answer } = await heldQuestion(core, 'BROKEN question, why does LM Studio refuse the connection?');
+      const checksOfIt = () => model.checks.filter((request) => newest(request).includes('BROKEN')).length;
+      expect(checksOfIt()).toBe(1);
+
+      // Neither a message of the user nor an edit checks a failed question again.
+      await say(core, 5, { authorId: USER, content: 'One more note about ports.' });
+      await core.handle({ type: 'edit', id: answer, content: 'Turn on CORS in LM Studio, then start its server again.' });
+      expect(checksOfIt()).toBe(1);
+
+      await core.screenPastAnswers();
+      expect(pairs()).toContainEqual({ kind: 'user', questionId: held, answerId: answer });
+      await core.screenPastAnswers();
+      expect(checksOfIt()).toBe(3);
+      expect(pairs()).toContainEqual({ kind: 'user', questionId: null, answerId: answer });
+
+      await asksAboutCors(core, 30);
+      expect(userTurn(model.answers.at(-1))).toContain('<answer>\nTurn on CORS in LM Studio, then start its server again.\n</answer>');
+      await core.handle({ type: 'edit', id: held, content: 'Port 4321 is refused too, what now?' });
+      await core.screenPastAnswers();
+      expect(pairs()).toContainEqual({ kind: 'user', questionId: null, answerId: answer });
+    });
+
+    it('stays dropped when an edit arrives while the next question is checked', async () => {
+      const box = {};
+      const model = fakeModel({
+        verdict: (request) => {
+          if (newest(request).includes('Port 5555')) {
+            void box.core.handle({ type: 'edit', id: box.held, content: 'Port 4321 is refused, what now?' });
+          }
+          return judging(request);
+        }
+      });
+      box.core = makeCore(model).core;
+      const { core } = box;
+      await command(core, 'pause');
+      const first = await say(core, 1, { content: 'EXPLICIT pasted story, why does it stop?' });
+      const second = await say(core, 2, { authorId: BEN, content: 'Port 5555 is refused, what now?' });
+      const answer = await say(core, 3, { authorId: USER, content: 'Try port 1234.', replyTo: first.event.id });
+      await say(core, 4, { authorId: USER, content: 'Turn on CORS.', replyTo: second.event.id });
+      box.held = first.event.id;
+      await command(core, 'resume');
+      await core.screenPastAnswers();
+
+      expect(pairs()).toContainEqual({ kind: 'user', questionId: null, answerId: answer.event.id });
+    });
+
+    it('is not dropped by an outage, however long', async () => {
+      const model = fakeModel({
+        verdict: (request) => {
+          if (newest(request).includes('Port 4321')) throw new Error('check down');
+          return judging(request);
+        }
+      });
+      const { core } = makeCore(model);
+      const { held, answer } = await heldQuestion(core, 'Port 4321 is refused too, what now?');
+      for (let hour = 0; hour < 8; hour += 1) await core.screenPastAnswers();
+
+      expect(rows('discord_help_log', 'message_id = ?', held)[0]).toMatchObject({ screen: null, screen_failures: 0 });
+      expect(pairs()).toContainEqual({ kind: 'user', questionId: held, answerId: answer });
+    });
+
+    it('makes a pair when it is already given up, and leaves it with no check', async () => {
+      const model = fakeModel({ verdict: judging });
+      const { core } = makeCore(model);
+      const anna = await say(core, 1);
+      await say(core, 2, { authorId: USER, content: 'Try port 1234.', replyTo: anna.event.id });
+      const held = await say(core, 3, { content: 'Port 4321 is refused too, what now?' });
+      db.prepare("UPDATE discord_help_log SET screen = 'failed', screen_failures = 3 WHERE message_id = ?").run(held.event.id);
+      const checks = model.checks.length;
+      const answer = await say(core, 4, { authorId: USER, content: 'Turn on CORS in LM Studio.', replyTo: held.event.id });
+
+      expect(model.checks).toHaveLength(checks);
+      expect(pairs()).toContainEqual({ kind: 'user', questionId: null, answerId: answer.event.id });
+    });
+
+    it('is out of searches, with its reply, while the reply is marked explicit', async () => {
+      const model = fakeModel({ verdict: judging });
+      const { core } = makeCore(model);
+      const { answer } = await heldQuestion(core, 'Port 4321 is refused too, what now?');
+      db.prepare("UPDATE discord_help_log SET screen = 'explicit' WHERE message_id = ?").run(answer);
+      await asksAboutCors(core, 30);
+
+      expect(userTurn(model.answers.at(-1))).not.toContain('Turn on CORS');
+      expect(userTurn(model.checks.at(-1))).not.toContain('Turn on CORS');
     });
 
     it('keeps its clean mark past the 180-day sweep of reply counts, so it is not checked again', async () => {

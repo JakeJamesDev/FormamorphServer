@@ -11,6 +11,7 @@ const { CONVERSATION_GAP_MS, runsOf } = require('./conversations');
 const { dot } = require('./guideSearch');
 const { isEmptyRow, withTranscription } = require('./images');
 const { pastAnswerBlock } = require('./persona');
+const { isMarkedExplicit, mayRead } = require('./postScreening');
 
 /**
  * Past answers (Q29, Q43): a player message and the user's reply to it, or the bot's answer to it with a 👍
@@ -40,8 +41,19 @@ const mentionedIds = (content) => [...new Set([...content.matchAll(/<@!?(\d{17,2
 
 /** The saved answers in use, in the shape of a pair from `DiscordPair.all`. */
 const savedInUse = () => DiscordSavedAnswer.inUse().map((saved) => ({
-  ...saved, id: `thread-${saved.id}`, kind: 'saved', questionTranscription: null, answerTranscription: null, screened: true
+  ...saved, id: `thread-${saved.id}`, kind: 'saved', questionTranscription: null, answerTranscription: null
 }));
+
+/** Whether a search may give a past answer: Post screening must let a pair's question and the user's answer through. */
+const isSearchable = ({ kind, question, questionTranscription, questionScreen, questionFailures, answerScreen }) => (
+  kind === 'saved' || (
+    (question === null || mayRead({
+      role: 'player', content: question, transcription: questionTranscription, screen: questionScreen, screenFailures: questionFailures
+    }))
+    // The bot's own answer is always read.
+    && mayRead({ role: kind, screen: answerScreen })
+  )
+);
 
 /**
  * @param {Object} options
@@ -81,7 +93,7 @@ const createPastAnswers = ({ embedder }) => {
 
   /** A player message may be a question: not the user's, not the bot's, and not found explicit (Q16). */
   const isQuestion = (row, userId, selfId) => Boolean(row) && row.authorId !== userId && row.authorId !== selfId
-    && !DiscordReply.get(row.messageId) && row.screen !== 'explicit';
+    && !DiscordReply.get(row.messageId) && !isMarkedExplicit(row);
 
   /** The newest player message of a conversation that no user message answers yet. */
   const openQuestion = (message, playerId, userId, anchorId) => {
@@ -243,7 +255,7 @@ const createPastAnswers = ({ embedder }) => {
       const score = (other) => (other?.length === vector.values.length ? dot(vector.values, other) : -1);
 
       return [...DiscordPair.all(), ...savedInUse()]
-        .filter((pair) => pair.screened && pair.vectorModel === vector.model && !skip.has(pair.id))
+        .filter((pair) => isSearchable(pair) && pair.vectorModel === vector.model && !skip.has(pair.id))
         .map((pair) => ({ pair, score: Math.max(score(pair.questionVector), score(pair.answerVector)) }))
         .filter(({ score: each }) => each >= vector.pastFloor)
         .sort((a, b) => b.score - a.score)

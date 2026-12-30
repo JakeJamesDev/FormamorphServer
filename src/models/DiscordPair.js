@@ -98,24 +98,24 @@ const DiscordPair = {
   },
 
   /**
-   * Questions of user pairs that no check found clean yet, oldest first.
+   * The questions of user pairs, oldest first.
    *
-   * @returns {{ messageId: string, authorId: string, screen: string|null }[]}
+   * @returns {string[]} Their message ids
    */
-  unscreenedQuestions: () => db.prepare(`
-    SELECT DISTINCT l.message_id AS messageId, l.author_id AS authorId, l.screen, l.created_at
-    FROM discord_pairs p JOIN discord_help_log l ON l.message_id = p.question_id
-    WHERE p.kind = 'user' AND l.screen IS NOT 'clean'
-    ORDER BY l.created_at
-  `).all().map(({ messageId, authorId, screen }) => ({ messageId, authorId, screen })),
+  userQuestions: () => db.prepare(`
+    SELECT l.message_id AS messageId FROM discord_pairs p JOIN discord_help_log l ON l.message_id = p.question_id
+    WHERE p.kind = 'user'
+    GROUP BY l.message_id ORDER BY l.created_at
+  `).all().map(({ messageId }) => messageId),
 
   /**
    * Every pair with its text, image readings and vectors. A pair whose answer holds nothing is left out, and a
-   * question that holds nothing counts as none. `screened` is false while the pair holds a question no check
-   * found clean.
+   * question that holds nothing counts as none. `questionScreen`, `questionFailures` and `answerScreen` are the stored
+   * verdicts of the question and of the user's answer, with the question's count, for Post screening.
    *
    * @returns {{ id: number, kind: 'user'|'bot', answerId: string, question: string|null, questionTranscription: Object|null,
-   *   answer: string, answerTranscription: Object|null, screened: boolean, vectorModel: string|null,
+   *   answer: string, answerTranscription: Object|null, questionScreen: string|null, questionFailures: number|null, answerScreen: string|null,
+   *   vectorModel: string|null,
    *   questionVector: Float32Array|null, answerVector: Float32Array|null }[]}
    */
   all: () => {
@@ -126,7 +126,7 @@ const DiscordPair = {
     const parse = (value) => (value ? JSON.parse(value) : null);
     return db.prepare(`
       SELECT p.id, p.kind, p.question_id AS questionId, p.answer_id AS answerId, q.content AS question, q.transcription AS questionTranscription,
-        q.screen AS questionScreen, a.content AS userAnswer, a.transcription AS answerTranscription,
+        q.screen AS questionScreen, q.screen_failures AS questionFailures, a.screen AS answerScreen, a.content AS userAnswer, a.transcription AS answerTranscription,
         p.vector_model AS vectorModel, p.question_vector AS questionVector, p.answer_vector AS answerVector
       FROM discord_pairs p
       LEFT JOIN discord_help_log q ON q.message_id = p.question_id
@@ -145,7 +145,9 @@ const DiscordPair = {
           ? row.userAnswer ?? ''
           : parts.all(row.questionId).map(({ content }) => content).join('\n\n'),
         answerTranscription: row.kind === 'user' ? parse(row.answerTranscription) : null,
-        screened: !hasQuestion || row.questionScreen === 'clean',
+        questionScreen: row.questionScreen,
+        questionFailures: row.questionFailures,
+        answerScreen: row.answerScreen,
         vectorModel: row.vectorModel,
         questionVector: hasQuestion ? fromBlob(row.questionVector) : null,
         answerVector: fromBlob(row.answerVector)
