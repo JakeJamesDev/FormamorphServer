@@ -82,7 +82,7 @@ shares the checkout, the env file, the database and the `settings` table with th
 | 🙋 Who it answers in a thread | The asker. Anyone else, the user included, gets one answer when they mention the bot or Reply to one of its posts. From the user's first post there, or their Reply to the question in the channel, it stays out until such a call. One thread pings the user once, unless someone calls. |
 | 👍 Ratings | Each answer carries 👍 and 👎 buttons with counts, on its last part. A second press takes a rating back, and the other button moves it. The asker's 👎 posts one fixed line that pings the user, if they are not in the thread and it had no hand-off. While paused or over the ceiling, the rating counts and no line goes out. Emoji reactions are not ratings. `discord_answer_sources` holds the past answers and the guide section each answer used. |
 | ✅ Solved threads | The bot's newest post in a thread carries **Mark solved**, a hand-off and a decline included. The asker and the user can press it, and a second press reopens the thread. Anyone else gets a private note. The bot puts its ✅ on the question in #help. A thread with no message there gets it on its first post, or nowhere when the thread is archived. The user's ✅ on the question or on any post in the thread also marks it solved. Removing the bot's ✅ reopens it. All of this works while the bot is paused, because it needs no model. The saved answer that follows waits. |
-| 💾 Saved answers | Haiku reads a thread, its question and the newest 100 posts, and writes one question and one answer (`discord_saved_answers`). **Mark solved**, or the user's ✅, writes it at once. The hourly run judges the rest: threads with a post of the user or a 👍 from the asker or the user, 24 hours after the last post. Solved gives the ✅ and the answer, and unsolved removes the ✅. A 👍 never gives the ✅. It gives a draft, unless a later post says that the problem is still there. New posts make a thread due again after the next quiet day. [What each state means](#saved-answers). |
+| 💾 Saved answers | Haiku reads a thread, its question and the newest 100 posts, and writes one question and one answer (`discord_saved_answers`). **Mark solved**, or the user's ✅, writes it at once. [What a summary must read for an answer in use](#saved-answers). The hourly run judges the rest: threads with a post of the user or a 👍 from the asker or the user, 24 hours after the last post. Solved gives the ✅ and the answer, and unsolved removes the ✅. A 👍 never gives the ✅. It gives a draft, unless a later post says that the problem is still there. New posts make a thread due again after the next quiet day. [What each state means](#saved-answers). |
 | 🧑‍⚖️ Staff channel | Each saved answer is one post in the private channel of the setting's `staffChannelId`, where the user presses ✅ or ❌. [How it works](#staff-channel). |
 | 🗂️ Past answers | Each question gets the nearest past answers by vectors of the query model, below the guide, and Sonnet can search more with `search_past_answers`. They are the saved answers in use, and pairs of a question and its answer. Since saved answers exist, a pair forms only outside a thread. The older pairs stay. |
 | 🔕 Ignored players | Any member runs `/ignore-me` to stop the bot's replies to them, and again to turn them back on. Their posts are logged, with no check, image read or limit slot. A mention of the bot or a Reply to one of its posts still gets one answer. In the channel, that answer also reads what they posted just before. The bot keeps no note about them. `/forget-me` keeps the setting. |
@@ -135,8 +135,8 @@ LEAF's past-answer minimum comes from a small sample: 8 past answers, measured o
 
 | State | When | Does the bot use it? |
 |---|---|---|
-| ✅ `in_use` | The thread is solved and holds a post of the user, or the user pressed ✅ in the staff channel. | Yes |
-| 📝 `draft` | Only players and the bot posted, only a 👍 says that the answer helped, the asker reopened the thread, or a new judgment says unsolved. | No |
+| ✅ `in_use` | The thread is solved, and the summary read a post of the user and left out none. Or the user pressed ✅ in the staff channel. | Yes |
+| 📝 `draft` | Only players and the bot posted, a post of the user was left out, only a 👍 says that the answer helped, the asker reopened the thread, or a new judgment says unsolved. | No |
 | ⛔ `rejected` | The user pressed ❌ in the staff channel, or reopened the thread with the button or by removing the bot's ✅. | No |
 
 - Only the user takes a rejection back: with ✅ in the staff channel, a new post in the thread, or by marking it solved again.
@@ -154,11 +154,20 @@ LEAF's past-answer minimum comes from a small sample: 8 past answers, measured o
 
 - None of this needs a model, except the new text. So it works while the bot is paused.
 - After a delete, the thread is saved again only after a new post of the user or a forced solve. A rejection and a player's edit stay with the thread. They are gone once both the answer and the thread row have expired.
-- After a player's edit, only the user's ✅ in the staff channel or a new post of theirs in the thread puts the answer in use.
-- A rewrite changes the text and the sources only. The state, the ✅ and the solved mark stay.
+- After a player's edit, only the user's ✅ in the staff channel or a new post of theirs that the summary reads puts the answer in use.
+- A rewrite changes the text and the sources only. The state, the ✅ and the solved mark stay, unless a post of the user was left out.
 - A rewrite with nothing to write from, or with three unusable outputs, deletes the answer. An API error, a pause or the ceiling only makes it wait.
 - The bot's hourly run removes expired answers. The API's sweep leaves them alone, because only the bot can delete a staff post.
 - When Discord cannot be reached, a source is not treated as deleted. The log shows `could not look for a saved answer's source`, and the next hourly run tries again.
+
+**What a summary reads of the user's posts:**
+
+- 👀 **Read** means that the model got typed text of the post, beyond a mention of the bot, or a reading of one of its images. It does not have to cite the post. A failed check hides nothing of the user's.
+- 🚫 **Left out** means that the post holds text or an image, and the model got nothing of it. It is explicit, or it is only images that were not read. A post older than the newest 100 is not left out.
+- 🫥 A post with no text and no image, such as a sticker or a bare mention of the bot, counts for nothing. After a ✅ it also starts no summary.
+- ✅ While the user's ✅ stands, only their posts after it can count as left out.
+- 📝 A left-out post makes an answer in use a draft, also an approved one. This holds also for a rewrite and for a summary that ends with no new text. Then **Mark solved** does not bring the old text back in use. A summary with no new text leaves a rejected answer rejected.
+- ⏳ A summary that only waits changes nothing.
 
 **When the hourly run makes a call:**
 
@@ -183,7 +192,7 @@ A post shows the state, a link to the thread, the question, the answer, and the 
 - Only the user's press counts. Anyone else gets a private note.
 - The buttons work while the bot is paused. While it is disabled, a press does nothing.
 - A decision lasts. A player's later post only adds "New posts since your decision", with no model call. The same button again clears that line.
-- A new post of the user in the thread writes the answer again, in use. One from just before a ✅ still does, so a correction is not lost.
+- A new post of the user in the thread writes the answer again. It is in use when the summary read a post of theirs and left out none. One from just before a ✅ still does, so a correction is not lost.
 - While a post shows "Being rewritten", it has no text. ❌ counts, and ✅ approves nothing.
 - A ✅ on a post whose text just changed approves nothing. The post shows the new text first.
 - A long question is cut in the post, then a long answer. The stored text stays whole.

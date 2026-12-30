@@ -48,8 +48,14 @@ const madeAt = (id) => new Date(Number(BigInt(id) >> 22n) + DISCORD_EPOCH_MS).to
 /** The id that Discord gives at an instant, in epoch milliseconds; what is made later gets a higher one. */
 const idAt = (ms) => String(BigInt(Math.max(0, ms - DISCORD_EPOCH_MS)) << 22n);
 
-/** A message the check found explicit, or could not read: no other model sees it (Q16, Q45). */
-const isWithheld = ({ screen }) => screen === 'explicit' || screen === 'failed';
+/** What the models read in place of a mention of the bot. */
+const BOT_NAME = '@Morphie';
+
+/** How many of a thread's posts a summary reads, beside the question. */
+const SUMMARY_POSTS = 100;
+
+/** A message the check found explicit, or a player's it could not read: no other model sees it (Q16, Q45). */
+const isWithheld = ({ screen, role }) => screen === 'explicit' || (screen === 'failed' && role !== 'user');
 
 /** Whether an earlier message is a player's, so a check must read it before another model does. */
 const isPlayers = ({ role }) => role === 'asker' || role === 'member';
@@ -106,6 +112,50 @@ const roleIn = ({ authorId, isBot }, askerId, userId) => {
   if (isBot) return 'bot';
   if (authorId === userId) return 'user';
   return authorId === askerId ? 'asker' : 'member';
+};
+
+/** Whether a post holds typed text beyond a mention of the bot, or a reading of an image. `named` is the core's. */
+const saysSomething = ({ content, transcription }, named) => (
+  !isEmptyRow({ content: named(content).replaceAll(BOT_NAME, ''), transcription })
+);
+
+/** Whether a post holds text or an image. A sticker or a bare mention of the bot holds neither. */
+const holdsSomething = (row, named) => saysSomething(row, named) || row.imageCount > 0 || row.transcription?.notRead > 0;
+
+/**
+ * The newest posts of a thread, its question first, without what no summary reads.
+ *
+ * @param {{ threadId: string, askerId: string|null }} thread
+ * @param {Object[]} side - The thread's rows from `DiscordHelpLog.threadSide`
+ * @param {string|null} userId - The user's account id from the setting
+ */
+const summaryPosts = ({ threadId, askerId }, side, userId) => {
+  const rows = side.map((row) => ({ ...row, role: roleIn(row, askerId, userId) }))
+    .filter((row) => !(isPlayers(row) && row.screen === 'explicit') && (!isEmptyRow(row) || row.imageCount > 0));
+  const asked = questionOf(threadId);
+
+  return [...rows.filter(({ messageId }) => messageId === asked), ...rows.filter(({ messageId }) => messageId !== asked).slice(-SUMMARY_POSTS)];
+};
+
+/**
+ * The posts of the user that a summary reads nothing of, from the stored rows: `explicit` ones, and ones that are
+ * only `images` no read stored. While the user's ✅ stands, only their posts after it count.
+ *
+ * @param {{ threadId: string, askerId: string|null }} thread
+ * @param {Object[]} side - The thread's rows from `DiscordHelpLog.threadSide`
+ * @param {Object} options
+ * @param {string|null} options.userId
+ * @param {Function} options.named - `(text)` → the text with the bot's mention as its name
+ * @param {Object} [options.saved] - The thread's saved answer, from `DiscordSavedAnswer.get`
+ * @returns {{ messageId: string, reason: 'explicit'|'images' }[]}
+ */
+const leftOutPosts = (thread, side, { userId, named, saved }) => {
+  const approvedAt = saved?.decided && saved.state === 'in_use' ? saved.decidedPostId : null;
+
+  return summaryPosts(thread, side, userId)
+    .filter((row) => row.role === 'user' && isAfter(row.messageId, approvedAt) && holdsSomething(row, named))
+    .filter((row) => row.screen === 'explicit' || !saysSomething(row, named))
+    .map(({ messageId, screen }) => ({ messageId, reason: screen === 'explicit' ? 'explicit' : 'images' }));
 };
 
 /**
@@ -229,6 +279,6 @@ const channelDiscussion = ({ id, channelId, authorId, createdAt }, userId, shown
 };
 
 module.exports = {
-  CONVERSATION_GAP_MS, asShown, channelDiscussion, conversationOf, idAt, isAfter, isPlayers, isScreenedClean, madeAt, messagesBefore, newestOf,
-  questionOf, roleIn, runsOf, threadConversation
+  BOT_NAME, CONVERSATION_GAP_MS, asShown, channelDiscussion, conversationOf, holdsSomething, idAt, isAfter, isPlayers, isScreenedClean, leftOutPosts, madeAt, messagesBefore, newestOf,
+  questionOf, roleIn, saysSomething, summaryPosts, runsOf, threadConversation
 };

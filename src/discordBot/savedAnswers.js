@@ -6,7 +6,9 @@ const DiscordStaffPost = require('../models/DiscordStaffPost');
 const DiscordThread = require('../models/DiscordThread');
 const { DAY_MS, HOUR_MS } = require('../config/time');
 const { RATINGS } = require('./buttons');
-const { asShown, isAfter, isPlayers, isScreenedClean, newestOf, questionOf, roleIn } = require('./conversations');
+const {
+  asShown, holdsSomething, isAfter, isPlayers, isScreenedClean, leftOutPosts, newestOf, questionOf, saysSomething, summaryPosts
+} = require('./conversations');
 const { isEmptyRow } = require('./images');
 const { SAVED_ANSWER_CHARS, SAVED_QUESTION_CHARS, SUMMARY_SCHEMA, SUMMARY_SYSTEM, summaryContent } = require('./persona');
 
@@ -14,8 +16,8 @@ const { SAVED_ANSWER_CHARS, SAVED_QUESTION_CHARS, SUMMARY_SCHEMA, SUMMARY_SYSTEM
  * Saved answers (Q4, Q9 to Q11, Q16): the check model reads a thread, judges whether it is solved, and writes one
  * question and one answer. It runs a day after the last post, or at once when someone marks the thread solved.
  *
- * A solved thread the user posted in gives an answer in use, any other a draft. A 👍 from the asker or the user gives a
- * draft too, while nobody says that the problem is still there; it never marks the thread solved or open (Q22). The user's reopening rejects it, and only
+ * A solved thread gives an answer in use when the summary read a post of the user and left out none, else a draft.
+ * A 👍 from the asker or the user gives a draft too, while nobody says that the problem is still there; it never marks the thread solved or open (Q22). The user's reopening rejects it, and only
  * the user, by a new post or by marking the thread solved, brings it back.
  *
  * In the staff channel the user approves or rejects an answer (Q15, Q20). After that, no player's post changes it.
@@ -24,8 +26,6 @@ const { SAVED_ANSWER_CHARS, SAVED_QUESTION_CHARS, SUMMARY_SCHEMA, SUMMARY_SYSTEM
  * takes the answer along.
  */
 
-/** How many of a thread's posts a summary reads, beside the question. */
-const SUMMARY_POSTS = 100;
 const SUMMARY_MAX_TOKENS = 1500;
 /** How often a summary waits for a check, an image read or a usable output before it goes on without. */
 const MAX_TRIES = 3;
@@ -70,13 +70,19 @@ const createSavedAnswers = ({
     return side.some(({ messageId, authorId }) => authorId === userId && isAfter(messageId, id));
   };
 
+  /** Whether the user posted text or an image after a post. */
+  const hasUserContentAfter = (side, id) => {
+    const { userId } = settings();
+    return side.some((row) => row.authorId === userId && isAfter(row.messageId, id) && holdsSomething(row, named));
+  };
+
   /** Whether the user's rejection of a thread stands: they posted nothing after it. */
   const isRejected = ({ rejectedId }, side) => rejectedId !== null && !hasUserPostAfter(side, rejectedId);
 
   /** Whether the user approved the saved answer and posted nothing that no judgment read, so no one else changes it (Q15). */
   const isApproved = ({ threadId, judgedId }, side) => {
     const saved = DiscordSavedAnswer.get(threadId);
-    return saved?.decided === true && saved.state !== 'rejected' && !hasUserPostAfter(side, judgedId);
+    return saved?.decided === true && saved.state !== 'rejected' && !hasUserContentAfter(side, judgedId);
   };
 
   /** Give a saved answer the state a reopening took from it. Only the user takes a rejection back. */
@@ -85,6 +91,13 @@ const createSavedAnswers = ({
     setState(saved.threadId, {
       state: saved.priorState, decidedPostId: saved.priorDecided ? newestOf(sideOf(saved.threadId)) : null
     });
+  };
+
+  /** A post of the user was left out: the answer is a draft, and marking it solved does not put it back in use. */
+  const demote = (threadId) => {
+    const saved = DiscordSavedAnswer.get(threadId);
+    if (!saved || saved.state === 'rejected' || (saved.state !== 'in_use' && saved.priorState !== 'in_use')) return;
+    setState(threadId, { state: 'draft', priorState: saved.priorState && 'draft' });
   };
 
   /** Someone marked a thread solved. With nothing new to read, the saved answer is as it was before; else a summary is owed. */
@@ -141,7 +154,7 @@ const createSavedAnswers = ({
     const side = sideOf(threadId);
     const newestId = newestOf(side);
     if (thread) {
-      DiscordThread.setJudgment(threadId, { rejectedId: null, summaryOwed: thread.summaryOwed && hasUserPostAfter(side, thread.judgedId) });
+      DiscordThread.setJudgment(threadId, { rejectedId: null, summaryOwed: thread.summaryOwed && hasUserContentAfter(side, thread.judgedId) });
     }
     setState(threadId, { state: 'in_use', decidedPostId: newestId });
     DiscordSavedAnswer.setReopenedThread(threadId, false);
@@ -270,15 +283,6 @@ const createSavedAnswers = ({
     return cited.length > 0 ? posts.filter((post) => cited.includes(post) || post.row.messageId === questionOf(threadId)) : posts;
   };
 
-  /** The newest posts of a thread, its question first, without what no summary reads. */
-  const postsOf = ({ threadId, askerId }, side, userId) => {
-    const rows = side.map((row) => ({ ...row, role: roleIn(row, askerId, userId) }))
-      .filter((row) => !(isPlayers(row) && row.screen === 'explicit') && (!isEmptyRow(row) || row.imageCount > 0));
-    const asked = questionOf(threadId);
-
-    return [...rows.filter(({ messageId }) => messageId === asked), ...rows.filter(({ messageId }) => messageId !== asked).slice(-SUMMARY_POSTS)];
-  };
-
   /** Count a try that gave nothing, of the posts (`screenTries`) or of the output (`summaryTries`). Returns whether it was the last one. */
   const tryFailed = (threadId, counter) => {
     const tries = DiscordThread.get(threadId)[counter] + 1;
@@ -304,8 +308,9 @@ const createSavedAnswers = ({
    *
    * @param {Object} thread - The thread as the summary began
    * @param {Object} summary - From `parsed`, with its `posts` and `embedded` vectors
-   * @param {Object} run - `{ side, newestId, startedAt, pressesBefore, overrulesBefore, editedId, hasUserPost, hasWords }`, as the summary
-   *   began. `hasUserPost` is whether a post of the user puts the answer in use, and `hasWords` is from `hasSolvingWords`
+   * @param {Object} run - `{ side, newestId, startedAt, pressesBefore, overrulesBefore, editedId }` as the summary began, and
+   *   `{ hasUserPost, isLeftOut, hasWords }` of what it read: whether it read a post of the user that can put the answer in
+   *   use, whether it left one of theirs out, and `hasSolvingWords`
    * @param {Function} post - Performs the actions
    */
   const apply = async ({ threadId, summaryOwed: wasForced }, summary, run, post) => {
@@ -319,7 +324,7 @@ const createSavedAnswers = ({
     const hasText = summary.question !== '' && summary.answer !== '';
     const saved = DiscordSavedAnswer.get(threadId);
     // The user's posts that this read came before their ✅, which stands on the new text too.
-    const isApprovedAfter = saved?.decided === true && saved.state === 'in_use' && !hasUserPostAfter(run.side, saved.decidedPostId);
+    const isApprovedAfter = saved?.decided === true && saved.state === 'in_use' && !hasUserContentAfter(run.side, saved.decidedPostId);
     const isLikedDraft = !isSolved && !saved && !summary.stillBroken && likesOf(thread).length > 0;
     DiscordThread.setJudgment(threadId, {
       judgedId: run.newestId, judgedAt: run.startedAt, writtenId: isSolved || isLikedDraft ? run.newestId : null, ...settled(threadId, run)
@@ -327,7 +332,7 @@ const createSavedAnswers = ({
 
     if ((isSolved || isLikedDraft) && hasText) {
       // A post of the user that came while the model ran is not in this text, and may reject it.
-      const state = run.hasUserPost || isApprovedAfter ? 'in_use' : 'draft';
+      const state = isApprovedAfter || (run.hasUserPost && !run.isLeftOut) ? 'in_use' : 'draft';
       // Not solved, or reopened while the model ran: marking it solved puts the answer in this state.
       const isHeld = !isApprovedAfter && (isLikedDraft || (wasPressed && !isSolvedNow));
       DiscordSavedAnswer.write({
@@ -336,16 +341,18 @@ const createSavedAnswers = ({
       });
       DiscordThread.setJudgment(threadId, { erasedId: null, editedId: null });
     } else if (saved && saved.state !== 'rejected' && !isApprovedAfter) {
+      if (run.isLeftOut) demote(threadId);
       if (!isSolved) setState(threadId, { state: 'draft' });
-      else if (!wasPressed || isSolvedNow) restore(saved);
+      else if (!wasPressed || isSolvedNow) restore(DiscordSavedAnswer.get(threadId));
     }
     if (!wasPressed && isSolved !== isSolvedNow) await setSolved(threadId, isSolved, post);
   };
 
-  /** Give an answer an edit cleared its new text. It is no judgment, so every state stays, and later posts still get theirs. */
-  const applyRewrite = (threadId, summary) => {
+  /** Give an answer an edit cleared its new text. It is no judgment, so every state stays, unless a post of the user was left out. Later posts still get theirs. */
+  const applyRewrite = (threadId, summary, { isLeftOut }) => {
     touch(threadId);
     DiscordSavedAnswer.rewrite({ threadId, ...written(summary) });
+    if (isLeftOut) demote(threadId);
     DiscordThread.setJudgment(threadId, NO_TRIES);
   };
 
@@ -359,9 +366,10 @@ const createSavedAnswers = ({
     const editedId = saved ? saved.editedId : thread.editedId;
     const run = {
       side, newestId: newestOf(side), startedAt: now().toISOString(), pressesBefore: pressesOf(threadId), overrulesBefore: overrulesOf(threadId),
-      editedId, hasUserPost: hasUserPostAfter(side, editedId)
+      editedId
     };
-    const posts = postsOf(thread, side, userId);
+    const posts = summaryPosts(thread, side, userId);
+    let isLeftOut = false;
     /** Nothing to save until new posts come. An answer that waits for new text goes. */
     const giveUp = () => {
       if (overrulesOf(threadId) !== run.overrulesBefore) return;
@@ -369,6 +377,7 @@ const createSavedAnswers = ({
         onErased(DiscordBotData.forgetSaved([threadId], userId));
         return;
       }
+      if (isLeftOut) demote(threadId);
       DiscordThread.setJudgment(threadId, {
         judgedId: run.newestId, judgedAt: run.startedAt, writtenId: run.newestId, ...settled(threadId, run)
       });
@@ -380,6 +389,11 @@ const createSavedAnswers = ({
     if (!meter.probe(['summary']) || !DiscordThread.get(threadId)) return;
     if (isIncomplete && !tryFailed(threadId, 'screenTries')) return;
     const read = readable(posts, thread, userId);
+    const atStart = DiscordHelpLog.threadSide(threadId, userId).filter(({ messageId }) => !isAfter(messageId, run.newestId));
+    isLeftOut = leftOutPosts(thread, atStart, { userId, named, saved }).length > 0;
+    const hasUserPost = read.some(({ row, role, shown }) => (
+      role === 'user' && isAfter(row.messageId, editedId) && saysSomething({ ...row, transcription: shown.transcription }, named)
+    ));
     if (read.length === 0) {
       // Posts no check could read yet can still give the text.
       if (!isRewrite || !isIncomplete) giveUp();
@@ -425,8 +439,8 @@ const createSavedAnswers = ({
     });
     if (isOutdated) return;
     const summary = { ...output, embedded, posts: sourcesOf(output.sources, read, threadId) };
-    if (isRewrite) applyRewrite(threadId, summary);
-    else await apply(thread, summary, { ...run, hasWords: hasSolvingWords(read) }, post);
+    if (isRewrite) applyRewrite(threadId, summary, { isLeftOut });
+    else await apply(thread, summary, { ...run, hasUserPost, isLeftOut, hasWords: hasSolvingWords(read) }, post);
   };
 
   const runOnce = async (threadId, post) => {

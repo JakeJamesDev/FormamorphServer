@@ -8,7 +8,7 @@ const DiscordBotData = require('../models/DiscordBotData');
 const DiscordPair = require('../models/DiscordPair');
 const DiscordSavedAnswer = require('../models/DiscordSavedAnswer');
 const DiscordThread = require('../models/DiscordThread');
-const { asShown, isPlayers, isScreenedClean, madeAt } = require('./conversations');
+const { BOT_NAME, asShown, isPlayers, isScreenedClean, madeAt } = require('./conversations');
 const { createBotAdmission } = require('./admission');
 const DiscordLimit = require('../models/DiscordLimit');
 const { RATINGS, SOLVED_AFTER, STAFF_DECISIONS, postButtons } = require('./buttons');
@@ -142,7 +142,7 @@ const createBotCore = ({
   const selfMentions = () => [`<@${selfId}>`, `<@!${selfId}>`, ...(selfRoleId() ? [`<@&${selfRoleId()}>`] : [])];
 
   /** Text as the models read it: the bot's mention as its name. */
-  const named = (content) => selfMentions().reduce((text, mention) => text.replaceAll(mention, '@Morphie'), content);
+  const named = (content) => selfMentions().reduce((text, mention) => text.replaceAll(mention, BOT_NAME), content);
 
   /** The message as the log holds it now: an edit before the reply is read, and a deleted message is null. */
   const storedText = (event) => DiscordHelpLog.get(event.id)?.content ?? null;

@@ -97,10 +97,12 @@ No new module and no schema change.
 - A Saved answer goes in use without the user's decision only when the summary read a post of the user and left out none. The post it read must be newer than the last edit of a source by a player, as today.
 - "Read" means that the text sent to the model held typed text of the post, beyond a mention of the bot, or a reading of one of its images. The model does not have to cite it.
 - "Left out" means that the post holds text or an image, and the summary read nothing of it. It is explicit, or it is only images that were not read. A post older than the newest 100 is not left out.
-- A post with no text and no image, such as a sticker, counts for nothing in this rule.
+- A post with no text and no image, such as a sticker or a bare mention of the bot, counts for nothing in this rule. It is also no new post after the user's ✅, so it starts no summary of an approved answer. After a rejection it still reopens the answer, as today.
 - While the user's ✅ stands, only their posts after it can count as left out.
 - Otherwise a solved thread gives a draft. The other rules for drafts, holds, Rewrites and rejections stay.
-- An answer in use, also an approved one, becomes a draft when a post of the user was left out. This holds even when the summary gives no new text.
+- An answer in use, also an approved one, becomes a draft when a post of the user was left out. This holds at every end of a summary without new text: no text in the output, the give-up after three unusable outputs, and no post to read. A summary that only waits changes nothing.
+- The same ends turn a prior state of "in use" into "draft" when a post of the user was left out. So Mark solved cannot bring the old text back in use. A rejected answer keeps its state and its prior state.
+- A Rewrite also makes an answer in use a draft when a post of the user was left out. It does not do so only because it read no post of theirs. A Rewrite that gives up deletes the answer, as today.
 
 ### Step 2: the module
 

@@ -857,11 +857,13 @@ describe('reopening', () => {
   });
 });
 
+/** Only the staff channel, which this bot has none of, approves an answer, so the row is set as it leaves it. */
+const approve = () => db.prepare('UPDATE discord_saved_answers SET decided = 1, decided_post_id = (SELECT MAX(message_id) FROM discord_help_log)').run();
+
 describe('an answer the user approved', () => {
-  /** Only the staff channel, which this bot has none of, approves an answer, so the row is set as it leaves it. */
   const approved = async (options) => {
     const thread = await savedByUser(options);
-    db.prepare('UPDATE discord_saved_answers SET decided = 1, decided_post_id = (SELECT MAX(message_id) FROM discord_help_log)').run();
+    approve();
     return thread;
   };
 
@@ -1271,5 +1273,217 @@ describe('the search', () => {
     await say(bot, 2 * DAY, { authorId: BEN, content: 'Where do I change the font?' });
 
     expect(textOf(bot.answers.at(-1))).not.toContain('<past_answer');
+  });
+});
+
+describe('a post of the user that a model does not read', () => {
+  /** A check that gives no verdict on "unlucky" text, and finds "EXPLICIT" text explicit. */
+  const verdict = (request) => (newestIn(request).includes('unlucky') ? null : { explicit: newestIn(request).includes('EXPLICIT') });
+  const FAILED_FIX = 'An unlucky fix: use port 4321.';
+  const EXPLICIT_FIX = 'EXPLICIT fix';
+  const calls = (bot, minutes, threadId, text) => userSays(bot, minutes, threadId, `<@${BOT}> ${text}`);
+  const image = { images: [{ id: 'u', url: 'u.png', contentType: 'image/png' }], moreImages: 0 };
+  /** The image read refuses the user's image as explicit, so no read of it is stored. */
+  const refused = () => ({ images: ['x'], explicit: true });
+
+  it('is read by the summary of Mark solved when its check failed, and the answer is in use', async () => {
+    const bot = makeBot({ verdict });
+    const { id, answer } = await asked(bot);
+    await calls(bot, 2, id, FAILED_FIX);
+    await press(bot, answer, ANNA, 'solve');
+
+    expect(textOf(bot.summaries[0])).toContain(FAILED_FIX);
+    expect(savedOf(id)).toMatchObject({ state: 'in_use', used_user_post: 1 });
+  });
+
+  it('is read by the hourly run too, after the asker says that it works', async () => {
+    const bot = makeBot({ verdict });
+    const { id } = await asked(bot);
+    await calls(bot, 2, id, FAILED_FIX);
+    await say(bot, 3, inThread(id, { content: 'That works, thanks.' }));
+    await hour(bot, 3 + DAY);
+
+    expect(textOf(bot.summaries[0])).toContain(FAILED_FIX);
+    expect(stateOf(id)).toBe('in_use');
+  });
+
+  it("is read by the next answer in the thread, and a player's failed post is not", async () => {
+    const bot = makeBot({ verdict });
+    const { id } = await asked(bot);
+    await say(bot, 2, inThread(id, { content: `<@${BOT}> an unlucky detail.` }));
+    await calls(bot, 3, id, FAILED_FIX);
+    await say(bot, 4, inThread(id, { content: `<@${BOT}> and then?` }));
+
+    expect(textOf(bot.answers.at(-1))).toContain(FAILED_FIX);
+    expect(textOf(bot.answers.at(-1))).not.toContain('unlucky detail');
+  });
+
+  it.each([
+    ['a read post, then an explicit one', async (bot, id) => {
+      await userSays(bot, 2, id, 'Turn on CORS.');
+      await calls(bot, 3, id, EXPLICIT_FIX);
+    }],
+    ['an explicit post, then plain chat', async (bot, id) => {
+      await calls(bot, 2, id, EXPLICIT_FIX);
+      await userSays(bot, 3, id, 'Glad to help.');
+    }],
+    ['a post with only an unread image', (bot, id) => say(bot, 2, inThread(id, { authorId: USER, content: '', ...image }))],
+    ['a mention of the bot with an unread image, beside a read post', async (bot, id) => {
+      await userSays(bot, 2, id, 'Turn on CORS.');
+      // Missed while the bot was away, so it gets no call, and only the summary reads its image.
+      await say(bot, 3, inThread(id, { authorId: USER, content: `<@${BOT}>`, missed: true, ...image }));
+    }]
+  ])('gives a draft: %s', async (_, posts) => {
+    const bot = makeBot({ verdict, read: refused });
+    const { id, answer } = await asked(bot);
+    await posts(bot, id);
+    await press(bot, answer, ANNA, 'solve');
+
+    expect(savedOf(id)).toMatchObject({ state: 'draft', answer: FIX });
+  });
+
+  it('counts as read when it has typed text beside an unread image', async () => {
+    const bot = makeBot({ verdict, read: refused });
+    const { id, answer } = await asked(bot);
+    await say(bot, 2, inThread(id, { authorId: USER, content: 'Turn on CORS.', ...image }));
+    await press(bot, answer, ANNA, 'solve');
+
+    expect(stateOf(id)).toBe('in_use');
+  });
+
+  it('does not count when it is older than the newest 100 posts', async () => {
+    const bot = makeBot({ verdict });
+    const { id, answer } = await asked(bot);
+    await calls(bot, 2, id, EXPLICIT_FIX);
+    for (let i = 1; i <= 100; i += 1) await userSays(bot, 2 + i, id, `Step ${i}`);
+    await press(bot, answer, ANNA, 'solve');
+
+    expect(stateOf(id)).toBe('in_use');
+  });
+
+  it('gives a draft after a rejection', async () => {
+    const { bot, id, answer } = await savedByUser({ verdict });
+    await press(bot, answer, USER, 'reopen');
+    await calls(bot, 2 * DAY, id, EXPLICIT_FIX);
+    await hour(bot, 3 * DAY + 60);
+
+    expect([bot.summaries.length, stateOf(id)]).toEqual([2, 'draft']);
+  });
+
+  it.each([
+    ['a new text', SOLVED],
+    ['no text', { ...SOLVED, question: '', answer: '' }],
+    ['three unusable outputs', null]
+  ])('makes an approved answer a draft after a summary with %s', async (_, second) => {
+    const { bot, id } = await savedByUser({ verdict, summary: (_, n) => (n === 1 ? SOLVED : second) });
+    approve();
+    await calls(bot, 2 * DAY, id, EXPLICIT_FIX);
+    for (let i = 1; i <= 3; i += 1) await hour(bot, 3 * DAY + i * 60);
+
+    expect(savedOf(id)).toMatchObject({ state: 'draft', decided: 0 });
+  });
+
+  it.each([['no text', { ...SOLVED, question: '', answer: '' }], ['three unusable outputs', null]])(
+    'keeps a rejected answer rejected after a summary with %s', async (_, second) => {
+      const { bot, id, answer } = await savedByUser({ verdict, summary: (__, n) => (n === 1 ? SOLVED : second) });
+      await press(bot, answer, USER, 'reopen');
+      await calls(bot, 2 * DAY, id, EXPLICIT_FIX);
+      for (let i = 1; i <= 3; i += 1) await hour(bot, 3 * DAY + i * 60);
+
+      expect(stateOf(id)).toBe('rejected');
+    }
+  );
+
+  it('keeps the ✅ when a sticker follows it, and the summary reads a correction from before it', async () => {
+    const { bot, id } = await savedByUser({ verdict });
+    await userSays(bot, 2 * DAY, id, 'Restart it once.');
+    approve();
+    await userSays(bot, 2 * DAY + 1, id, '');
+    await hour(bot, 3 * DAY + 60);
+
+    expect([bot.summaries.length, savedOf(id).state, savedOf(id).decided]).toEqual([2, 'in_use', 1]);
+  });
+
+  it('makes an answer a draft when no post is left to read', async () => {
+    const { bot, id } = await savedByUser({ verdict });
+    approve();
+    const call = (await calls(bot, 2 * DAY, id, EXPLICIT_FIX)).event.id;
+    // Retention took every other post, and the answer outlives them.
+    db.prepare('DELETE FROM discord_help_log WHERE message_id != ?').run(call);
+    await hour(bot, 3 * DAY + 60);
+
+    expect([bot.summaries.length, stateOf(id)]).toEqual([1, 'draft']);
+  });
+
+  it('keeps an answer in use when a Rewrite reads no post of theirs and leaves none out', async () => {
+    const bot = makeBot({ verdict });
+    const { id } = await asked(bot);
+    const source = (await userSays(bot, 2, id, 'Turn on CORS.')).event.id;
+    await hour(bot, 2 + DAY);
+    await bot.handle({ type: 'edit', id: source, content: `<@${BOT}>`, images: [], moreImages: 0 });
+    await hour(bot, 2 * DAY + 60);
+
+    expect([bot.summaries.length, stateOf(id)]).toEqual([2, 'in_use']);
+  });
+
+  it('stops Mark solved from bringing the old text back in use', async () => {
+    const { bot, id, answer } = await savedByUser({ verdict, summary: (_, n) => (n === 1 ? SOLVED : { ...UNSOLVED, question: '', answer: '' }) });
+    await calls(bot, 2 * DAY, id, EXPLICIT_FIX);
+    await press(bot, answer, ANNA, 'reopen');
+    expect(savedOf(id)).toMatchObject({ state: 'draft', prior_state: 'in_use' });
+    await press(bot, answer, ANNA, 'solve');
+    await press(bot, answer, ANNA, 'reopen');
+    await press(bot, answer, ANNA, 'solve');
+
+    expect(stateOf(id)).toBe('draft');
+  });
+
+  it.each([['a sticker', ''], ['a bare mention of the bot', `<@${BOT}>`]])('counts for nothing after a ✅ when it is %s', async (_, content) => {
+    const { bot, id } = await savedByUser({ verdict, summary: (_, n) => (n === 1 ? SOLVED : UNSOLVED) });
+    approve();
+    await userSays(bot, 2 * DAY, id, content);
+    await hour(bot, 3 * DAY);
+
+    expect([bot.summaries.length, savedOf(id).state, savedOf(id).decided]).toEqual([1, 'in_use', 1]);
+  });
+
+  it('changes nothing when it is from before the ✅', async () => {
+    const bot = makeBot({ verdict });
+    const { id, answer } = await fixedByUser(bot);
+    await calls(bot, 4, id, EXPLICIT_FIX);
+    await press(bot, answer, ANNA, 'solve');
+    expect(stateOf(id)).toBe('draft');
+    db.prepare("UPDATE discord_saved_answers SET state = 'in_use'").run();
+    approve();
+    await userSays(bot, 2 * DAY, id, 'Restart it once.');
+    await hour(bot, 3 * DAY);
+
+    expect([bot.summaries.length, stateOf(id)]).toEqual([2, 'in_use']);
+  });
+
+  it("is not made up for by an older read post after a player's edit of a source", async () => {
+    const bot = makeBot({ verdict, summary: () => ({ ...SOLVED, sources: [] }) });
+    const { id } = await fixedByUser(bot);
+    const source = (await say(bot, 4, inThread(id, { authorId: BEN, content: 'CORS helped.' }))).event.id;
+    await hour(bot, 4 + DAY);
+    await bot.handle({ type: 'edit', id: source, content: 'CORS did not help.', images: [], moreImages: 0 });
+    await userSays(bot, 2 * DAY, id, '');
+    await hour(bot, 3 * DAY);
+    await hour(bot, 4 * DAY);
+
+    expect(stateOf(id)).toBe('draft');
+  });
+
+  it('makes an answer in use a draft when a Rewrite leaves it out', async () => {
+    const bot = makeBot({ verdict });
+    const { id } = await asked(bot);
+    const source = (await userSays(bot, 2, id, 'Turn on CORS.')).event.id;
+    await hour(bot, 2 + DAY);
+    expect(stateOf(id)).toBe('in_use');
+    await calls(bot, 2 * DAY, id, EXPLICIT_FIX);
+    await bot.handle({ type: 'edit', id: source, content: 'Turn on CORS first.', images: [], moreImages: 0 });
+    await hour(bot, 2 * DAY + 60);
+
+    expect(savedOf(id)).toMatchObject({ state: 'draft', answer: FIX });
   });
 });
