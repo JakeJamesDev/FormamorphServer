@@ -10,7 +10,7 @@ const {
   holdsSomething, isAfter, leftOutPosts, newestOf, questionOf, saysSomething, storedLeftOutPosts, summaryPosts
 } = require('./conversations');
 const { SAVED_ANSWER_CHARS, SAVED_QUESTION_CHARS, SUMMARY_SCHEMA, SUMMARY_SYSTEM, summaryContent } = require('./persona');
-const { takesPlace } = require('./postScreening');
+const { mayRead, takesPlace } = require('./postScreening');
 
 /**
  * Saved answers (Q4, Q9 to Q11, Q16): the check model reads a thread, judges whether it is solved, and writes one
@@ -66,16 +66,18 @@ const createSavedAnswers = ({
 
   const sideOf = (threadId) => DiscordHelpLog.threadSide(threadId, settings().userId);
 
-  const hasUserPostAfter = (side, id) => {
+  const hasUserPostAfter = (side, id, matches = () => true) => {
     const { userId } = settings();
-    return side.some(({ messageId, authorId }) => authorId === userId && isAfter(messageId, id));
+    return side.some((row) => row.authorId === userId && isAfter(row.messageId, id) && matches(row));
   };
 
   /** Whether the user posted text or an image after a post. */
-  const hasUserContentAfter = (side, id) => {
-    const { userId } = settings();
-    return side.some((row) => row.authorId === userId && isAfter(row.messageId, id) && holdsSomething(row, named));
-  };
+  const hasUserContentAfter = (side, id) => hasUserPostAfter(side, id, (row) => holdsSomething(row, named));
+
+  /** Whether the user posted something a summary can read after a post. */
+  const hasReadableUserPostAfter = (side, id) => (
+    hasUserPostAfter(side, id, (row) => mayRead({ ...row, role: 'user' }) && saysSomething(row, named))
+  );
 
   /** Whether the user's rejection of a thread stands: they posted nothing after it. */
   const isRejected = ({ rejectedId }, side) => rejectedId !== null && !hasUserPostAfter(side, rejectedId);
@@ -85,6 +87,13 @@ const createSavedAnswers = ({
     const saved = DiscordSavedAnswer.get(threadId);
     return saved?.decided === true && saved.state !== 'rejected' && !hasUserContentAfter(side, judgedId);
   };
+
+  /**
+   * Whether a post of the user is left out, so taking back a rejection gives a draft. For a rejected answer only the
+   * posts after the rejection count: `decidedPostId` is that point, and the older ones are in its prior state.
+   */
+  const hasUncoveredLeftOut = (saved) => storedLeftOutPosts(saved.threadId, { userId: settings().userId, named, saved })
+    .some(({ messageId }) => saved.state !== 'rejected' || isAfter(messageId, saved.decidedPostId));
 
   /** Give a saved answer the state a reopening took from it. Only the user takes a rejection back. */
   const restore = (saved, { byUser = false } = {}) => {
@@ -101,7 +110,10 @@ const createSavedAnswers = ({
     setState(threadId, { state: 'draft', priorState: saved.priorState && 'draft' });
   };
 
-  /** Someone marked a thread solved. With nothing new to read, the saved answer is as it was before; else a summary is owed. */
+  /**
+   * Someone marked a thread solved. With nothing new to read, the saved answer is as it was before, or a draft when the
+   * user takes a rejection back over a left-out post; else a summary is owed.
+   */
   const onSolved = (threadId, { byUser }) => {
     presses.set(threadId, pressesOf(threadId) + 1);
     touch(threadId);
@@ -110,12 +122,18 @@ const createSavedAnswers = ({
     const side = sideOf(threadId);
     if (side.length === 0 || isRejected(thread, side)) return;
     const saved = DiscordSavedAnswer.get(threadId);
+    // A left-out post may correct the old text, so then, as for a prior draft, the answer is a draft at once.
+    const isDraftAgain = byUser && saved?.state === 'rejected' && (saved.priorState === 'draft' || hasUncoveredLeftOut(saved));
+    if (isDraftAgain) setState(threadId, { state: 'draft' });
     // An approval they undo their rejection to comes back, whatever players posted since.
-    if (byUser && saved?.priorDecided) restore(saved, { byUser });
+    const isApprovedAgain = !isDraftAgain && byUser && saved?.priorDecided === true;
+    if (isApprovedAgain) restore(saved, { byUser });
     if (thread.writtenId !== null && !isAfter(newestOf(side), thread.writtenId)) {
       restore(DiscordSavedAnswer.get(threadId), { byUser });
       return;
     }
+    // What their ✅ covered and no summary can read asks for none.
+    if (isApprovedAgain && !hasReadableUserPostAfter(side, thread.judgedId)) return;
     if (!isApproved(thread, side)) DiscordThread.setJudgment(threadId, { summaryOwed: true });
   };
 
@@ -128,9 +146,11 @@ const createSavedAnswers = ({
     DiscordSavedAnswer.setReopenedThread(threadId, false);
     const saved = DiscordSavedAnswer.get(threadId);
     if (!saved || (!byUser && (saved.decided || saved.state === 'rejected'))) return;
-    const prior = saved.priorState
+    let prior = saved.priorState
       ? { priorState: saved.priorState, priorDecided: saved.priorDecided }
       : { priorState: saved.state === 'rejected' ? null : saved.state, priorDecided: saved.decided };
+    // Asked before the rejection moves the point that says which posts count.
+    if (byUser && prior.priorState && hasUncoveredLeftOut(saved)) prior = { priorState: 'draft', priorDecided: false };
     setState(threadId, { state: byUser ? 'rejected' : 'draft', decidedPostId: byUser ? newestId : null, ...prior });
   };
 

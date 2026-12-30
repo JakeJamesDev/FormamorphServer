@@ -252,6 +252,15 @@ const draft = async (options) => {
   return { bot, id, answer };
 };
 
+const IMAGE = Object.freeze({ images: [{ id: 'u', url: 'u.png', contentType: 'image/png' }], moreImages: 0 });
+/** A call of the user with text that the tests' verdicts find explicit. */
+const explicitPost = async (bot, minutes, threadId) => (await saysIn(bot, minutes, threadId, USER, `<@${BOT}> EXPLICIT fix`)).id;
+/** A post of one image, which Discord still has when the summary reads it. */
+const imagePost = async (bot, minutes, threadId) => {
+  bot.discord.attached = IMAGE;
+  return (await say(bot, minutes, { channelId: threadId, parentId: HELP, authorId: USER, content: '', ...IMAGE })).id;
+};
+
 /** An empty database, a fresh clock and the default setting: run before each test. */
 const reset = () => {
   for (const table of TABLES) db.prepare(`DELETE FROM ${table}`).run();
@@ -263,5 +272,5 @@ const reset = () => {
 export {
   HELP, STAFF, OTHER_STAFF, GUILD, USER, BOT, ANNA, BEN, MINUTE, DAY, QUESTION, CHECK, VERDICT, SOLVED, REWRITTEN, UNSOLVED, CONNECTED_AT,
   refusal, configure, makeDiscord, makeBot, at, say, saysIn, hour, press, staffPosts, staffPost, linesOf, buttonsOf, UNDECIDED, APPROVED,
-  REJECTED, approve, reject, savedOf, stateOf, isSolved, isFound, inUse, draft, reset
+  REJECTED, IMAGE, explicitPost, imagePost, approve, reject, savedOf, stateOf, isSolved, isFound, inUse, draft, reset
 };

@@ -40,7 +40,7 @@ One module, **Post screening**, decides what a model may read of a #help post. I
 | Post | Failed check | Explicit | No check yet |
 |---|---|---|---|
 | The user's | Read | Hidden | Read |
-| A player's | Checked again, up to 3 billed failures, then hidden | Hidden | Checked first, or hidden if the reader runs no checks |
+| A player's | Checked again, up to 3 billed failures, then hidden | Hidden | Checked first. A reader that runs no checks hides it, except the check's own context and the guide search |
 | Morphie's | Read | Read | Read |
 
 - A Saved answer goes in use without the user's ✅ only when the summary read a post of theirs and left out none. Otherwise it is a draft.
@@ -102,6 +102,12 @@ No new module and no schema change.
 - Otherwise a solved thread gives a draft. The other rules for drafts, holds, Rewrites and rejections stay.
 - An answer in use, also an approved one, becomes a draft when a post of the user was left out. This holds at every end of a summary without new text: no text in the output, the give-up after three unusable outputs, and no post to read. A summary that only waits changes nothing.
 - The same ends turn a prior state of "in use" into "draft" when a post of the user was left out. So Mark solved cannot bring the old text back in use. A rejected answer keeps its state and its prior state.
+- The user can take back their rejection by marking the thread solved, with the button or with their ✅ in the thread. The answer then returns to its state from before, as today, unless a post of the user was left out. In that case it becomes a draft with no ✅ that stands. The summary that follows gives a draft too while a post is still left out. When it reads the images of that post and leaves out nothing, the usual rule puts the new text in use, without the user's ✅. This holds also when a summary ran between that post and the press.
+- For this rule, a post counts when it came after the rejection. One from before it counts when neither a judgment nor the user's ✅ had covered it. A readable correction beside it changes nothing: the answer is still a draft.
+- The rejection itself settles the posts from before it. When one was left out by then, the prior state is "draft", also after that post is deleted. No later summary changes the prior state for this rule, because the posts after the rejection are read from the stored rows at the press.
+- Known limit: a post from before the rejection whose check ends only after it does not count.
+- Known limit: the press does not wait for a check that still runs. When the user presses within those seconds and the check then marks the correction explicit, the approval has returned and covers that post. So the old answer, or a new text without the correction, can be in use with no line.
+- The user's ✅ on the Staff post is their decision on the text it shows, so it still puts the answer in use.
 - A Rewrite also makes an answer in use a draft when a post of the user was left out. It does not do so only because it read no post of theirs. A Rewrite that gives up deletes the answer, as today.
 
 ### Step 2: the module
@@ -120,7 +126,8 @@ It answers two kinds of question:
 - The second ask also says if it finished, if a post is still open (a later try may pass), or if the meter refused.
 - Each ask checks one post at most once.
 - After a check, it reads the row again. A post that was edited or deleted meanwhile follows its new row.
-- A summary is not stored when a post it read is explicit by then. The next hourly run writes it again.
+- A summary is not stored when a post it read is explicit by then. The first hourly run at least one hour after that summary call writes it again.
+- Known limit: a live check can find a post of the user explicit after the summary is stored. The stored answer then stays until the next judgment, as before this spec.
 - Post screening also takes the verdict of the live check, an explicit image, an edit and a new Transcription. So it stays the only writer of a verdict.
 - A check has one of four results: a verdict, no usable verdict (billed), an API error, or a refusal by the meter.
 - It makes no Image read. The caller reads the images first, as today.
@@ -162,8 +169,9 @@ It answers two kinds of question:
 - A player's post with nothing to check, such as images that no read stored, needs no check. It keeps its place, and the models see only that its images were not read.
 - All readers share the count. A post that failed in the live check has 2 tries left.
 - The thread's own count of failed screens stays for failed Image reads only.
+- Known limit: an outage of the whole API uses up the thread's three Image read tries. The summary then waits for the checks, and goes on with those images as not read.
 - A pair's question that is given up leaves its pair, as an explicit one does. The user's reply stays. A later edit does not bring the question back.
-- The user can reply to a question that is given up already. The reply makes a pair, and the next run of any kind drops the question with no check. A reply to an explicit question makes no pair, as today.
+- The user can reply to a question that is given up already. The reply makes a pair, and the next run of any kind drops the question with no check. When the question has an image that no read stored, the pair reads it first. A new Transcription starts the count again, so that question gets a check. A reply to an explicit question makes no pair, as today.
 - The pair recheck also runs after the user's channel messages and after edits. Those runs check only a question with no verdict. A question whose check failed waits for the start or the hourly run.
 
 ### Explicit
@@ -183,6 +191,7 @@ It answers two kinds of question:
 - Both lines come from the stored rows at each sync, so they need no column. A line goes when the user decides, or when the post is deleted.
 - When the user edits a post that was left out and the thread has a Saved answer, a Rewrite starts, as for an edited source. The new text can then hold the fix. An edit of a post that no judgment has covered yet starts no Rewrite, because the next judgment reads it. A draft stays a draft until the user's ✅.
 - The texts go in the bot texts document with the other staff lines.
+- A post that is being rewritten after an edit says `✏️ **Being rewritten.** Someone edited a message in its thread.` A left-out post is no message the answer came from, so the text names the thread.
 
 ### Old answers
 
@@ -256,3 +265,7 @@ A good test asserts what a caller sees: what Post screening returns, or the rows
 - The Discord Bot Threads spec says that a summary waits for failed checks "for up to three tries". This spec changes that. Only billed failures count, the count belongs to the post, and an outage is waited out. It also changes Q11 there, its state table, and "the result is in use" after a new post of the user. Now the post must be read, and none left out.
 - That an explicit verdict cannot be replaced by a clean text check is no new ruling. It applies HB-Q45, which says that the mark lasts as long as the message. The review found a path in the running bot that breaks it. A text check still runs when an Image read marks the post explicit, and then stores its clean verdict over the mark.
 - How often the defect happens in production is not known.
+
+## Open Items
+
+- 2026-12-30: A given-up question leaves its pair only at the next pair run. When a note or an answer makes the third failure, an edit before that run starts the count again, and the question stays, src/discordBot/core.js:356

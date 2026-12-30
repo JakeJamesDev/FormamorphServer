@@ -185,7 +185,9 @@ LEAF's past-answer minimum comes from a small sample: 8 past answers, measured o
 | ⛔ `rejected` | The user pressed ❌ in the staff channel, or reopened the thread with the button or by removing the bot's ✅. | No |
 
 - Only the user takes a rejection back: with ✅ in the staff channel, a new post in the thread, or by marking it solved again.
-- Marking a thread solved again with nothing new brings the old state back, with no model call.
+- Marking a thread solved again with nothing new brings the old state back, with no model call, unless a post of the user was left out.
+- Taking back a rejection gives a draft when a post of the user was left out, and the draft has no ✅ that stands. A post counts when it came after the rejection, or when neither a summary nor the user's ✅ had covered it. ✅ in the staff channel still puts the answer in use.
+- A screenshot that no read stored counts too. If the summary that follows reads it and leaves nothing out, the new text is in use, without the ✅.
 
 **What takes a saved answer away:**
 

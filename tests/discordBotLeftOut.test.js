@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { createRequire } from 'module';
 import { db } from './context.js';
 import {
-  HELP, USER, BOT, ANNA, DAY, VERDICT, SOLVED, REWRITTEN, makeBot, say, saysIn, hour, press, staffPost, linesOf, approve, reject,
+  USER, BOT, ANNA, IMAGE, explicitPost, imagePost, DAY, VERDICT, SOLVED, REWRITTEN, makeBot, say, saysIn, hour, press, staffPost, linesOf, approve, reject,
   stateOf, inUse, draft, reset
 } from './discordStaffFixture.js';
 
@@ -17,16 +17,6 @@ beforeEach(reset);
 const verdict = (content) => (Array.isArray(content)
   ? { images: ['x'], explicit: true }
   : { ...VERDICT, explicit: content.split(/<player_message[^>]*>/).pop().includes('EXPLICIT') });
-const IMAGE = Object.freeze({ images: [{ id: 'u', url: 'u.png', contentType: 'image/png' }], moreImages: 0 });
-const inThread = (threadId, extra) => ({ channelId: threadId, parentId: HELP, authorId: USER, ...extra });
-
-const explicitPost = async (bot, minutes, threadId) => (await saysIn(bot, minutes, threadId, USER, `<@${BOT}> EXPLICIT fix`)).id;
-/** A post of one image, which Discord still has when the summary reads it. */
-const imagePost = async (bot, minutes, threadId) => {
-  bot.discord.attached = IMAGE;
-  return (await say(bot, minutes, inThread(threadId, { content: '', ...IMAGE }))).id;
-};
-
 const edit = (bot, id, content, attached = { images: [], moreImages: 0 }) => bot.handle({ type: 'edit', id, content, editedAt: null, ...attached });
 const lines = (bot) => linesOf(bot).filter((line) => line === STAFF_NOTES.leftOutExplicit || line === STAFF_NOTES.leftOutImages);
 
