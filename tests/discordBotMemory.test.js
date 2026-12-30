@@ -915,6 +915,30 @@ describe('withheld text (Q45)', () => {
       }
     });
 
+    it('keeps a post that is found explicit, edited or deleted during the guide search out of the discussion', async () => {
+      const model = fakeModel({ verdict: judging });
+      let whileSearching = () => {};
+      const { core } = makeCore(model, fakeEmbedder(async (text) => {
+        whileSearching();
+        return bagOfWords(text);
+      }));
+      const fromUser = (minutes, content) => say(core, minutes, { authorId: USER, content });
+      const hidden = await fromUser(1, 'HIDDEN words about the port');
+      const deleted = await fromUser(2, 'DELETED words about the port');
+      const edited = await say(core, 3, { authorId: BEN, content: 'OLD words about my port?' });
+      await fromUser(4, 'KEPT words about the port');
+      whileSearching = () => {
+        mark(hidden.event.id, 'explicit');
+        db.prepare('DELETE FROM discord_help_log WHERE message_id = ?').run(deleted.event.id);
+        mark(edited.event.id, null);
+      };
+      await say(core, 5, { content: 'How do I connect LM Studio?' });
+
+      const seen = userTurn(model.checks.at(-1));
+      expect(seen).toContain('KEPT');
+      expect(seen).not.toMatch(/HIDDEN|DELETED|OLD/);
+    });
+
     it('runs no check for the discussion, which leaves out a post no check read', async () => {
       const model = fakeModel({ verdict: judging });
       const { core } = makeCore(model);

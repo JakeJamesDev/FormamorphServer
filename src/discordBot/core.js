@@ -445,6 +445,11 @@ const createBotCore = ({
 
     /** What the check and the guide search read of the conversation: also a post that no check has read (HB-Q46). */
     const context = () => withNames(screening.visible(earlier, { withUnchecked: true }));
+    /** The discussion without a post that was hidden or deleted since the message came. */
+    const discussed = () => {
+      const readable = new Set(screening.visible(discussion).map(({ messageId }) => messageId));
+      return discussion.filter(({ messageId }) => readable.has(messageId));
+    };
     let found;
     try {
       found = await search(event, pack, context(), outcome);
@@ -460,7 +465,7 @@ const createBotCore = ({
     let transcription = afterEdit(outcome, current.transcription);
     // With every image gone, the message is checked on its text, when that is a question alone.
     if (!transcription && !passes(text)) return { actions: [] };
-    let verdict = await checkLive(event, text, found, context(), transcription, from, discussion);
+    let verdict = await checkLive(event, text, found, context(), transcription, from, discussed());
     // An edit during the check gets one check of its own; a later edit is not read (Q46).
     const edited = DiscordHelpLog.get(event.id);
     const kept = edited ? afterEdit(transcription, edited.transcription) : transcription;
@@ -468,7 +473,7 @@ const createBotCore = ({
       text = edited.content;
       transcription = kept;
       if (!transcription && !passes(text)) return { actions: [] };
-      verdict = await checkLive(event, text, found, context(), transcription, from, discussion);
+      verdict = await checkLive(event, text, found, context(), transcription, from, discussed());
     }
     // A check that reached the ceiling, or a switch-off or pause meanwhile, stops the route, whatever its verdict.
     if (!meter.probe()) return { actions: [] };
