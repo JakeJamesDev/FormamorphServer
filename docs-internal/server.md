@@ -2128,6 +2128,14 @@ The scheduled task in the Claude desktop app, weekly on Monday at 06:00 local, b
 
 ## Deploy log
 
+- **2026-12-30** — `c836181`: one module decides what Morphie may read of a #help post (Post Screening tickets 03 to
+  06). A summary waits until its posts are checked, a post is given up after three billed failures, and taking back a
+  rejection gives a draft when a post of the user was left out. The `discordScreenFailures` step added
+  `discord_help_log.screen_failures` on boot. Pre-deploy backup:
+  `backups/pre-deploy-06a34f1-2026-12-30T18-12-27.154Z.db`, integrity `ok`. No policy change, no new env key. 6,445
+  tests in 53 s (55 s wall). Both units active, `NRestarts=0`, the bot connected and read #help in full, and no 5xx or
+  error in the first minute.
+
 - **2026-12-30** — `06a34f1c`: a saved answer goes in use on its own only when the summary read a post of the user and
   left out none, and the staff post says what was left out (Post Screening tickets 01 and 02). Also ships the
   Supporter-only window module: Supporter-only Worlds can link images and sounds, the end of a window takes the pin, and

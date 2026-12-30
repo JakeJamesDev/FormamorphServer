@@ -1,7 +1,7 @@
 # Spec: Post Screening
 
 Status: done
-Status note: Closed 2026-12-30. Tickets 01–06, last landing 03548ff. The first close review found a gap, and ticket 06 fixed it; its smaller findings were fixed in 7a1256f and 687ade7. Review: spec text corrected, 1 gap deferred to Open Items. Gates green on 2026-12-30: 6,445 tests in 60.2 s. Tickets 01–02 deployed on 2026-12-30 (06a34f1); 03–06 not deployed.
+Status note: Closed 2026-12-30. Tickets 01–06, last landing 03548ff. The first close review found a gap, and ticket 06 fixed it; its smaller findings were fixed in 7a1256f and 687ade7. Review: spec text corrected, 1 gap deferred to Open Items. Gates green on 2026-12-30: 6,445 tests in 60.2 s. Deployed on 2026-12-30: tickets 01–02 in 06a34f1, 03–06 in c836181.
 Spec session: post-screening — spec
 
 Server work only. Uses the Discord bot words of GLOSSARY.md: **Post screening**, **Bot core**, **Worth-answering check**, **Metered call**, **Call to the bot**, **Held thread**, **Saved answer**, **Staff post**, **Rewrite**, **Past answer**, **Player note**, **Image read** and **Transcription**. "The user" is the operator's account, as in the glossary. "HB-Q" names a ruling of the Discord Help Bot spec. Comes from the 2026-12-29 architecture review, candidate 1.
