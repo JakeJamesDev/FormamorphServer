@@ -155,7 +155,7 @@ const STAFF_STATES = Object.freeze({
   in_use: '🟢 **In use.** Not reviewed yet.',
   approved: '🟢 **In use.** You approved it.',
   rejected: '⛔ **Rejected.** Not in use.',
-  rewriting: '✏️ **Being rewritten.** Someone edited a message it came from.'
+  rewriting: '✏️ **Being rewritten.** Someone edited a message in its thread.'
 });
 
 /** A staff post's lines for players' posts after a decision (Q15) and for the user's left-out posts, and the private notes on its buttons (Q20). */
