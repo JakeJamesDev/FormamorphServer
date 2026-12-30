@@ -2063,6 +2063,14 @@ The scheduled task in the Claude desktop app, weekly on Monday at 06:00 local, b
 
 ## Deploy log
 
+- **2026-12-30** — `06a34f1c`: a saved answer goes in use on its own only when the summary read a post of the user and
+  left out none, and the staff post says what was left out (Post Screening tickets 01 and 02). Also ships the
+  Supporter-only window module: Supporter-only Worlds can link images and sounds, the end of a window takes the pin, and
+  staff can't open a window on a contest Entry. Supporter downloads mark several images at once. No schema step, no
+  policy change, no new env key, no backup taken. 6,292 tests in 64 s (65 s wall). Both units active, `NRestarts=0`, the
+  bot connected, and no 5xx in the first minute. `old-answers.sql` listed no answer: the user decided all 6 saved ones.
+  The hourly provider spend read still answers 503 for the day before, as it did before the deploy.
+
 - **2026-12-24** — `99c0c29`: provider spend is read one day at a time, so a day that is not ready no longer blocks the
   others. The first run stored 2026-12-15 to 2026-12-20. Later days follow when the provider has them. Also ships the
   Discord bot's Catch-up, the end of unused reset links on account changes, and the setup step totals. The Privacy
