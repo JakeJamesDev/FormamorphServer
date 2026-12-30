@@ -7,11 +7,11 @@ const DiscordThread = require('../models/DiscordThread');
 const { DAY_MS, HOUR_MS } = require('../config/time');
 const { RATINGS } = require('./buttons');
 const {
-  asShown, holdsSomething, isAfter, isPlayers, isScreenedClean, leftOutPosts, newestOf, questionOf, saysSomething, storedLeftOutPosts,
-  summaryPosts
+  holdsSomething, isAfter, leftOutPosts, newestOf, questionOf, saysSomething, storedLeftOutPosts, summaryPosts
 } = require('./conversations');
 const { isEmptyRow } = require('./images');
 const { SAVED_ANSWER_CHARS, SAVED_QUESTION_CHARS, SUMMARY_SCHEMA, SUMMARY_SYSTEM, summaryContent } = require('./persona');
+const { asShown, isPlayers, mayRead } = require('./postScreening');
 
 /**
  * Saved answers (Q4, Q9 to Q11, Q16): the check model reads a thread, judges whether it is solved, and writes one
@@ -37,7 +37,7 @@ const NO_TRIES = Object.freeze({ summaryTriedAt: null, summaryTries: 0, screenTr
  * @param {Object} deps
  * @param {Function} deps.settings - Returns the current `discord_bot` value
  * @param {ReturnType<import('./meter').createMeter>} deps.meter - Makes each model call
- * @param {Function} deps.checkAlone - `(row, role)` checks one logged message; resolves to `{ verdict, refused }`
+ * @param {Function} deps.checkAlone - `(row, role)` checks one logged message; resolves to the check's result
  * @param {Function} deps.readImagesOf - `(messageId)` reads a logged message's images; resolves to `read`, `none`, `gated` or `failed`
  * @param {Function} deps.named - `(text)` → the text with the bot's mention as its name
  * @param {Function} deps.vectors - `(question, answer)` → their vectors
@@ -255,7 +255,7 @@ const createSavedAnswers = ({
       const read = DiscordHelpLog.get(messageId);
       if (!read || !isPlayers({ role }) || read.screen === 'clean' || read.screen === 'explicit' || isEmptyRow(read)) continue;
       if (!meter.probe(['check'])) return failed ? 'incomplete' : 'complete';
-      if ((await checkAlone(read, role)).refused) return 'gated';
+      if ((await checkAlone(read, role)).status === 'refused') return 'gated';
       if (!['clean', 'explicit'].includes(DiscordHelpLog.get(messageId)?.screen)) failed = true;
     }
 
@@ -274,8 +274,8 @@ const createSavedAnswers = ({
 
     return posts.flatMap(({ messageId, role }) => {
       const row = DiscordHelpLog.get(messageId);
-      const shown = row && asShown({ ...row, role });
-      if (!shown || !isScreenedClean(shown)) return [];
+      const shown = row && mayRead({ ...row, role }) ? asShown({ ...row, role }) : null;
+      if (!shown) return [];
 
       return [{ row, role, shown: { ...shown, content: withRoles(shown.content, askerId, userId), liked: liked.has(messageId) } }];
     });

@@ -134,7 +134,8 @@ It answers two kinds of question:
 | Pair | The pair stays out of searches until the next run |
 
 - An open post also marks the summary as tried. So another press of Mark solved checks nothing, and only the hourly run tries again.
-- The check's own context can hold posts that no check has read, as HB-Q46 says. It never holds a failed or an explicit post of a player, or an explicit post of the user.
+- The ask with no checks has two forms. The check's own context and the guide search can hold posts that no check has read, as HB-Q46 says. The channel discussion and the pair search hide a player's post of this kind.
+- Neither form holds a failed or an explicit post of a player, or an explicit post of the user.
 - The channel discussion shows clean posts of players, and posts of the user that are not explicit. It runs no checks, as today.
 - The queries that return an empty verdict for the user's rows return the stored one.
 - The check, the guide search and the answer share one list of earlier posts. The first two take the ask with no checks, and the answer takes the other.
@@ -148,7 +149,10 @@ It answers two kinds of question:
 - An API error is no failed check. It stores no verdict and changes no count. A refused call is also none, as today.
 - Known limit: an API error that one post causes every time never counts. Its summary waits until that post is edited, deleted or expired. The log shows the error at each try. If the log shows such a post, this rule needs a new ruling.
 - A post is given up when its verdict is failed and its count is 3 or more. No reader checks it again, and every reader leaves it out.
-- An edit that changes the text or the readings, or removes the last image, clears the verdict and the count. So does a new Transcription, unless the post is explicit.
+- An edit that changes the text or the readings, or removes the last image, clears a clean or a failed verdict, and the count. So does a new Transcription. "Explicit" says when an explicit verdict goes.
+- Two checks of one post can run at the same time. A usable verdict wins over a failed one in any order, and explicit wins over clean.
+- A result counts only when the row still has the text and the readings that the check read. A failure of the old text adds nothing to the new count.
+- A player's post with nothing to check, such as images that no read stored, needs no check. It keeps its place, and the models see only that its images were not read.
 - All readers share the count. A post that failed in the live check has 2 tries left.
 - The thread's own count of failed screens stays for failed Image reads only.
 - A pair's question that is given up leaves its pair, as an explicit one does. The user's reply stays. A later edit does not bring the question back.
@@ -156,9 +160,10 @@ It answers two kinds of question:
 
 ### Explicit
 
-- An explicit verdict stays until an edit changes the text or removes the last image. A check of the text alone never replaces it. This ends the known limit of the Discord Bot Images spec, where the mark stayed after the images were removed.
+- An explicit verdict stays until an edit changes the text or removes the last image. The removal of one of two images keeps it, also when the check judged a reading of that image. A check of the text alone never replaces it. This ends the known limit of the Discord Bot Images spec, where the mark stayed after the images were removed.
 - An explicit image in a post of the user marks nothing on the row. The image counts as not read, and the text stays. This is the rule of a plain reply today, and it now covers a Call to the bot.
-- A Call to the bot with an explicit image, or with explicit text, still gets the decline.
+- A Call to the bot with an explicit image, or with explicit text, still gets the decline. An explicit image in a player's call still marks the post explicit.
+- A message can become explicit while its own check runs, through another Image read. Then it gets the decline and not an answer.
 - An explicit post of the user still counts as their post for the Held thread, for a reopened rejection and for when a thread is due. Its text is hidden from models, and a Saved answer counts it as left out. Nothing else changes.
 
 ### The Staff post

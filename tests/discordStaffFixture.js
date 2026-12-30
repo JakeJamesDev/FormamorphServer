@@ -103,11 +103,12 @@ const makeDiscord = () => {
 };
 
 /**
- * A bot whose model gives each summary `summary(n, text)`, and each check `verdict(text)`. `bot.summaryTexts` holds what each
- * summary read. A second bot on the same Discord is a restart.
+ * A bot whose model gives each summary `summary(n, text)`, each check `verdict(text)`, and each image read `verdict(blocks)`.
+ * `bot.summaryTexts`, `bot.checks` and `bot.answers` hold what each of those calls read, and `bot.searches` each guide
+ * search. A second bot on the same Discord is a restart.
  */
 const makeBot = ({ discord = makeDiscord(), summary = () => SOLVED, verdict = () => VERDICT, onAnswer = async () => {} } = {}) => {
-  const bot = { discord, summaries: 0, summaryTexts: [], requests: 0, logs: [], answers: [] };
+  const bot = { discord, summaries: 0, summaryTexts: [], requests: 0, logs: [], checks: [], answers: [], searches: [] };
   const log = (line) => bot.logs.push(line);
   bot.core = createBotCore({
     settings: () => Setting.get(DISCORD_BOT),
@@ -121,15 +122,24 @@ const makeBot = ({ discord = makeDiscord(), summary = () => SOLVED, verdict = ()
           bot.summaryTexts.push(request.messages[0].content);
           return { usage: USAGE, stopReason: 'end_turn', output: await summary(bot.summaries, request.messages[0].content) };
         }
-        if (request.model === HAIKU) return { usage: USAGE, output: verdict(request.messages[0].content) };
         const text = request.messages[0].content;
+        if (request.model === HAIKU) {
+          if (typeof text === 'string') bot.checks.push(text);
+          return { usage: USAGE, output: verdict(text) };
+        }
         bot.answers.push(text);
         await onAnswer();
         const pastAnswerIds = [...text.matchAll(/<past_answer id="([^"]+)"/g)].map(([, id]) => id);
         return { usage: USAGE, output: { reply: 'Start the server.', handoff: false, sectionId: null, pastAnswerIds } };
       }
     },
-    embedder: servingEmbedder({ model: 'test', embed: async () => new Float32Array([1, 0]) }),
+    embedder: servingEmbedder({
+      model: 'test',
+      embed: async (query) => {
+        bot.searches.push(query);
+        return new Float32Array([1, 0]);
+      }
+    }),
     alert: async () => {},
     now: () => clock,
     log,

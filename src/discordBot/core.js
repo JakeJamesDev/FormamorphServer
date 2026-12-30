@@ -8,13 +8,14 @@ const DiscordBotData = require('../models/DiscordBotData');
 const DiscordPair = require('../models/DiscordPair');
 const DiscordSavedAnswer = require('../models/DiscordSavedAnswer');
 const DiscordThread = require('../models/DiscordThread');
-const { BOT_NAME, asShown, isPlayers, isScreenedClean, madeAt } = require('./conversations');
+const { BOT_NAME, madeAt } = require('./conversations');
+const { createPostScreening, isPlayers } = require('./postScreening');
 const { createBotAdmission } = require('./admission');
 const DiscordLimit = require('../models/DiscordLimit');
 const { RATINGS, SOLVED_AFTER, STAFF_DECISIONS, postButtons } = require('./buttons');
 const { liftCeiling } = require('./ceiling');
 const { LIMIT_EMOJI, overLimit } = require('./limits');
-const { hasReadings, isEmptyRow, keptReadings, readImages, withTranscription } = require('./images');
+const { hasReadings, hasSameReadings, isEmptyRow, keptReadings, readImages, withTranscription } = require('./images');
 const {
   ANSWER_SCHEMA, CHECK_FLAGS, CHECK_SCHEMA, CHECK_SYSTEM, FIXED_REPLIES, IGNORE_REPLIES, answerSystemPrompt, checkContent, questionContent
 } = require('./persona');
@@ -148,28 +149,13 @@ const createBotCore = ({
   const storedText = (event) => DiscordHelpLog.get(event.id)?.content ?? null;
 
   /**
-   * The check of `text` and its image readings: `{ verdict }`, null when it has none, which the message keeps as its
-   * screen, or `{ verdict: null, refused: true }`, which leaves the screen unset so a later check reads the message.
+   * One metered check call, as Post screening takes its result: `{ status: 'verdict', verdict }`, or a status alone.
+   * `unusable` was billed and gave no usable verdict; `error` and `refused` were not billed.
    */
-  const check = async (event, text, { hits, pastHits }, earlier, transcription = null, from = 'asker', discussion = []) => {
-    const called = await callCheck(event, checkContent(hits, named(text), earlier, pastHits, transcription, from, discussion));
-    if (called.refused) return called;
-    const { verdict } = called;
-    DiscordHelpLog.setScreen(event.id, text, verdict ? (verdict.explicit ? 'explicit' : 'clean') : 'failed', transcription);
-
-    return called;
-  };
-
-  /** The check of one logged message, read alone: `{ verdict, refused }`. */
-  const checkAlone = ({ messageId, authorId, content, transcription }, from) => (
-    check({ id: messageId, authorId }, content, { hits: [], pastHits: [] }, [], transcription, from)
-  );
-
-  /** One metered check call: `{ verdict }`, null when the call failed or its output is not a verdict, or `{ refused: true }`. */
-  const callCheck = async (event, content) => {
+  const callCheck = async ({ id, authorId }, content) => {
     const called = await meter.call({
       role: 'check',
-      subject: { message: { id: event.id, authorId: event.authorId } },
+      subject: { message: { id, authorId } },
       system: CHECK_SYSTEM,
       messages: [{ role: 'user', content }],
       schema: CHECK_SCHEMA,
@@ -177,39 +163,43 @@ const createBotCore = ({
       // Default thinking spends the whole cap before the verdict.
       thinking: { type: 'disabled' }
     });
-    if (called.status === 'refused') return { verdict: null, refused: true };
-    if (called.status === 'failed') return { verdict: null };
+    if (called.status === 'refused') return { status: 'refused' };
+    if (called.status === 'failed') return { status: 'error' };
     const verdict = called.result.output;
     if (!verdict || CHECK_FLAGS.some((field) => typeof verdict[field] !== 'boolean')) {
       log('Discord bot: the check returned no verdict.');
-      return { verdict: null };
+      return { status: 'unusable' };
     }
 
-    return { verdict };
+    return { status: 'verdict', verdict };
   };
 
-  /**
-   * The earlier messages the answer model may read, as the log holds them now. A player's post no check read is
-   * checked first, on its text and the readings it has.
-   */
-  const screened = async (earlier) => {
-    const current = () => earlier.flatMap(({ messageId, role }) => {
-      const row = DiscordHelpLog.get(messageId);
-      const shown = row && asShown({ ...row, role });
+  const screening = createPostScreening({
+    settings,
+    probe: meter.probe,
+    checkPost: ({ messageId, authorId, content, transcription }, role) => (
+      // The check reads a player outside a thread as the asker.
+      callCheck({ id: messageId, authorId }, checkContent([], named(content), [], [], transcription, role === 'player' ? 'asker' : role))
+    )
+  });
 
-      return shown ? [shown] : [];
-    });
-    await Promise.all(current().filter((row) => isPlayers(row) && row.screen === null && !isEmptyRow(row))
-      .map(({ messageId, role }) => checkAlone(DiscordHelpLog.get(messageId), role)));
+  /** The live check of a message: `text` and its image readings, with the conversation before it. Resolves to its verdict, or null. */
+  const checkLive = async (event, text, { hits, pastHits }, earlier, transcription, from, discussion) => {
+    const result = await callCheck(event, checkContent(hits, named(text), earlier, pastHits, transcription, from, discussion));
+    screening.onChecked(event.id, { content: text, transcription }, result);
 
-    return current().filter(isScreenedClean).map((row) => ({ ...row, content: named(row.content) }));
+    return result.verdict ?? null;
   };
+
+  /** Posts from Post screening, with the bot's mention as its name. */
+  const withNames = (posts) => posts.map((post) => ({ ...post, content: named(post.content) }));
 
   /** The answer to the text the check passed, never to a later edit of it. */
   const answer = async (event, text, pack, { index, embed, hits, pastHits }, earlier, transcription, { from, userId, pingPlayer }) => {
-    // Only a player message the check read as clean reaches the answer model (HB-Q45).
-    const seen = await screened(earlier);
+    const seen = withNames((await screening.screen(earlier)).posts);
     if (storedText(event) === null) return { actions: [] };
+    // Another image read can mark the message meanwhile.
+    if (screening.isExplicit(event.id)) return callUser(event, 'decline', { userId, pingPlayer });
     const tools = toolsFor({ index, embed, hits, pastHits });
     const called = await meter.call({
       role: 'answer',
@@ -329,10 +319,9 @@ const createBotCore = ({
       return 'gated';
     }
     DiscordHelpLog.setImageReadOwed(messageId, read.status === 'failed' && !retry);
-    // The operator's explicit images are left unread; a player's mark the message, so it leaves its pair (Q45).
-    if (read.status === 'explicit' && row.authorId !== settings().userId) DiscordHelpLog.markExplicit(messageId);
+    if (read.status === 'explicit') screening.onExplicitImage(messageId);
     if (read.status !== 'read') return read.status === 'failed' ? 'failed' : 'none';
-    DiscordHelpLog.setPairTranscription(messageId, read.transcription);
+    screening.onTranscription(messageId, read.transcription);
 
     return DiscordHelpLog.get(messageId)?.transcription ? 'read' : 'none';
   };
@@ -350,7 +339,7 @@ const createBotCore = ({
     }
   };
 
-  let screening = null;
+  let pairRun = null;
   let screenAgain = false;
   let readsWanted = false;
 
@@ -366,7 +355,7 @@ const createBotCore = ({
         // A question that holds nothing reaches no model, and its pair counts it as none.
         if (!row || isEmptyRow(row)) continue;
         // A recheck reads the stored transcription, never the images (Q3).
-        await checkAlone(row);
+        await screening.checkOne(row, 'player');
       }
       if (DiscordHelpLog.get(question.messageId)?.screen === 'explicit') DiscordPair.dropQuestions([question.messageId]);
     }
@@ -375,11 +364,11 @@ const createBotCore = ({
   /** One run at a time; a call during a run gets one more run after it. Only the hourly recheck reads what is owed. */
   const screenPastAnswers = ({ owedReads = false } = {}) => {
     readsWanted ||= owedReads;
-    if (screening) {
+    if (pairRun) {
       screenAgain = true;
-      return screening;
+      return pairRun;
     }
-    screening = (async () => {
+    pairRun = (async () => {
       do {
         screenAgain = false;
         if (readsWanted) {
@@ -388,9 +377,9 @@ const createBotCore = ({
         }
         await screenQuestions();
       } while (screenAgain);
-    })().finally(() => { screening = null; });
+    })().finally(() => { pairRun = null; });
 
-    return screening;
+    return pairRun;
   };
 
   /** The images each running read's message has now, by message id: an edit during the read updates them. */
@@ -417,9 +406,9 @@ const createBotCore = ({
     }
     if (read.status === 'refused') return 'refused';
     // Images an edit removed during the read are not judged.
-    if (read.status === 'explicit') return DiscordHelpLog.markExplicit(event.id) ? 'explicit' : null;
+    if (read.status === 'explicit') return screening.onExplicitImage(event.id) ? 'explicit' : null;
     if (read.status !== 'read') return null;
-    DiscordHelpLog.setTranscription(event.id, keptReadings(read.transcription, attached));
+    screening.onTranscription(event.id, keptReadings(read.transcription, attached));
     const stored = DiscordHelpLog.get(event.id)?.transcription;
 
     return hasReadings(stored) ? stored : null;
@@ -430,7 +419,7 @@ const createBotCore = ({
    * Null when no reading is left.
    */
   const afterEdit = (transcription, stored) => {
-    if (!hasReadings(transcription) || JSON.stringify(stored?.images ?? []) === JSON.stringify(transcription.images)) return transcription;
+    if (!hasReadings(transcription) || hasSameReadings(stored, transcription)) return transcription;
     return hasReadings(stored) ? stored : null;
   };
 
@@ -439,7 +428,7 @@ const createBotCore = ({
    *
    * @param {Object} event
    * @param {Object} pack
-   * @param {Object[]} earlier - The conversation before the message
+   * @param {Object[]} earlier - The conversation before the message, for Post screening
    * @param {Object} terms
    * @param {string} terms.from - The role of who wrote the message
    * @param {boolean} terms.called - Whether it calls the bot
@@ -456,10 +445,11 @@ const createBotCore = ({
     // A failed read leaves the typed text, when it is a question alone (Q13).
     if (outcome === null && !passes(event.content)) return { actions: [] };
 
-    const context = earlier.map((row) => ({ ...row, content: named(row.content) }));
+    /** What the check and the guide search read of the conversation: also a post that no check has read (HB-Q46). */
+    const context = () => withNames(screening.visible(earlier, { withUnchecked: true }));
     let found;
     try {
-      found = await search(event, pack, context, outcome);
+      found = await search(event, pack, context(), outcome);
     } catch (error) {
       log(`Discord bot: the guide search failed (${error.message}).`);
       return { actions: [] };
@@ -472,7 +462,7 @@ const createBotCore = ({
     let transcription = afterEdit(outcome, current.transcription);
     // With every image gone, the message is checked on its text, when that is a question alone.
     if (!transcription && !passes(text)) return { actions: [] };
-    let { verdict } = await check(event, text, found, context, transcription, from, discussion);
+    let verdict = await checkLive(event, text, found, context(), transcription, from, discussion);
     // An edit during the check gets one check of its own; a later edit is not read (Q46).
     const edited = DiscordHelpLog.get(event.id);
     const kept = edited ? afterEdit(transcription, edited.transcription) : transcription;
@@ -480,11 +470,12 @@ const createBotCore = ({
       text = edited.content;
       transcription = kept;
       if (!transcription && !passes(text)) return { actions: [] };
-      ({ verdict } = await check(event, text, found, context, transcription, from, discussion));
+      verdict = await checkLive(event, text, found, context(), transcription, from, discussion);
     }
     // A check that reached the ceiling, or a switch-off or pause meanwhile, stops the route, whatever its verdict.
-    if (!meter.probe() || !verdict) return { actions: [] };
-    if (verdict.explicit) return callUser(event, 'decline', terms);
+    if (!meter.probe()) return { actions: [] };
+    if (verdict?.explicit || screening.isExplicit(event.id)) return callUser(event, 'decline', terms);
+    if (!verdict) return { actions: [] };
     if (!verdict.isSupportQuestion) return { actions: [] };
     // Chat about a topic the channel already discusses, asking nothing.
     if (discussion.length > 0 && verdict.continuesDiscussion === true) return { actions: [] };
@@ -492,7 +483,8 @@ const createBotCore = ({
       ? callUser(event, 'handoff', terms)
       : await answer(event, text, pack, found, earlier, transcription, terms);
 
-    return { ...routed, title: verdict.title };
+    // The thread of a decline takes no name from the message.
+    return routed.kind === 'decline' ? routed : { ...routed, title: verdict.title };
   };
 
   /** The routed actions where they go: a channel message's post goes in its thread, opened first when it has none (Q1). */
@@ -577,9 +569,9 @@ const createBotCore = ({
     return turn;
   };
 
-  const notes = createNoteKeeper({ settings, meter, checkAlone, now, log, schedule, cancel });
+  const notes = createNoteKeeper({ settings, meter, checkAlone: screening.checkOne, now, log, schedule, cancel });
   const saved = createSavedAnswers({
-    settings, meter, checkAlone, named, now, log,
+    settings, meter, checkAlone: screening.checkOne, named, now, log,
     readImagesOf: readLoggedImages,
     vectors: past.vectors,
     setSolved: (threadId, solved, post) => solvedThreads.judged(threadId, solved, post),
@@ -729,7 +721,7 @@ const createBotCore = ({
     let joinIds = [];
     try {
       // No check read what an ignored player posted before this call.
-      const before = toScreen.length > 0 ? await screened(toScreen) : [];
+      const before = toScreen.length > 0 ? (await screening.screen(toScreen)).posts : [];
       joinIds = before.map(({ messageId }) => messageId);
       const discussion = admitted.discussion.map((row) => ({ ...row, content: named(row.content) }));
       if (before.length === 0 || meter.probe()) {
@@ -884,7 +876,7 @@ const createBotCore = ({
     const answeredId = saved.answeredThreadOf(event.id);
     // Asked before the edit is stored, which clears the post's verdict.
     const wasLeftOut = answeredId !== null && saved.judgedLeftOut(answeredId, event.id);
-    const isChanged = DiscordHelpLog.edit(event.id, event.content, attached.total, (stored) => keptReadings(stored, attached));
+    const isChanged = screening.onEdit(event.id, event.content, attached.total, (stored) => keptReadings(stored, attached));
     for (const { threadId, authorId, updatedAt } of uses) {
       const isNewer = (event.editedAt ?? 0) > Date.parse(updatedAt);
       if (isLogged ? isChanged : isNewer) saved.onEdited(threadId, { byUser: authorId === userId });

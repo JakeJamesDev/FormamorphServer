@@ -38,7 +38,7 @@ export const post = (minutes, extra = {}) => {
     messageId: event.id, channelId: event.channelId, authorId: event.authorId, content: event.content, replyTo: event.replyTo,
     createdAt: iso(minutes), imageCount: event.images?.length ?? 0
   });
-  if (event.screen) DiscordHelpLog.setScreen(event.id, event.content, event.screen);
+  if (event.screen) DiscordHelpLog.setScreen(event.id, event.screen);
 
   return event;
 };

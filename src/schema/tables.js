@@ -869,7 +869,8 @@ const apply = (database) => {
   `);
 
   // Discord help bot: the #help log. Each human message in #help and its threads, and each message the bot posted.
-  // `screen` is the check's explicit-text verdict on a player message; null when no check read it.
+  // `screen` is the verdict of Post screening on a message; null when no check read it. `screen_failures` is how many
+  // billed checks of its current text and readings gave no usable verdict.
   // `transcription` is the image read's JSON `{ images, notRead }`; null when no read stored one. Never the image.
   // `image_read_owed` is 1 while an image read for a pair waits for the hourly recheck.
   // `thread_id` names the thread a channel message belongs to when it is not the one the thread was started on.
@@ -886,7 +887,8 @@ const apply = (database) => {
       transcription TEXT,
       image_read_owed INTEGER,
       thread_id TEXT,
-      image_count INTEGER
+      image_count INTEGER,
+      screen_failures INTEGER NOT NULL DEFAULT 0
     )
   `);
 

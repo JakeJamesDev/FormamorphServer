@@ -11,6 +11,7 @@ const solvedStep = require('../src/schema/steps/discordSolved');
 const judgedStep = require('../src/schema/steps/discordJudged');
 const staffStep = require('../src/schema/steps/discordStaff');
 const erasedStep = require('../src/schema/steps/discordErased');
+const failuresStep = require('../src/schema/steps/discordScreenFailures');
 const owedStep = require('../src/schema/steps/discordImageReadOwed');
 
 /** The #help log and reply counts as a live server holds them before the check's verdict had a column. */
@@ -63,6 +64,23 @@ describe('the discordImageReadOwed step', () => {
     expect(owedStep.apply(database)).toBe(true);
     expect(database.prepare('SELECT image_read_owed FROM discord_help_log').get()).toEqual({ image_read_owed: null });
     expect(owedStep.apply(database)).toBe(false);
+  });
+});
+
+describe('the discordScreenFailures step', () => {
+  it('starts each logged message at no failure and keeps its verdict, once', () => {
+    const database = new Database(':memory:');
+    database.exec(LEGACY_SQL);
+    database.exec('ALTER TABLE discord_help_log ADD COLUMN screen TEXT');
+    const log = database.prepare("INSERT INTO discord_help_log VALUES (?, 'c', 'p', 'text', NULL, '2026-12-01', ?)");
+    for (const screen of ['failed', 'explicit', 'clean', null]) log.run(`m-${screen}`, screen);
+
+    expect(failuresStep.apply(database)).toBe(true);
+    expect(database.prepare('SELECT screen, screen_failures FROM discord_help_log ORDER BY rowid').all())
+      .toEqual(['failed', 'explicit', 'clean', null].map((screen) => ({ screen, screen_failures: 0 })));
+    database.prepare("UPDATE discord_help_log SET screen_failures = 2 WHERE screen = 'failed'").run();
+    expect(failuresStep.apply(database)).toBe(false);
+    expect(database.prepare("SELECT screen_failures FROM discord_help_log WHERE screen = 'failed'").get()).toEqual({ screen_failures: 2 });
   });
 });
 

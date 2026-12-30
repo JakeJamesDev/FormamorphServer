@@ -2,7 +2,8 @@ const DiscordHelpLog = require('../models/DiscordHelpLog');
 const DiscordReply = require('../models/DiscordReply');
 const DiscordThread = require('../models/DiscordThread');
 const { MINUTE_MS } = require('../config/time');
-const { isEmptyRow, shownTranscription } = require('./images');
+const { isEmptyRow } = require('./images');
+const { asShown, isPlayers, takesPlace } = require('./postScreening');
 const { shorten } = require('./text');
 
 /**
@@ -55,15 +56,6 @@ const BOT_NAME = '@Morphie';
 /** How many of a thread's posts a summary reads, beside the question. */
 const SUMMARY_POSTS = 100;
 
-/** A message the check found explicit, or a player's it could not read: no other model sees it (Q16, Q45). */
-const isWithheld = ({ screen, role }) => screen === 'explicit' || (screen === 'failed' && role !== 'user');
-
-/** Whether an earlier message is a player's, so a check must read it before another model does. */
-const isPlayers = ({ role }) => role === 'asker' || role === 'member';
-
-/** What the answer model and a summary may read: the bot's and the user's posts, and player text a check found clean. */
-const isScreenedClean = (row) => !isPlayers(row) || row.screen === 'clean' || (row.screen === null && isEmptyRow(row));
-
 /** Rows split where the gap between two of them is over the limit, oldest run first. */
 const runsOf = (rows) => {
   const runs = [];
@@ -95,15 +87,8 @@ const userInOf = (rows) => {
   return (row) => row.role === 'user' || row.toUser === 1 || userReplied.has(row.messageId);
 };
 
-/** A row as the models get it, or null for an empty or withheld one. Images no read stored count as not read. */
-const asShown = ({ messageId, role, content, screen, transcription, imageCount }) => {
-  const shown = { messageId, role, content, screen, transcription: shownTranscription({ transcription, imageCount }) };
-
-  return isWithheld(shown) || (isEmptyRow(shown) && !(shown.transcription?.notRead > 0)) ? null : shown;
-};
-
-/** Rows as the models get them. */
-const readable = (rows) => rows.map(asShown).filter(Boolean);
+/** The posts of a conversation: what a model may read of them now or after a check. Post screening says which one it is. */
+const candidates = (rows) => rows.filter(takesPlace).map(asShown);
 
 /** The message a thread is about: the one it was started on, or the player's message when that is one of the bot's inline answers. */
 const questionOf = (threadId) => DiscordReply.get(threadId)?.playerMessageId ?? threadId;
@@ -174,9 +159,9 @@ const storedLeftOutPosts = (threadId, options) => leftOutPosts(
  * @param {number} message.createdAt - Epoch milliseconds
  * @param {{ threadId: string, askerId: string|null }} thread
  * @param {string|null} userId - The user's account id from the setting
- * @returns {{ messageId: string, role: 'asker'|'member'|'user'|'bot', content: string, screen: string|null,
- *   transcription: { images: string[], notRead: number }|null }[]} What the check sees, oldest first, without
- *   withheld messages
+ * @returns {{ messageId: string, role: 'asker'|'member'|'user'|'bot', content: string,
+ *   transcription: { images: string[], notRead: number }|null }[]} Oldest first, for Post screening: a post whose check
+ *   is still open keeps its place, and one no model may ever read has none
  */
 const threadConversation = ({ id, replyTo, createdAt }, { threadId, askerId }, userId) => {
   const sentAt = new Date(createdAt).toISOString();
@@ -185,11 +170,11 @@ const threadConversation = ({ id, replyTo, createdAt }, { threadId, askerId }, u
     // The bot or the user may have posted while this message waited its turn.
     .filter((row) => row.messageId !== id && (row.role === 'bot' || row.role === 'user' || row.createdAt < sentAt));
   const askedIn = questionOf(threadId);
-  const posts = readable(rows.filter((row) => row.messageId !== askedIn));
+  const posts = candidates(rows.filter((row) => row.messageId !== askedIn));
   const newest = posts.slice(-THREAD_CONTEXT_MESSAGES);
   const quoted = posts.slice(0, -THREAD_CONTEXT_MESSAGES).filter((row) => row.role === 'bot' && row.messageId === replyTo);
 
-  return [...readable(rows.filter((row) => row.messageId === askedIn)), ...quoted, ...newest.slice(quoted.length)];
+  return [...candidates(rows.filter((row) => row.messageId === askedIn)), ...quoted, ...newest.slice(quoted.length)];
 };
 
 /**
@@ -202,8 +187,8 @@ const threadConversation = ({ id, replyTo, createdAt }, { threadId, askerId }, u
  * @param {number} message.createdAt - Epoch milliseconds
  * @param {string|null} userId - The user's account id from the setting
  * @returns {{ userInRun: boolean, repliesToUser: boolean, earlier: { messageId: string, role: 'asker'|'user'|'bot', content: string,
- *   screen: string|null, transcription: { images: string[], notRead: number }|null }[] }|null}
- *   Null when the message starts fresh. `earlier` is what the check sees, oldest first, without withheld messages.
+ *   transcription: { images: string[], notRead: number }|null }[] }|null}
+ *   Null when the message starts fresh. `earlier` is oldest first, with the places of `threadConversation`.
  *   A reply to the user builds no run: `userInRun` is false and `earlier` empty
  */
 const conversationOf = ({ channelId, authorId, replyTo, createdAt }, userId) => {
@@ -219,7 +204,7 @@ const conversationOf = ({ channelId, authorId, replyTo, createdAt }, userId) => 
   const ownReply = replied?.playerId === authorId;
   // A reply to the bot's answer to another player brings that answer along.
   const quotedText = replied && !ownReply ? DiscordHelpLog.get(replied.messageId)?.content : null;
-  const quoted = quotedText ? [{ messageId: replied.messageId, role: 'bot', content: quotedText, screen: null, transcription: null }] : [];
+  const quoted = quotedText ? [{ messageId: replied.messageId, role: 'bot', content: quotedText, transcription: null }] : [];
   const sentAt = new Date(createdAt).toISOString();
   const rows = DiscordHelpLog.playerSide({ channelId, playerId: authorId, userId, before: sentAt });
   const runs = runsOf(rows);
@@ -233,7 +218,7 @@ const conversationOf = ({ channelId, authorId, replyTo, createdAt }, userId) => 
   return {
     userInRun: run.some(userIn),
     repliesToUser: false,
-    earlier: [...quoted, ...readable(run.map(asAsker)).slice(quoted.length - CONTEXT_MESSAGES)]
+    earlier: [...quoted, ...candidates(run.map(asAsker)).slice(quoted.length - CONTEXT_MESSAGES)]
   };
 };
 
@@ -243,12 +228,12 @@ const conversationOf = ({ channelId, authorId, replyTo, createdAt }, userId) => 
  *
  * @param {Object} message - As `conversationOf` takes it
  * @param {string|null} userId - The user's account id from the setting
- * @returns {Object[]} Oldest first, in the shape of `earlier`, without withheld messages
+ * @returns {Object[]} Oldest first, in the shape and with the places of `earlier`
  */
 const messagesBefore = ({ channelId, authorId, createdAt }, userId) => {
   const rows = DiscordHelpLog.playerSide({ channelId, playerId: authorId, userId, before: new Date(createdAt).toISOString() });
 
-  return readable(currentRun(runsOf(rows), createdAt).map(asAsker)).slice(-CONTEXT_MESSAGES);
+  return candidates(currentRun(runsOf(rows), createdAt).map(asAsker)).slice(-CONTEXT_MESSAGES);
 };
 
 /**
@@ -285,6 +270,6 @@ const channelDiscussion = ({ id, channelId, authorId, createdAt }, userId, shown
 };
 
 module.exports = {
-  BOT_NAME, CONVERSATION_GAP_MS, asShown, channelDiscussion, conversationOf, holdsSomething, idAt, isAfter, isPlayers, isScreenedClean, leftOutPosts, madeAt, messagesBefore, newestOf,
+  BOT_NAME, CONVERSATION_GAP_MS, channelDiscussion, conversationOf, holdsSomething, idAt, isAfter, leftOutPosts, madeAt, messagesBefore, newestOf,
   questionOf, roleIn, saysSomething, storedLeftOutPosts, summaryPosts, runsOf, threadConversation
 };

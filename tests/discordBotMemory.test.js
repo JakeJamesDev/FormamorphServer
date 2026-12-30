@@ -966,6 +966,8 @@ describe('withheld text (Q45)', () => {
       expect(screenOf(held.event.id)).toBe('clean');
       // Two runs at once check the question once.
       expect(model.checks).toHaveLength(checks + 1);
+      // The check reads the question as the asker's.
+      expect(userTurn(model.checks.at(-1))).toContain('<player_message>\nPort 4321 is refused too, what now?\n</player_message>');
     });
 
     it('keeps its clean mark past the 180-day sweep of reply counts, so it is not checked again', async () => {

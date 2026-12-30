@@ -41,6 +41,9 @@ const imagesOf = (attachments) => {
  */
 const hasReadings = (transcription) => transcription?.images?.length > 0;
 
+/** Whether two transcriptions hold the same readings. */
+const hasSameReadings = (one, other) => JSON.stringify(one?.images ?? []) === JSON.stringify(other?.images ?? []);
+
 /**
  * What an edit leaves of a stored transcription: the readings of the images still attached. An edit cannot add
  * images, so one with none leaves an empty read that no later read overwrites. The images still attached
@@ -131,4 +134,4 @@ const readImages = async ({ meter, message, images, moreImages, log = () => {} }
   };
 };
 
-module.exports = { MAX_IMAGE_BYTES, MAX_IMAGE_SIDE, hasReadings, imagesOf, isEmptyRow, keptReadings, readImages, shownTranscription, withTranscription };
+module.exports = { MAX_IMAGE_BYTES, MAX_IMAGE_SIDE, hasReadings, hasSameReadings, imagesOf, isEmptyRow, keptReadings, readImages, shownTranscription, withTranscription };

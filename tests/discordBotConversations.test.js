@@ -450,7 +450,7 @@ describe('the #help log', () => {
     expect(logRow(reply.event.id)).toEqual({
       message_id: reply.event.id, channel_id: HELP, author_id: USER, content: 'Try port 1234.', reply_to: event.id,
       created_at: new Date(reply.event.createdAt).toISOString(), screen: null, transcription: null,
-      image_read_owed: null, thread_id: null, image_count: 0
+      image_read_owed: null, thread_id: null, image_count: 0, screen_failures: 0
     });
     expect(logRow(posted[0])).toMatchObject({ author_id: BOT, reply_to: event.id, content: 'Answer 1' });
   });

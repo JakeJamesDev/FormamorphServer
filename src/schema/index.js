@@ -103,6 +103,7 @@ const STEPS = [
   require('./steps/discordJudged'),
   require('./steps/discordStaff'),
   require('./steps/discordErased'),
+  require('./steps/discordScreenFailures'),
   require('./steps/reportTargetsGone'),
   require('./steps/placementAuthors'),
   require('./indexes')

@@ -102,6 +102,32 @@ shares the checkout, the env file, the database and the `settings` table with th
 - 🔁 **A second drop during a read.** One read runs at a time. A fresh connect starts one more read after it. A resume starts none.
 - ⏳ **A failed read.** The channel stays open, and the log names it. When Discord does not list the threads, all of them stay open. The hourly run reads only the open ones again, in full, from where they stood at the connect that opened them.
 
+<a id="post-screening"></a>
+
+**What a model reads of an earlier post:**
+
+A summary, a note, a past answer and the channel discussion have their own rules.
+
+| Post | Before a check | Clean | Explicit | Failed check |
+|---|---|---|---|---|
+| 🧑‍🔧 The user's | read | read | never read | read |
+| 🧍 A player's | the check and the guide search read it, the answer waits for its check | read | never read | read after a clean check, given up at 3 failures |
+
+Each answer first checks the players' posts it needs, all at the same time. One check ends in one of four ways:
+
+| Result | Stored verdict | Counts as a failure |
+|---|---|---|
+| ✅ A verdict | clean or explicit | no |
+| ❓ No usable verdict, but billed | failed | yes, in `discord_help_log.screen_failures` |
+| 🔌 An API error | none | no |
+| ⏸️ Refused by the pause, the ceiling or a switch-off | none | no |
+
+- 🔁 The next answer in the conversation checks a failed post again. After 3 failures, no answer does.
+- 🔢 A post that can still become readable keeps its place among the newest 20 of a thread, or 10 of the channel. An explicit post or one given up takes no place.
+- ✏️ New text, a changed reading or the removal of the last image clears the verdict and the count. So does a new image reading.
+- 🔞 An explicit verdict is harder to lose. Only new text or the removal of the last image clears it. A later clean check does not.
+- 🖼️ An explicit image marks a player's post. The user's post gets no mark: its text stays readable, and the image counts as not read. When the message calls the bot, both get the decline.
+
 <a id="query-model"></a>
 
 **When a help pack names another query model:**
