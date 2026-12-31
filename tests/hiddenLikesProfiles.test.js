@@ -74,6 +74,18 @@ describe('the listings of an author with an entry in a running contest', () => {
     expect(entry.likes).toBe(ENTRY_LIKES);
     expect(entry.likesPrivate).toBe(true);
   });
+
+  it('are private to one reader in a cache, keyed by the credential', async () => {
+    const { author, reader } = await seed();
+    const theirs = `/api/users/${author.id}/worlds`;
+
+    for (const [url, user] of [[theirs, null], [theirs, reader], ['/api/users/me/worlds', author]]) {
+      const res = await as(request(app).get(url), user);
+      expect(res.status, url).toBe(200);
+      expect(res.headers['cache-control'], url).toBe('private, no-cache');
+      expect(res.headers.vary, url).toContain('Authorization');
+    }
+  });
 });
 
 describe.each(Object.keys(PROFILES))('the like total on a profile read %s', (form) => {
@@ -85,6 +97,17 @@ describe.each(Object.keys(PROFILES))('the like total on a profile read %s', (for
     expect(await total(path, reader)).toBe(PLAIN_LIKES);
     expect(await total(path, author)).toBe(PLAIN_LIKES + ENTRY_LIKES);
     expect(await total(path, staff)).toBe(PLAIN_LIKES + ENTRY_LIKES);
+  });
+
+  it('is private to one reader in a cache, keyed by the credential', async () => {
+    const { author, reader } = await seed();
+
+    for (const user of [null, reader]) {
+      const res = await as(request(app).get(PROFILES[form](author)), user);
+      expect(res.status).toBe(200);
+      expect(res.headers['cache-control']).toBe('private, no-cache');
+      expect(res.headers.vary).toContain('Authorization');
+    }
   });
 
   it('leaves out anonymous likes on a hidden entry too', async () => {

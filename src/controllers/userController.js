@@ -28,6 +28,7 @@ const { ASSIGNABLE_ROLES, STAFF_PROTECTED, canModerate, isAdmin, roleOf } = requ
 const { PLACEHOLDER_ID } = require('../config/accountDeletion');
 const { isLanguageTag } = require('../config/languageTag');
 const { sendCodedError } = require('../utils/codedError');
+const { perReader } = require('../utils/perReader');
 
 /**
  * @desc    Get all users
@@ -163,6 +164,7 @@ exports.getMyWorlds = async (req, res, next) => {
     // publish dialog offers as update targets, and updating is how a quarantine gets lifted.
     const result = World.getByAuthor(req.user.id, kind, undefined, req.user);
 
+    perReader(res);
     res.status(200).json({
       success: true,
       count: result.worlds.length,
@@ -232,6 +234,7 @@ exports.getUserProfile = async (req, res, next) => {
       return res.status(404).json({ success: false, error: 'User not found' });
     }
 
+    perReader(res);
     res.status(200).json({ success: true, data: publicProfile(user, req.user) });
   } catch (error) {
     next(error);
@@ -266,6 +269,7 @@ exports.getUserProfileByUsername = async (req, res, next) => {
       return res.status(404).json({ success: false, error: 'User not found' });
     }
 
+    perReader(res);
     res.status(200).json({ success: true, data: publicProfile(user, req.user) });
   } catch (error) {
     next(error);
@@ -301,6 +305,7 @@ exports.getUserWorlds = async (req, res, next) => {
 
     const result = World.getByAuthor(req.params.id, kind, undefined, req.user);
 
+    perReader(res);
     res.status(200).json({
       success: true,
       count: result.worlds.length,
