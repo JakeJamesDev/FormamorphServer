@@ -1,4 +1,4 @@
-**Last updated: 23 December 2026**
+**Last updated: 1 January 2027**
 
 This policy says what Formamorph stores about you, why, for how long, and who else handles it. It covers the community server: accounts, published worlds, comments, likes, follows, and feedback. It also covers a daily send that counts active installs, and Formamorph AI, if you choose to use it. It covers the help bot in our Discord server too. The game runs on your device. Unless you use Formamorph AI, nothing about a playthrough reaches us.
 
@@ -179,7 +179,7 @@ If the bot is offline when you delete or edit a message, it catches up when it c
 
 **Hetzner** hosts the server in **Helsinki, Finland**. Your data lives there.
 
-**Cloudflare** runs the domain's DNS, sits in front of the server as a proxy, and stores the published files. Cloudflare is the proxy, so **it handles every request you make**, including your network address.
+**Cloudflare** runs the domain's DNS and the formamorph.ai website. **It receives your network address when you open the website, play there, or download the Character Mentions model.** It also stores copies of the published files and the nightly copies of our database. Requests to our server don't pass through Cloudflare.
 
 **Amazon SES** (Amazon Web Services, in the United States) delivers verification and password-reset email. When we send one, Amazon SES receives your email address and the message. It tells us whether the mail was delivered, delayed, bounced, or reported as spam.
 
