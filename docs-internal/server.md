@@ -14,7 +14,7 @@ How api.formamorph.ai is hosted, backed up, and changed. Verified against the li
 | Env file | `/srv/formamorph/app/.env` (local copy: `.env.production`, gitignored) |
 | Proxy | Caddy, direct TLS via Let's Encrypt, proxies to `127.0.0.1:8797` |
 | Security log | `/var/log/caddy/api-access.log`, at most 30 days, not backed up ([Proxy access log](#proxy-access-log-once)) |
-| Firewall | ufw: 22, 80, 443 only |
+| Firewall | ufw: 22, 80 and 443 over TCP, and 443 over UDP for HTTP/3. Nothing else |
 | SSH | key only, root login off. Local alias `formamorph-api` |
 | Database | `/srv/formamorph/data/exotic-dangerous.db`, WAL mode: `-wal` and `-shm` files sit beside it |
 | Uploads | `/srv/formamorph/storage/{avatars,event-posters,thumbnails,worlds}` |
