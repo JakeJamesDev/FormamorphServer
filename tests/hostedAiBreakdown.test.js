@@ -91,15 +91,16 @@ afterEach(() => {
 });
 
 describe('the prompt type list', () => {
-  it('holds the 27 prompt types', () => {
+  it('holds the 30 prompt types', () => {
     expect(new Set(PROMPT_TYPES)).toEqual(new Set([
       'narration', 'moveCheck', 'narratedMove', 'thinking', 'director', 'character', 'storyboard', 'choices',
       'statUpdates', 'locationChange', 'entityLocation', 'discoverEntity', 'timePassed', 'openingTime', 'weather', 'sceneTags',
       'inventory', 'summary', 'milestoneSelect', 'diary',
       'help', 'descriptionSummary', 'descriptionBridge', 'imageTags',
-      'statPick', 'itemPick', 'skillUses'
+      'statPick', 'itemPick', 'skillUses',
+      'itemDescription', 'playerDescription', 'aiDescription'
     ]));
-    expect(PROMPT_TYPES).toHaveLength(27);
+    expect(PROMPT_TYPES).toHaveLength(30);
   });
 });
 
@@ -113,12 +114,18 @@ describe('the prompt type header', () => {
       (await send(user, 'statPick')).status,
       (await send(user, 'itemPick')).status,
       (await send(user, 'skillUses')).status,
+      (await send(user, 'itemDescription')).status,
+      (await send(user, 'playerDescription')).status,
+      (await send(user, 'aiDescription')).status,
+      (await send(user, 'descriptionBridge')).status,
+      (await send(user, 'inventory')).status,
       (await send(user, 'notAType')).status,
       (await send(user)).status
     ];
 
-    expect(statuses).toEqual([200, 200, 200, 200, 200, 200, 200]);
-    expect(storedTypes()).toEqual(['narration', 'statUpdates', 'statPick', 'itemPick', 'skillUses', null, null]);
+    expect(statuses).toEqual(Array(12).fill(200));
+    expect(storedTypes()).toEqual(['narration', 'statUpdates', 'statPick', 'itemPick', 'skillUses',
+      'itemDescription', 'playerDescription', 'aiDescription', 'descriptionBridge', 'inventory', null, null]);
   });
 
   it('never reaches the upstream', async () => {
@@ -160,6 +167,14 @@ describe('the breakdown in the hosted state', () => {
     const { breakdown } = (await state(user)).body.data;
 
     expect(breakdown).toEqual({ narration: 33.3, other: 33.3, diary: 33.3 });
+  });
+
+  it('reports each description type under its own name', async () => {
+    const { user, subject } = supporter();
+    for (const type of ['itemDescription', 'playerDescription', 'aiDescription', 'descriptionBridge']) row(subject, type, 100);
+
+    expect((await state(user)).body.data.breakdown)
+      .toEqual({ itemDescription: 25, playerDescription: 25, aiDescription: 25, descriptionBridge: 25 });
   });
 
   it('counts only this week and only this subject', async () => {
@@ -235,6 +250,6 @@ describe('the breakdown in the admin spend read', () => {
     const { data } = (await adminSpend('p-nobody')).body;
 
     expect(Object.values(data.breakdown).every((share) => share === 0)).toBe(true);
-    expect(Object.keys(data.breakdown)).toHaveLength(28);
+    expect(Object.keys(data.breakdown)).toHaveLength(31);
   });
 });

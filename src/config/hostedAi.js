@@ -95,7 +95,8 @@ const PROMPT_TYPES = Object.freeze([
   'inventory',
   'summary', 'milestoneSelect', 'diary',
   'help', 'descriptionSummary', 'descriptionBridge', 'imageTags',
-  'statPick', 'itemPick', 'skillUses'
+  'statPick', 'itemPick', 'skillUses',
+  'itemDescription', 'playerDescription', 'aiDescription'
 ]);
 
 /** The stored type for a header value: a known type, else null. */
